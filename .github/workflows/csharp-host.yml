@@ -7,6 +7,9 @@ on:
   push:
     branches:
       - spike/csharp-webview2
+    # HANDOFF 等纯文档改动不必重跑 7 分钟的打包
+    paths-ignore:
+      - 'spike/csharp-webview2/HANDOFF.md'
 
 permissions:
   contents: read

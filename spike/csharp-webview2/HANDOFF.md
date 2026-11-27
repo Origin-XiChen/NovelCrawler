@@ -27,7 +27,7 @@
 - **WebView2 Runtime 检测**：初始化前 `GetAvailableBrowserVersionString()` 探测，缺失时弹中文提示并可一键打开微软官方 Evergreen 下载页，随后退出；安装器在非静默安装结束前也读注册表（HKLM 32 位视图 + HKCU）做提示，静默升级不拦截。
 - **行为对齐**：关闭后台节流；`/app` 内导航放行、站外链接交给系统浏览器；下载落 `Downloads` 并自动避让重名；权限只放行 `clipboard-read`。
 - **冒烟隔离**：`--data-dir` 必须指向临时目录；默认 `%LOCALAPPDATA%\NovelCrawler-Spike`，不碰真实数据。
-- **CI 试运行（独立 workflow）**：`.github/workflows/csharp-host.yml` 仅在 `spike/csharp-webview2` 分支 push 或手动触发时运行——构建 web + mobile 前端、PyInstaller 后端、自包含 C# 宿主与 NSIS 安装包，产物上传为 artifact（保留 7 天）；不创建 release、不改 `release.yml`。
+- **CI 试运行（独立 workflow）**：`.github/workflows/csharp-host.yml` 仅在 `spike/csharp-webview2` 分支 push 或手动触发时运行——构建 web + mobile 前端、PyInstaller 后端、自包含 C# 宿主与 NSIS 安装包，产物上传为 artifact（保留 7 天）；不创建 release、不改 `release.yml`。首次运行已通过（run 45989406147，7m30s，artifact 164.6 MB）。
 
 ## 验证记录（2026-11-27）
 
@@ -57,13 +57,14 @@
 | 关闭链路 | 发 WM_CLOSE：`closed=True exit=0`，日志依次 `cleanup: begin → server disposed → done → main form closed → host closed`；后端 Python 子进程无孤儿 |
 | 宿主诊断日志 | `host.log` 记录 `webview2 runtime=158.0.4370.45`；正常启动/关闭无异常记录，断言 `runtime/cleanup done/host closed` 全为真 |
 | 安装器冒烟（加入 WebView2 检测后） | 静默安装/卸载 exit 0；`NovelCrawler.exe`/`web`/`backend`/`.novelcrawler`/快捷方式/卸载注册项齐全，卸载后目录、快捷方式、注册项全部清理（安装目录在 `%TEMP%`；仓库内目录仍复现已知 exit 2） |
+| CI 首次试运行 | run 45989406147 成功（7m30s）；步骤 `Pack C# host installer` / `Verify artifact` 均通过；artifact `NovelCrawler-CSharpHost-Setup-1`，164.6 MB，含自包含宿主 + web + backend |
 
 ## 未完成（按优先级）
 
 ### M1：换壳到可合并
 1. ~~C# 更新器~~（已完成，见上）：仍需真机验证真实更新链路（302 + Range、NSIS 向导、退出重启）。
 2. 单实例锁 + 二次启动聚焦（已完成）；按运行布局设置 `packaged`（已完成）；图标/AUMID（已完成）；启动 splash（已完成）。
-3. 发布布局与打包：本地已完成 `NovelCrawler.exe + web/ + backend/` 与 NSIS（`pack.ps1` 自包含产物 43.5 MB，未含后端）；WebView2 Runtime 检测与引导（已完成，宿主 + 安装器提示）；CI 试运行 workflow 已加（`.github/workflows/csharp-host.yml`，只出 artifact、不建 release、不动 `release.yml`），**正式发布链路切换仍需真机确认后再做**。
+3. 发布布局与打包：本地已完成 `NovelCrawler.exe + web/ + backend/` 与 NSIS（`pack.ps1` 自包含产物 43.5 MB，未含后端）；WebView2 Runtime 检测与引导（已完成，宿主 + 安装器提示）；CI 试运行 workflow 已加并首次跑通（`.github/workflows/csharp-host.yml`，run 45989406147，只出 artifact、不建 release、不动 `release.yml`），**正式发布链路切换仍需真机确认后再做**。
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
@@ -138,7 +139,7 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - 真实更新链路（下载→校验→NSIS 向导→重启换版）在真机确认前，**不能替换正式发布链路**；CI 接入亦未做。
 - **本机环境限制**：从仓库目录直接运行 NSIS 安装器会立即退出 2（复制到 `%TEMP%`/桌面即正常，已排除 MOTW、Smart App Control、Defender ASR；疑为第三方安全软件对工作区路径的拦截）。冒烟脚本因此把安装包暂存到 `%TEMP%\NovelCrawlerSmoke` 再运行，与真实更新器「下载到临时目录再执行」一致；CI 构建目录为 ASCII 路径，不受影响。
 - **本机沙箱（Qoder 终端）限制**：宿主进程在 `%TEMP%` 下 `Directory.CreateDirectory` 会被拒（UnauthorizedAccessException），冒烟数据目录因此放仓库内 `.tmp_verify/`（已 gitignore）；从资源管理器正常启动不受影响。
-- CI 试运行 workflow 只在本地做过 YAML 解析校验，**尚未在 GitHub 上实际跑过**；`spike/csharp-webview2` 分支目前只在本地，推送后才会产生第一次运行。artifact 只含安装包，更新器链路仍依赖正式 GitHub Release，无法用 artifact 验证。
+- CI 试运行 workflow 已首次跑通（`windows` job 7m30s，artifact 164.6 MB）；artifact 只含安装包，更新器链路仍依赖正式 GitHub Release，无法用 artifact 验证。
 - 更新器 E2E 用的是假 GitHub API 与本机 stub「安装器」，真实链路（302+Range 续传、NSIS 向导、安装后重启、SmartScreen 提示）仍需真机确认；更新设置与 Electron 共用 `<userData>/updater.json`，字段已兼容。
 - 安装包未签名：用户从浏览器下载触发 MOTW 时仍可能出现 SmartScreen 提示（与现有 Electron 包一致）；后续若要消除需代码签名。
 - 手动双击安装包升级时会直接 `taskkill` 运行中的旧版；自带更新器应先在应用内优雅退出再拉起安装器（C# 更新器阶段处理）。
