@@ -1,0 +1,145 @@
+# C# + WebView2 宿主探针（spike/csharp-webview2）
+
+> 2026-11-27 · 独立分支，未合并、未提交。**后端仍是现有 Python**，本阶段只验证「换掉 Electron 外壳」是否可行。
+
+## 结论
+
+- **可行**：React 前端只依赖 `window.desktop` 这一层桥。用同源 shim + JSON-RPC 重新实现后，页面渲染、API 调用、窗口控制、最大化事件均正常，观感与 Electron 版一致。
+- **启动/内存**（本机实测，自包含宿主 + 真实 Python 后端）：冷启动到首屏 **1.4–1.5 s**；私有内存约 **337 MB**（宿主 33 + Python 60 + WebView2 244）。
+- **体积**：宿主框架依赖 **2.3 MB**（需预装 .NET 10 Desktop + ASP.NET Core Runtime）；自包含 **147 MB**（WinForms 不允许裁剪）。当前 Electron 安装包为 **246 MB（压缩）**。
+- **判断**：只换壳能甩掉 Electron，但装体积的大头仍会是 Python/Playwright 后端。要同时解决体积与 PyInstaller 杀软成本，下一步必须把后端按切片迁到 C#；换壳可以先作为低风险的第一阶段。
+
+## 已实现
+
+- **WebView2 无边框窗口**：自绘标题栏拖动（`ReleaseCapture + WM_NCLBUTTONDOWN` 走原生 caption 移动循环）、四边/四角缩放、最大化状态事件、边缘 DPI。
+- **窗口观感与原生动效**：窗口使用原生 overlapped 样式（`WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU`）承载无边框客户区（`WM_NCCALCSIZE`），最大化时客户区精确钉到工作区（1920×1032，不外溢、不扣标题栏）。由此恢复全套原生行为：DWM 最大化/还原缩放动画、最小化任务栏动画、Aero Snap（拖到顶边 / Win+↑↓）、拖边缩放、最大化后向下拖拽自动还原；Win11 DWM 圆角 + 投影，最大化自动切方角并保留任务栏；最小尺寸 1024×680 由系统约束；双击标题栏由 shim 转发 `window:toggle-maximize`（`SC_MAXIMIZE`/`SC_RESTORE`）。
+- **`window.desktop` 全量桥**：窗口最小化/最大化/关闭、`openDir`、`pickExe`、`openDataDir`、`notify`、`openExternal`，更新器接口先占位。
+- **Kestrel 前置服务**：`/app/` 静态资源与 shim 注入（同源脚本，避开 CSP）；其余路径流式反代 Python；无后端时提供 `/api/ping` 占位。
+- **后端进程管理**：源码模式依次找 `--python` / `NOVEL_PYTHON` / `bundle314` / `.venv` / `python`；打包模式找宿主同级 `backend/NovelCrawlerBackend.exe`；ping 等待 60 s；退出时杀进程树。
+- **数据布局对齐 Electron**：安装态用户数据根 = `%APPDATA%\NovelCrawler`（与 Electron `userData` 一致，升级不丢书架），开发态仍为 `%LOCALAPPDATA%\NovelCrawler-Spike`；`--data-dir` / `NOVEL_USER_DATA_DIR` 可覆盖。其下 `data/`（NOVEL_DATA_DIR）、`logs/`、`window-state.json`（屏幕可见性校验 + 300 ms 防抖）、`webview2/`。
+- **生产打包与安装器（Phase 1）**：宿主程序名改为 `NovelCrawler.exe`（与旧版同名，升级时一次 taskkill 覆盖），嵌入图标，版本由发布参数注入。新增 `installer/NovelCrawler.nsi` 与 `pack.ps1`：按用户安装、目录页、桌面/开始菜单快捷方式、`/S` 静默与 `/D=` 指定目录、复用旧卸载 GUID `51d5281e-…f3bcdf`；升级钩子依次「杀旧进程 → 清旧自启 → 执行旧 QuietUninstallString（缺失则跳过）→ 清理 Electron 残留」；安装目录写 `.novelcrawler` 标记，卸载仅在标记存在时整体删除；**卸载器从不触碰 `%APPDATA%\NovelCrawler`**。产物名保持 `NovelCrawler-Setup-X.Y.Z.exe`，兼容旧更新器匹配规则。
+- **应用内更新器（C# 移植）**：`UpdateService` 对齐 `desktop/updates.js` + `updater.js`——Releases 查询（稳定/Dev 双通道、按版本号取最高、忽略 draft、资产名版本必须等于 tag）、`Range` 断点续传（手动跟 302，Range 原样保留）、sha256 校验、进度只增不减、复用已下完的安装包、旧包清理、`installAttempted` 防止「装完版本没变还反复提示」；`updater.json` 与 Electron 同路径同字段；拉起 NSIS 后 1.2 s 退出应用。状态事件形状与前端 `UpdaterStatus` 完全一致。
+- **单实例锁**：按数据目录哈希加命名互斥量，二次启动还原并聚焦已有窗口后退出；开发态与安装态数据目录不同，可并行调试。
+- **打包态标记**：`packaged = exe 同级存在 web/index.html`，shim 与更新器都用真实值（此前硬编码 `false`），安装态才允许检查/下载更新。
+- **启动 splash**：`SplashForm` 复刻 Electron 启动页（380×232、深色、书字标记、滑动进度条），由 `StartupContext` 编排：先出 splash → 后台拉起后端与 Kestrel → 主窗口 `NavigationCompleted` 后收起 splash 并聚焦；20 s 兜底强制收起，启动失败先关 splash 再报错。关闭流程中 Kestrel 的释放移入线程池执行并加超时——在 UI 线程同步等待其 async 停止会被 WinForms 同步上下文死锁（实测表现为关闭卡住、后端变孤儿进程）。
+- **AUMID 与图标**：进程级 `SetCurrentProcessExplicitAppUserModelID("com.originxichen.novelcrawler")` 与 Electron 一致；窗口、托盘、splash 都用嵌入的 `app.ico`（`Icon.ExtractAssociatedIcon`，失败回退系统图标）。
+- **宿主级异常与崩溃日志**：UI 线程未处理异常 → 写 `host.log`、弹出带日志尾部的错误框并退出；非 UI 线程异常与未观察 Task 异常只记日志；启动失败对话框同样附日志尾部。WebView2 Runtime 版本、导航失败（`WebErrorStatus`）、Browser/Renderer 进程崩溃都落 `host.log`，便于真机排查。
+- **WebView2 Runtime 检测**：初始化前 `GetAvailableBrowserVersionString()` 探测，缺失时弹中文提示并可一键打开微软官方 Evergreen 下载页，随后退出；安装器在非静默安装结束前也读注册表（HKLM 32 位视图 + HKCU）做提示，静默升级不拦截。
+- **行为对齐**：关闭后台节流；`/app` 内导航放行、站外链接交给系统浏览器；下载落 `Downloads` 并自动避让重名；权限只放行 `clipboard-read`。
+- **冒烟隔离**：`--data-dir` 必须指向临时目录；默认 `%LOCALAPPDATA%\NovelCrawler-Spike`，不碰真实数据。
+- **CI 试运行（独立 workflow）**：`.github/workflows/csharp-host.yml` 仅在 `spike/csharp-webview2` 分支 push 或手动触发时运行——构建 web + mobile 前端、PyInstaller 后端、自包含 C# 宿主与 NSIS 安装包，产物上传为 artifact（保留 7 天）；不创建 release、不改 `release.yml`。
+
+## 验证记录（2026-11-27）
+
+| 项 | 结果 |
+| --- | --- |
+| `window.desktop` / 版本 / backendUrl | 存在；`1.7.12`；同源地址 |
+| 首屏 | `概览 · NovelCrawler`，侧栏/书源/卡片正常 |
+| `/api/ping`、`/api/sources` | 经代理返回正常（sources=10） |
+| 最大化/还原 + 事件回调 | `false → true → false`，事件收到 `[true, false]` |
+| 双击标题栏最大化 | 60 fps 录屏帧序列确认原生缩放动画（约 0.3 s 渐大），非瞬间跳变 |
+| 最大化后拖拽还原 | 从标题栏拖出 → 自动还原为 1280×840 跟随光标，`zoomed=false` |
+| Aero Snap | Win+↑ 最大化、Win+↓ 还原均生效 |
+| 圆角/投影 | 桌面截图确认四角圆角、窗口外有 DWM 投影；最大化后 1920×1032、任务栏可见、四角变方 |
+| 双击标题栏 | `false → true → false` |
+| 最小尺寸 | 请求 600×500 被系统钳制为 1024×680 |
+| 最小化/恢复 | `IsIconic=true`，`SW_RESTORE` 后回到原最大化状态 |
+| 关闭与目录落盘 | `data/`、`logs/host.log`、`logs/backend.log`、`window-state.json`、`webview2/` 均生成 |
+| 冷启动 | 无后端 1.1 s；带真实后端 1.39–1.47 s |
+| 内存 | WS 542–551 MB，私有 336–337 MB |
+| 安装器冒烟（框架依赖 + 自包含两轮） | 三阶段全过：①模拟旧 Electron 安装 → 自动定位旧目录、杀旧进程、执行旧卸载器、清理 `resources`/`icudtl.dat`、写入新载荷与快捷方式、`InstallLocation`/版本正确、旧自启清除；②过期卸载记录（卸载器已缺失）→ 回落默认目录；③`/S /D=` 中文+空格目录生效。静默卸载后目录、快捷方式、注册项全部移除，全程未触碰真实卸载记录与 `%APPDATA%` |
+| 更新器 E2E（假 GitHub：302 + Range + sha256，2026-11-27） | 稳定通道挑 9.9.9（忽略 dev/draft、资产名与 tag 不符的记录）；Dev 通道挑 9.9.10-dev.1；切回稳定仍 9.9.9；预置 300000 字节 `.part` 后从该偏移续传（服务端日志确认 Range 头经 302 保留）、最终 sha256 与 API 一致、`.part` 清理；安装器拉起（stub 写标记）、`installAttempted` 落盘、二次检查被「上次安装未生效」拦截 |
+| 真实 GitHub 查询（打包态） | `not-available`（1.7.12），系统证书链（校园网 MITM 环境）正常 |
+| 单实例 | 同名数据目录二次启动：第二进程直接退出（exit 0），仅剩一个宿主窗口，随后经 shim 正常关闭 |
+| 非打包态 | `packaged=false`、版本 1.7.12、`check()` 返回 `dev` 事件 |
+| 启动 splash + 首屏 | 带真实后端时 900 ms 抓屏：splash 380×232 正常渲染（书字标记/标题/“正在载入界面…”/进度条），同时主窗口已在后方创建；`NavigationCompleted` 后 splash 消失，仅剩 1280×840 主窗口，CDP 标题 `概览 · NovelCrawler` |
+| 无后端启动 | `--no-backend` 下 splash 收放正常，页面同源加载，窗口/页面各一个 |
+| 关闭链路 | 发 WM_CLOSE：`closed=True exit=0`，日志依次 `cleanup: begin → server disposed → done → main form closed → host closed`；后端 Python 子进程无孤儿 |
+| 宿主诊断日志 | `host.log` 记录 `webview2 runtime=158.0.4370.45`；正常启动/关闭无异常记录，断言 `runtime/cleanup done/host closed` 全为真 |
+| 安装器冒烟（加入 WebView2 检测后） | 静默安装/卸载 exit 0；`NovelCrawler.exe`/`web`/`backend`/`.novelcrawler`/快捷方式/卸载注册项齐全，卸载后目录、快捷方式、注册项全部清理（安装目录在 `%TEMP%`；仓库内目录仍复现已知 exit 2） |
+
+## 未完成（按优先级）
+
+### M1：换壳到可合并
+1. ~~C# 更新器~~（已完成，见上）：仍需真机验证真实更新链路（302 + Range、NSIS 向导、退出重启）。
+2. 单实例锁 + 二次启动聚焦（已完成）；按运行布局设置 `packaged`（已完成）；图标/AUMID（已完成）；启动 splash（已完成）。
+3. 发布布局与打包：本地已完成 `NovelCrawler.exe + web/ + backend/` 与 NSIS（`pack.ps1` 自包含产物 43.5 MB，未含后端）；WebView2 Runtime 检测与引导（已完成，宿主 + 安装器提示）；CI 试运行 workflow 已加（`.github/workflows/csharp-host.yml`，只出 artifact、不建 release、不动 `release.yml`），**正式发布链路切换仍需真机确认后再做**。
+4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
+
+### M2：后端迁 C#
+1. 先立 API 契约测试：对 Python 现实现录制全部路由的响应形状，作为迁移验收基线。
+2. 第一刀：`paths/config/bookshelf/reading_progress/source_registry/search/download/export`。
+3. Kestrel 内部路由 + 未迁移路由继续反代 Python；全部迁完再拆 Python。
+4. 高难点单独评估：Playwright 验证中心、漫画/PDF、OPDS、TLS/sshd/隧道/WebRTC。
+
+## 运行
+
+```bash
+# 前端产物（仓库根）
+npm run build:web
+
+# 调试运行（.NET 10 SDK 在用户目录时用 dotnet 启动 dll）
+spike/csharp-webview2/run.ps1 -DataDir <临时目录>
+
+# 自包含发布（推荐本机验证，避免框架依赖找不到运行时）
+cd spike/csharp-webview2
+dotnet publish NovelCrawler.Host/NovelCrawler.Host.csproj -c Release -r win-x64 \
+  --self-contained true -p:DebugType=None -o publish/sc
+
+# 生产安装包（makensis 走 Tauri/electron-builder 缓存；产物在 installer/out/）
+cd spike/csharp-webview2/installer
+powershell -File pack.ps1                 # 自包含，需先有 static/app 与 dist-backend/NovelCrawlerBackend
+powershell -File pack.ps1 -Smoke          # 独立 GUID/名称的冒烟包
+powershell -File smoke.ps1                # 隔离三阶段冒烟（自动构建 + 清理）
+
+# 安装器行为
+NovelCrawler-Setup-X.Y.Z.exe /S /D=C:\path\to\install   # 静默指定目录
+
+
+# 参数
+--web-root <dir>      指定 web 产物目录（默认 exe 同级 web/，回退仓库 static/app）
+--backend <url>       直接接已运行的后端
+--data-dir <dir>      用户数据根（其下自动建 data/logs/webview2）
+--python <exe>        指定 Python
+--devtools-port <n>   开 CDP 调试端口
+--no-backend          不拉后端（只有 /api/ping 占位）
+
+# 更新器调试（仅 Debug 构建读取，发布版忽略）
+NOVEL_UPDATE_API=http://127.0.0.1:PORT   假 GitHub 服务地址（本机 E2E 用）
+NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律返回 dev 事件）
+```
+
+框架依赖版 exe 只认标准 .NET 安装路径；本机 SDK 在 `%USERPROFILE%\.dotnet` 时请用 `dotnet <dll>` 或设 `DOTNET_ROOT`，否则会弹「You must install or update .NET」。本机用 PowerShell `Start-Process`（走 ShellExecute）拉起 bin 下的未签名 apphost 还会先弹「打开文件-安全警告」；冒烟脚本改用 `ProcessStartInfo { UseShellExecute = false }` 直接 CreateProcess 绕过。
+
+## 关键文件
+
+- `NovelCrawler.Host/Program.cs`：启动入口、数据目录、AUMID、日志。
+- `NovelCrawler.Host/StartupContext.cs`：splash → 后端/静态服务 → 主窗口的启动编排与清理。
+- `NovelCrawler.Host/SplashForm.cs`：自绘启动页（深色、书字标记、滑动进度条）。
+- `NovelCrawler.Host/HostForm.cs`：WebView2、窗口控制、桥方法、下载/导航/权限、窗态、Runtime 检测。
+- `NovelCrawler.Host/ShimScript.cs`：注入前端的 `window.desktop` 与 JSON-RPC。
+- `NovelCrawler.Host/StaticServer.cs`：Kestrel 静态托管 + shim 注入 + Python 反代。
+- `NovelCrawler.Host/BackendProcess.cs`：Python/打包后端拉起与回收。
+- `NovelCrawler.Host/UpdateService.cs`：更新检查/下载/校验/安装（对齐 Electron 版语义）。
+- `NovelCrawler.Host/HostPaths.cs` / `HostOptions.cs`：路径解析与命令行。
+- `NovelCrawler.Host/NativeMethods.cs`：标题栏拖动。
+- `installer/NovelCrawler.nsi`：按用户安装、升级钩子、卸载器（复用旧 GUID）。
+- `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
+- `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
+- `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
+
+## 已知风险
+
+- WinForms 不支持裁剪，自包含体积锁在 ~147 MB；若体积是第一目标，可评估「原生 Win32 + WebView2（不用 WinForms）」换取可裁剪，但开发量更高。
+- WebView2 Runtime 是外部依赖（Win10/11 通常自带 Edge 即有）；宿主与安装器均已加检测/提示，但“未安装 Runtime”的分支未在真机复现验证。
+- 有本地崩溃日志（`host.log`）与 UI 线程兜底对话框，但**无远程崩溃上报**；真机遇到 WebView2 进程崩溃时目前只记录，不会自动重建页面。
+- 最大化/还原动画跟随系统「最小化/最大化时动画」设置（本机已开启）；系统关闭该效果时原生窗口同样无动画。拖拽还原已用真实鼠标验证（含最大化 → 拖出 → 1280×840）。
+- Win11「悬停最大化按钮弹出 Snap Layouts」未实现（自定义标题栏按钮位于 WebView 内，拿不到 `HTMAXBUTTON`）；Electron 现行自绘标题栏同样没有，非回退项。
+- 真实更新链路（下载→校验→NSIS 向导→重启换版）在真机确认前，**不能替换正式发布链路**；CI 接入亦未做。
+- **本机环境限制**：从仓库目录直接运行 NSIS 安装器会立即退出 2（复制到 `%TEMP%`/桌面即正常，已排除 MOTW、Smart App Control、Defender ASR；疑为第三方安全软件对工作区路径的拦截）。冒烟脚本因此把安装包暂存到 `%TEMP%\NovelCrawlerSmoke` 再运行，与真实更新器「下载到临时目录再执行」一致；CI 构建目录为 ASCII 路径，不受影响。
+- **本机沙箱（Qoder 终端）限制**：宿主进程在 `%TEMP%` 下 `Directory.CreateDirectory` 会被拒（UnauthorizedAccessException），冒烟数据目录因此放仓库内 `.tmp_verify/`（已 gitignore）；从资源管理器正常启动不受影响。
+- CI 试运行 workflow 只在本地做过 YAML 解析校验，**尚未在 GitHub 上实际跑过**；`spike/csharp-webview2` 分支目前只在本地，推送后才会产生第一次运行。artifact 只含安装包，更新器链路仍依赖正式 GitHub Release，无法用 artifact 验证。
+- 更新器 E2E 用的是假 GitHub API 与本机 stub「安装器」，真实链路（302+Range 续传、NSIS 向导、安装后重启、SmartScreen 提示）仍需真机确认；更新设置与 Electron 共用 `<userData>/updater.json`，字段已兼容。
+- 安装包未签名：用户从浏览器下载触发 MOTW 时仍可能出现 SmartScreen 提示（与现有 Electron 包一致）；后续若要消除需代码签名。
+- 手动双击安装包升级时会直接 `taskkill` 运行中的旧版；自带更新器应先在应用内优雅退出再拉起安装器（C# 更新器阶段处理）。
+- `pack.ps1` 在缺少 `dist-backend/NovelCrawlerBackend` 时会打占位后端并在输出告警，这种包只能用于安装链路冒烟，不能发布。

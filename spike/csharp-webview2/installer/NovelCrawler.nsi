@@ -1,0 +1,279 @@
+﻿; NovelCrawler 安装器（按用户安装，复刻 electron-builder 的升级/卸载路径）
+; 编译：makensis /DVERSION=x.y.z /DVERSION4=x.y.z.0 [/DSMOKE] NovelCrawler.nsi
+; 冒烟版使用独立 GUID / 产品名，绝不污染真实卸载记录与快捷方式。
+
+Unicode true
+ManifestDPIAware true
+
+!include "MUI2.nsh"
+!include "FileFunc.nsh"
+!include "LogicLib.nsh"
+!include "StrFunc.nsh"
+
+${StrLoc}
+
+!ifndef VERSION
+  !define VERSION "0.0.0"
+!endif
+!ifndef VERSION4
+  !define VERSION4 "0.0.0.0"
+!endif
+
+!ifdef SMOKE
+  !define PRODUCT_NAME "NovelCrawler Smoke"
+  !define PRODUCT_ID "NovelCrawlerSmoke"
+  !define UNINST_GUID "51d5281e-8853-5f8a-b570-000000000001"
+  !define SHORTCUT_NAME "NovelCrawler Smoke"
+  !define OUT_BASE "NovelCrawlerSmoke-Setup"
+!else
+  !define PRODUCT_NAME "NovelCrawler"
+  !define PRODUCT_ID "NovelCrawler"
+  !define UNINST_GUID "51d5281e-8853-5f8a-b570-457f69f3bcdf"
+  !define SHORTCUT_NAME "NovelCrawler"
+  !define OUT_BASE "NovelCrawler-Setup"
+!endif
+
+; 新版宿主与旧 Electron 版的可执行文件名一致，升级时 taskkill 一个名字即可覆盖两者。
+!define APP_EXE "NovelCrawler.exe"
+!define UNINST_EXE "Uninstall NovelCrawler.exe"
+!define UNINST_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
+
+Name "${PRODUCT_NAME} ${VERSION}"
+OutFile "out\${OUT_BASE}-${VERSION}.exe"
+InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
+InstallDirRegKey HKCU "${UNINST_ROOT}\${UNINST_GUID}" "InstallLocation"
+RequestExecutionLevel user
+SetCompressor /SOLID lzma
+SetCompressorDictSize 64
+ShowInstDetails show
+ShowUninstDetails show
+BrandingText "${PRODUCT_NAME} ${VERSION}"
+Icon "..\..\..\app.ico"
+UninstallIcon "..\..\..\app.ico"
+
+VIProductVersion "${VERSION4}"
+VIAddVersionKey "ProductName" "${PRODUCT_NAME}"
+VIAddVersionKey "ProductVersion" "${VERSION}"
+VIAddVersionKey "FileVersion" "${VERSION}"
+VIAddVersionKey "FileDescription" "${PRODUCT_NAME} 安装程序"
+VIAddVersionKey "CompanyName" "Origin-XiChen"
+VIAddVersionKey "LegalCopyright" "MIT License"
+
+!define MUI_ABORTWARNING
+!define MUI_ICON "..\..\..\app.ico"
+!define MUI_UNICON "..\..\..\app.ico"
+!define MUI_WELCOMEPAGE_TITLE "安装 ${PRODUCT_NAME} ${VERSION}"
+!define MUI_WELCOMEPAGE_TEXT "本向导将把 ${PRODUCT_NAME} 安装到此电脑。$\r$\n$\r$\n升级安装会自动关闭正在运行的旧版本、执行旧卸载程序，并保留书架与阅读记录（%APPDATA%\NovelCrawler）。"
+!ifndef SMOKE
+  !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
+  !define MUI_FINISHPAGE_RUN_TEXT "立即启动 ${PRODUCT_NAME}"
+!endif
+!define MUI_FINISHPAGE_LINK "项目主页"
+!define MUI_FINISHPAGE_LINK_LOCATION "https://github.com/Origin-XiChen/NovelCrawler"
+
+!insertmacro MUI_PAGE_WELCOME
+!insertmacro MUI_PAGE_DIRECTORY
+!insertmacro MUI_PAGE_INSTFILES
+!insertmacro MUI_PAGE_FINISH
+
+!insertmacro MUI_UNPAGE_CONFIRM
+!insertmacro MUI_UNPAGE_INSTFILES
+
+!insertmacro MUI_LANGUAGE "SimpChinese"
+!insertmacro MUI_LANGUAGE "English"
+
+; ---------------------------------------------------------------------------
+; 旧安装目录探测：只认「卸载器确实存在」的记录，避免被指向已删除目录的过期条目带偏。
+; ---------------------------------------------------------------------------
+Function DetectLegacyInstallDir
+  StrCpy $R0 ""
+  ReadRegStr $1 HKCU "${UNINST_ROOT}\${UNINST_GUID}" "UninstallString"
+  ${If} $1 == ""
+    ReadRegStr $1 HKLM "${UNINST_ROOT}\${UNINST_GUID}" "UninstallString"
+  ${EndIf}
+  ${If} $1 != ""
+    StrCpy $2 $1 1
+    ${If} $2 == '"'
+      StrCpy $1 $1 '' 1
+      ${StrLoc} $2 "$1" ".exe" ">"
+      ${If} $2 != ""
+        IntOp $2 $2 + 4
+        StrCpy $1 $1 $2
+        ${GetParent} "$1" $R0
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+  ${If} $R0 != ""
+    ${IfNot} ${FileExists} "$R0\${UNINST_EXE}"
+      StrCpy $R0 ""
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; 执行旧卸载器（QuietUninstallString 优先），文件缺失时静默跳过。
+; ---------------------------------------------------------------------------
+Function RunLegacyUninstaller
+  ReadRegStr $1 HKCU "${UNINST_ROOT}\${UNINST_GUID}" "QuietUninstallString"
+  ${If} $1 == ""
+    ReadRegStr $1 HKCU "${UNINST_ROOT}\${UNINST_GUID}" "UninstallString"
+  ${EndIf}
+  ${If} $1 == ""
+    ReadRegStr $1 HKLM "${UNINST_ROOT}\${UNINST_GUID}" "QuietUninstallString"
+  ${EndIf}
+  ${If} $1 == ""
+    ReadRegStr $1 HKLM "${UNINST_ROOT}\${UNINST_GUID}" "UninstallString"
+  ${EndIf}
+  ${If} $1 == ""
+    Return
+  ${EndIf}
+  StrCpy $2 $1 1
+  ${If} $2 != '"'
+    Return
+  ${EndIf}
+  StrCpy $2 $1 '' 1
+  ${StrLoc} $3 "$2" ".exe" ">"
+  ${If} $3 == ""
+    Return
+  ${EndIf}
+  IntOp $3 $3 + 4
+  StrCpy $2 $2 $3
+  ${IfNot} ${FileExists} "$2"
+    DetailPrint "旧卸载程序不存在，跳过：$2"
+    Return
+  ${EndIf}
+  DetailPrint "正在执行旧版本卸载程序…"
+  ExecWait '$1' $4
+  DetailPrint "旧卸载程序退出码：$4"
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; 旧卸载器缺失时清理 Electron 残留（仅在识别到 Electron 特征时动手）。
+; ---------------------------------------------------------------------------
+Function CleanLegacyFiles
+  ${If} ${FileExists} "$INSTDIR\icudtl.dat"
+    ${If} ${FileExists} "$INSTDIR\resources\app.asar"
+      DetailPrint "清理旧版 Electron 残留文件…"
+      RMDir /r "$INSTDIR\resources"
+      RMDir /r "$INSTDIR\locales"
+      Delete "$INSTDIR\chrome_100_percent.pak"
+      Delete "$INSTDIR\chrome_200_percent.pak"
+      Delete "$INSTDIR\icudtl.dat"
+      Delete "$INSTDIR\ffmpeg.dll"
+      Delete "$INSTDIR\libEGL.dll"
+      Delete "$INSTDIR\libGLESv2.dll"
+      Delete "$INSTDIR\vk_swiftshader.dll"
+      Delete "$INSTDIR\vulkan-1.dll"
+      Delete "$INSTDIR\d3dcompiler_47.dll"
+      Delete "$INSTDIR\LICENSE.electron.txt"
+      Delete "$INSTDIR\LICENSES.chromium.html"
+      Delete "$INSTDIR\version"
+      Delete "$INSTDIR\snapshot_blob.bin"
+      Delete "$INSTDIR\v8_context_snapshot.bin"
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; WebView2 Runtime 检测：缺了就提示（应用本身首次启动也会引导），静默安装不拦截。
+; 64 位系统上机器级安装登记在 32 位注册表视图；用户级安装登记在 HKCU。
+; ---------------------------------------------------------------------------
+Function CheckWebView2Runtime
+  IfSilent done
+  SetRegView 32
+  ReadRegStr $0 HKLM "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  ReadRegStr $1 HKCU "SOFTWARE\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" "pv"
+  SetRegView 64
+  ${If} $0 == ""
+  ${AndIf} $1 == ""
+    MessageBox MB_ICONINFORMATION|MB_OK "未检测到 Microsoft Edge WebView2 Runtime。$\r$\n$\r$\n应用首次启动时会引导下载安装，也可以先装好再使用。"
+  ${EndIf}
+  done:
+FunctionEnd
+
+Function .onInit
+  SetRegView 64
+  ; /D= 优先级最高，出现时不改写目标目录。
+  ${StrLoc} $0 "$CMDLINE" "/D=" ">"
+  ${If} $0 == ""
+    ${If} $INSTDIR == "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
+      Call DetectLegacyInstallDir
+      ${If} $R0 != ""
+        StrCpy $INSTDIR "$R0"
+      ${EndIf}
+    ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+Section "Install"
+  SetShellVarContext current
+  SetRegView 64
+
+  DetailPrint "正在关闭正在运行的 ${PRODUCT_NAME}…"
+  nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F /T'
+  Pop $0
+
+  ; 旧版本可能注册过开机自启（Electron 资源管理器写法一并清掉）。
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "NovelCrawler"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.NovelCrawler"
+
+  Call RunLegacyUninstaller
+  Call CleanLegacyFiles
+
+  SetOutPath "$INSTDIR"
+  File /r "_stage\payload\*"
+  WriteUninstaller "$INSTDIR\${UNINST_EXE}"
+
+  ; 目录若像代码仓库（含 .git），不写接管标记：卸载时退化为只删本程序文件，
+  ; 避免用户把应用装进工作区后被卸载器整体删除。
+  ${IfNot} ${FileExists} "$INSTDIR\.git\HEAD"
+    FileOpen $0 "$INSTDIR\.novelcrawler" w
+    FileWrite $0 "${PRODUCT_ID} ${VERSION}$\r$\n"
+    FileClose $0
+    SetFileAttributes "$INSTDIR\.novelcrawler" HIDDEN
+  ${EndIf}
+
+  CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
+  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "DisplayName" "${PRODUCT_NAME}"
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "DisplayVersion" "${VERSION}"
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "Publisher" "Origin-XiChen"
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "DisplayIcon" "$INSTDIR\${APP_EXE},0"
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "InstallLocation" "$INSTDIR"
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "UninstallString" '"$INSTDIR\${UNINST_EXE}" /currentuser'
+  WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "QuietUninstallString" '"$INSTDIR\${UNINST_EXE}" /currentuser /S'
+  WriteRegDWORD HKCU "${UNINST_ROOT}\${UNINST_GUID}" "NoModify" 1
+  WriteRegDWORD HKCU "${UNINST_ROOT}\${UNINST_GUID}" "NoRepair" 1
+  ${GetSize} "$INSTDIR" "/S=0K" $0 $1 $2
+  WriteRegDWORD HKCU "${UNINST_ROOT}\${UNINST_GUID}" "EstimatedSize" $0
+
+  Call CheckWebView2Runtime
+SectionEnd
+
+Section "Uninstall"
+  SetShellVarContext current
+  SetRegView 64
+
+  nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F /T'
+  Pop $0
+
+  Delete "$DESKTOP\${SHORTCUT_NAME}.lnk"
+  RMDir /r "$SMPROGRAMS\${PRODUCT_NAME}"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "NovelCrawler"
+  DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.NovelCrawler"
+  DeleteRegKey HKCU "${UNINST_ROOT}\${UNINST_GUID}"
+
+  ; 用户数据在 %APPDATA%\NovelCrawler，本卸载器从不触碰。
+  ${If} ${FileExists} "$INSTDIR\.novelcrawler"
+    Delete "$INSTDIR\.novelcrawler"
+    RMDir /r "$INSTDIR"
+  ${Else}
+    DetailPrint "未找到安装标记，仅删除本程序文件。"
+    Delete "$INSTDIR\${APP_EXE}"
+    Delete "$INSTDIR\${UNINST_EXE}"
+    RMDir /r "$INSTDIR\web"
+    RMDir /r "$INSTDIR\backend"
+  ${EndIf}
+SectionEnd

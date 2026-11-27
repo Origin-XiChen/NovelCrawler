@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>NovelCrawler</AssemblyName>
+    <RootNamespace>NovelCrawler.Host</RootNamespace>
+    <ApplicationIcon>..\..\..\app.ico</ApplicationIcon>
+    <Product>NovelCrawler</Product>
+    <Company>Origin-XiChen</Company>
+    <Description>NovelCrawler desktop host</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+  </ItemGroup>
+
+</Project>

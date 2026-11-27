@@ -50,6 +50,14 @@ docs/
 _Manhuatai.java.txt
 _QiMiaoMH.java.txt
 
+# ================= C# 宿主探针(构建产物) =================
+spike/**/bin/
+spike/**/obj/
+spike/**/publish/
+spike/csharp-webview2/installer/_stage/
+spike/csharp-webview2/installer/_smoke/
+spike/csharp-webview2/installer/out/
+
 # ================= Node / Electron =================
 node_modules/
 web/dist/
