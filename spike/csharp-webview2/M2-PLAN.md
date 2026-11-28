@@ -35,7 +35,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S1 | `paths/config/bookshelf/reading_progress/source_registry`：ping、settings、sources/toggle/rule、shelf CRUD/import/backup、reading_progress、notes | 已完成（同上；Host 集成未接，见 §4 注） |
 | S2 | `search`：fetcher（编码/超时/代理/证书）、规则解析、聚合搜索、异步任务与进度 | 已完成（2026-11-28，search/search_async 契约 MATCH） |
 | S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 已完成（2026-11-28，book/online_read/download_txt/download_epub/task_control 契约 MATCH） |
-| S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 待开始 |
+| S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 已完成（2026-11-28，files/read/epub/cover 契约 MATCH；`epub_online*` 暂缓，随 S7 评估） |
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 待开始 |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | 待评估（PDF 依赖） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |

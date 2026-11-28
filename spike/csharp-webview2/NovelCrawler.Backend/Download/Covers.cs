@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using NovelCrawler.Backend.Reading;
 
 namespace NovelCrawler.Backend.Download;
 
@@ -45,6 +46,43 @@ public sealed class CoverStore
     {
         var bytes = MD5.HashData(Encoding.UTF8.GetBytes(Path.GetFileName(fileName)));
         return Convert.ToHexString(bytes).ToLowerInvariant();
+    }
+
+    public static string ContentType(string path)
+    {
+        return Path.GetExtension(path).ToLowerInvariant() switch
+        {
+            ".png" => "image/png",
+            ".webp" => "image/webp",
+            ".gif" => "image/gif",
+            ".bmp" => "image/bmp",
+            _ => "image/jpeg",
+        };
+    }
+
+    /// <summary>列表页用：不联网，只判断缓存 / EPUB 内嵌 / 书架里是否有封面地址。</summary>
+    public bool HasCover(string src)
+    {
+        var name = Path.GetFileName(src);
+        if (FindCover(name).Length > 0) return true;
+        return EpubEmbeddedCover(src).Length > 0 || ShelfCoverUrl(name).Length > 0;
+    }
+
+    /// <summary>没有缓存时从 EPUB 声明的 cover-image 抽出来回填缓存。</summary>
+    private string EpubEmbeddedCover(string src)
+    {
+        if (!src.EndsWith(".epub", StringComparison.OrdinalIgnoreCase) || !File.Exists(src)) return "";
+        try
+        {
+            var rel = EpubReader.EpubCoverPath(src);
+            if (rel.Length == 0) return "";
+            var data = EpubReader.ReadAsset(src, rel);
+            return SaveCover(Path.GetFileName(src), data);
+        }
+        catch (Exception)
+        {
+            return "";
+        }
     }
 
     public string FindCover(string fileName)
@@ -132,7 +170,7 @@ public sealed class CoverStore
         }
     }
 
-    public string EnsureCover(string src, string coverUrl)
+    public string EnsureCover(string src, string coverUrl = "")
     {
         var name = Path.GetFileName(src);
         var cached = FindCover(name);
@@ -142,6 +180,8 @@ public sealed class CoverStore
         {
             cached = FindCover(name);
             if (cached.Length > 0) return cached;
+            var embedded = EpubEmbeddedCover(src);
+            if (embedded.Length > 0) return embedded;
             var url = (coverUrl ?? "").Trim();
             if (url.Length == 0) url = ShelfCoverUrl(name);
             if (url.Length > 0)

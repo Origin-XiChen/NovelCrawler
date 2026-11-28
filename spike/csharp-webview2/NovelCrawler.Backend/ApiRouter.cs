@@ -1,9 +1,13 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Sockets;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Download;
+using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Search;
 
 namespace NovelCrawler.Backend;
@@ -13,6 +17,18 @@ public sealed class ApiRouter
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    };
+
+    private const string CoverProxyUserAgent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36";
+
+    private static readonly HttpClient CoverClient = new(new HttpClientHandler
+    {
+        AutomaticDecompression = DecompressionMethods.GZip | DecompressionMethods.Deflate |
+                                 DecompressionMethods.Brotli,
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(15),
     };
 
     private const double TocTtlSeconds = 600;
@@ -102,6 +118,14 @@ public sealed class ApiRouter
                 "/api/task_history" when method == "GET" => await TaskHistoryAsync(context),
                 "/api/task_history" when method == "DELETE" => await TaskHistoryClearAsync(context),
                 "/api/convert" when method == "POST" => await ConvertAsync(context),
+                "/api/files" when method == "GET" => await FilesAsync(context),
+                "/api/read_meta" when method == "GET" => await ReadMetaAsync(context),
+                "/api/read" when method == "GET" => await ReadTxtAsync(context),
+                "/api/epub_meta" when method == "GET" => await EpubMetaAsync(context),
+                "/api/epub_read" when method == "GET" => await EpubReadAsync(context),
+                "/api/epub_asset" when method == "GET" => await EpubAssetAsync(context),
+                "/api/cover" when method == "GET" => await CoverAsync(context),
+                "/api/book_cover" when method == "GET" => await BookCoverAsync(context),
                 _ => false,
             };
             return handled;
@@ -930,6 +954,484 @@ public sealed class ApiRouter
         var (status, body) = _converter.Convert(fname);
         await WriteJsonAsync(context, status, body);
         return true;
+    }
+
+    private async Task<bool> FilesAsync(HttpContext context)
+    {
+        var files = new JsonArray();
+        var roots = new List<string> { Path.GetFullPath(_files.GetOutDir()) };
+        var legacy = Path.GetFullPath(Path.Combine(_paths.DataDir, "downloads"));
+        if (!string.Equals(legacy, roots[0], StringComparison.Ordinal) && Directory.Exists(legacy))
+        {
+            roots.Add(legacy);
+        }
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var root in roots)
+        {
+            if (!Directory.Exists(root)) continue;
+            string[] names;
+            try
+            {
+                names = Directory.GetFiles(root)
+                    .Select(item => Path.GetFileName(item))
+                    .OrderBy(item => item, StringComparer.Ordinal)
+                    .ToArray();
+            }
+            catch (IOException)
+            {
+                continue;
+            }
+            foreach (var name in names)
+            {
+                if (seen.Contains(name)) continue;
+                if (!name.EndsWith(".txt", StringComparison.Ordinal) &&
+                    !name.EndsWith(".epub", StringComparison.Ordinal))
+                {
+                    continue;
+                }
+                var full = Path.Combine(root, name);
+                long size;
+                try
+                {
+                    size = new FileInfo(full).Length;
+                }
+                catch (IOException)
+                {
+                    continue;
+                }
+                if (size <= 0) continue;
+                seen.Add(name);
+                var cover = "";
+                try
+                {
+                    if (_covers.HasCover(full)) cover = "/api/book_cover?file=" + PyPath.Quote(name);
+                }
+                catch (Exception)
+                {
+                    cover = "";
+                }
+                files.Add(new JsonObject
+                {
+                    ["name"] = name,
+                    ["size"] = size,
+                    ["cover_url"] = cover,
+                });
+            }
+        }
+        await WriteJsonAsync(context, 200, new JsonObject { ["files"] = files });
+        return true;
+    }
+
+    private async Task<bool> ReadMetaAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        var path = _files.ResolveBookFile(fname);
+        if (path is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        try
+        {
+            var (title, chapters) = TxtBookReader.ReadMeta(path);
+            var items = new JsonArray();
+            foreach (var chapter in chapters)
+            {
+                items.Add(new JsonObject { ["idx"] = chapter.Idx, ["title"] = chapter.Title });
+            }
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["title"] = title,
+                ["chapters"] = items,
+                ["total"] = chapters.Count,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+        }
+        return true;
+    }
+
+    private async Task<bool> ReadTxtAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        var idx = QueryInt(context, "ch");
+        var path = _files.ResolveBookFile(fname);
+        if (path is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        try
+        {
+            var chapter = TxtBookReader.ReadChapter(path, idx);
+            if (chapter is null)
+            {
+                await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "章节不存在" });
+                return true;
+            }
+            var text = HtmlBookParser.CleanText(chapter.Text, _config.LoadSettings()["clean_rules"] as JsonArray);
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["idx"] = chapter.Idx,
+                ["title"] = chapter.Title,
+                ["text"] = text,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+        }
+        return true;
+    }
+
+    private async Task<bool> EpubMetaAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        if (fname.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 file" });
+            return true;
+        }
+        if (fname.Contains("..") || fname.Contains('/') || fname.Contains('\\'))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "非法文件名" });
+            return true;
+        }
+        var path = _files.ResolveBookFile(fname);
+        if (path is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        try
+        {
+            var chapters = EpubReader.Parse(path);
+            var items = new JsonArray();
+            foreach (var chapter in chapters)
+            {
+                items.Add(new JsonObject
+                {
+                    ["idx"] = chapter.Idx,
+                    ["title"] = chapter.Title,
+                    ["path"] = chapter.Path,
+                    ["volume"] = chapter.Volume,
+                });
+            }
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["title"] = fname,
+                ["total"] = chapters.Count,
+                ["chapters"] = items,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = $"EPUB 解析失败: {ex.Message}" });
+        }
+        return true;
+    }
+
+    private async Task<bool> EpubReadAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        var idx = QueryInt(context, "ch");
+        if (fname.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 file" });
+            return true;
+        }
+        if (fname.Contains("..") || fname.Contains('/') || fname.Contains('\\'))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "非法文件名" });
+            return true;
+        }
+        var path = _files.ResolveBookFile(fname);
+        if (path is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        try
+        {
+            var (title, text, html) = EpubReader.ReadChapter(path, idx);
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["title"] = title,
+                ["text"] = text,
+                ["html"] = html,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = $"章节读取失败: {ex.Message}" });
+        }
+        return true;
+    }
+
+    private async Task<bool> EpubAssetAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        var asset = FirstQuery(context, "path").Trim();
+        if (fname.Length == 0 || asset.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 file/path" });
+            return true;
+        }
+        if (fname.Contains("..") || fname.Contains('/') || fname.Contains('\\'))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "非法文件名" });
+            return true;
+        }
+        var path = _files.ResolveBookFile(fname);
+        if (path is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        byte[] data;
+        try
+        {
+            data = EpubReader.ReadAsset(path, asset);
+        }
+        catch (EpubAssetMissingException)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "资源不存在" });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = $"资源读取失败: {ex.Message}" });
+            return true;
+        }
+        var ext = Path.GetExtension(asset).ToLowerInvariant();
+        var ctype = ext switch
+        {
+            ".jpg" or ".jpeg" => "image/jpeg",
+            ".png" => "image/png",
+            ".gif" => "image/gif",
+            ".webp" => "image/webp",
+            ".svg" => "image/svg+xml",
+            ".bmp" => "image/bmp",
+            ".woff" => "font/woff",
+            ".woff2" => "font/woff2",
+            ".ttf" => "font/ttf",
+            ".css" => "text/css",
+            _ => "application/octet-stream",
+        };
+        await WriteBytesAsync(context, 200, ctype, data, "max-age=3600");
+        return true;
+    }
+
+    private async Task<bool> CoverAsync(HttpContext context)
+    {
+        var url = FirstQuery(context, "url").Trim();
+        if (!url.StartsWith("http", StringComparison.Ordinal))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "非法封面地址" });
+            return true;
+        }
+        var denied = RemoteUrlError(url, "封面地址");
+        if (denied is not null)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = denied });
+            return true;
+        }
+        int status;
+        string ctype;
+        byte[] data;
+        try
+        {
+            (status, ctype, data) = await FetchImageAsync(url, context.RequestAborted);
+            // 验证中心 cookie 兜底（401/403 时重试）依赖 novel.verify，尚未迁移
+        }
+        catch (Exception)
+        {
+            await WriteJsonAsync(context, 502, new JsonObject { ["error"] = "封面加载失败" });
+            return true;
+        }
+        if (status != 200 || data.Length == 0)
+        {
+            await WriteJsonAsync(context, 502, new JsonObject { ["error"] = $"封面加载失败 HTTP {status}" });
+            return true;
+        }
+        await WriteBytesAsync(context, 200, ctype, data, "max-age=86400");
+        return true;
+    }
+
+    private async Task<bool> BookCoverAsync(HttpContext context)
+    {
+        var fname = FirstQuery(context, "file").Trim();
+        var src = _files.ResolveBookFile(fname);
+        if (src is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        string coverPath;
+        try
+        {
+            coverPath = _covers.EnsureCover(src);
+        }
+        catch (Exception)
+        {
+            coverPath = "";
+        }
+        if (coverPath.Length == 0 || !File.Exists(coverPath))
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "没有可用封面" });
+            return true;
+        }
+        byte[] data;
+        try
+        {
+            data = await File.ReadAllBytesAsync(coverPath, context.RequestAborted);
+        }
+        catch (IOException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = "封面读取失败" });
+            return true;
+        }
+        await WriteBytesAsync(context, 200, CoverStore.ContentType(coverPath), data, "max-age=86400");
+        return true;
+    }
+
+    private static HttpRequestMessage BuildCoverRequest(string url)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.TryAddWithoutValidation("User-Agent", CoverProxyUserAgent);
+        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        {
+            request.Headers.TryAddWithoutValidation("Referer", uri.GetLeftPart(UriPartial.Authority) + "/");
+        }
+        return request;
+    }
+
+    private static async Task<(int Status, string Ctype, byte[] Data)> FetchImageAsync(
+        string url, CancellationToken token)
+    {
+        using var first = await CoverClient.SendAsync(BuildCoverRequest(url),
+            HttpCompletionOption.ResponseHeadersRead, token);
+        var response = first;
+        HttpResponseMessage? retry = null;
+        try
+        {
+            if ((int)response.StatusCode == 404)
+            {
+                // mangadex 缩略图后缀(.256.jpg/.512.jpg)已失效，回退全尺寸原图再试
+                var fixedUrl = Regex.Replace(url, @"\.\d{3}\.(?:jpg|jpeg|png)$", "",
+                    RegexOptions.IgnoreCase);
+                if (!Regex.IsMatch(fixedUrl, @"\.(?:jpg|jpeg|png)$", RegexOptions.IgnoreCase))
+                {
+                    var ext = Regex.Match(url, @"\.(?:jpg|jpeg|png)$", RegexOptions.IgnoreCase);
+                    if (ext.Success) fixedUrl += ext.Value;
+                }
+                if (!string.Equals(fixedUrl, url, StringComparison.Ordinal))
+                {
+                    retry = await CoverClient.SendAsync(BuildCoverRequest(fixedUrl),
+                        HttpCompletionOption.ResponseHeadersRead, token);
+                    if ((int)retry.StatusCode == 200) response = retry;
+                }
+            }
+            var status = (int)response.StatusCode;
+            var data = await response.Content.ReadAsByteArrayAsync(token);
+            var ctype = response.Content.Headers.ContentType?.ToString() ?? "image/jpeg";
+            return (status, ctype.Split(';')[0], data);
+        }
+        finally
+        {
+            retry?.Dispose();
+        }
+    }
+
+    private static string? RemoteUrlError(string url, string label)
+    {
+        var colon = url.IndexOf(':');
+        var scheme = colon >= 0 ? url[..colon].Trim().ToLowerInvariant() : "";
+        if (scheme is not ("http" or "https")) return $"{label}只支持 http/https";
+        var sep = url.IndexOf("://", StringComparison.Ordinal);
+        if (sep < 0) return $"{label}缺少主机名";
+        var rest = url[(sep + 3)..];
+        if (rest.Length == 0 || rest.StartsWith('/')) return $"{label}缺少主机名";
+        if (!Uri.TryCreate(url, UriKind.Absolute, out var uri)) return $"{label}格式非法";
+        var host = uri.Host;
+        if (host.Length == 0) return $"{label}缺少主机名";
+        if (!IsPublicHost(host))
+        {
+            return $"{label}指向本机或内网,已拒绝(代理接口仅允许公网地址)";
+        }
+        return null;
+    }
+
+    private static bool IsPublicHost(string hostname)
+    {
+        try
+        {
+            var addresses = Dns.GetHostAddresses(hostname);
+            if (addresses.Length == 0) return false;
+            foreach (var address in addresses)
+            {
+                if (!IsPublicAddress(address)) return false;
+            }
+            return true;
+        }
+        catch (Exception ex) when (ex is SocketException or ArgumentException or InvalidOperationException)
+        {
+            return false;
+        }
+    }
+
+    private static bool IsPublicAddress(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily == AddressFamily.InterNetwork)
+        {
+            var b = address.GetAddressBytes();
+            if (b[0] == 0) return false;
+            if (b[0] == 10) return false;
+            if (b[0] == 100 && b[1] is >= 64 and <= 127) return false;
+            if (b[0] == 127) return false;
+            if (b[0] == 169 && b[1] == 254) return false;
+            if (b[0] == 172 && b[1] is >= 16 and <= 31) return false;
+            if (b[0] == 192 && b[1] == 0 && b[2] is 0 or 2) return false;
+            if (b[0] == 192 && b[1] == 168) return false;
+            if (b[0] == 198 && b[1] is 18 or 19) return false;
+            if (b[0] == 198 && b[1] == 51 && b[2] == 100) return false;
+            if (b[0] == 203 && b[1] == 0 && b[2] == 113) return false;
+            if (b[0] >= 224) return false;
+            return true;
+        }
+        if (address.AddressFamily == AddressFamily.InterNetworkV6)
+        {
+            if (address.Equals(IPAddress.IPv6Any) || address.Equals(IPAddress.IPv6Loopback)) return false;
+            var b = address.GetAddressBytes();
+            if ((b[0] & 0xFE) == 0xFC) return false;
+            if (b[0] == 0xFE && (b[1] & 0xC0) == 0x80) return false;
+            if (b[0] == 0xFF) return false;
+            if (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0x0D && b[3] == 0xB8) return false;
+            return true;
+        }
+        return false;
+    }
+
+    private static int QueryInt(HttpContext context, string name, int fallback = 1)
+    {
+        var raw = FirstQuery(context, name).Trim();
+        if (raw.Length == 0) return fallback;
+        return int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? value
+            : fallback;
+    }
+
+    private static async Task WriteBytesAsync(HttpContext context, int status, string ctype,
+        byte[] data, string? cacheControl)
+    {
+        context.Response.StatusCode = status;
+        context.Response.ContentType = ctype;
+        context.Response.ContentLength = data.Length;
+        if (cacheControl is not null) context.Response.Headers.CacheControl = cacheControl;
+        await context.Response.Body.WriteAsync(data, context.RequestAborted);
     }
 
     private static double NowSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;

@@ -63,6 +63,7 @@
 | M2 契约对比（2026-11-28） | Python 基线 vs C# ApiDev，六场景全部 **MATCH**（reads/settings/sources/shelf/progress/notes），含状态码、错误文案、字段顺序与落盘文件结构。过程中修掉两处 C# 偏差：`shelf_backup` 漏排序（Python backup 走 `load_shelf()`）；CLR 装箱 `JsonValue<int>` 的 `TryGetValue<double/long>` 恒 false，回退分支把数值 `0` 判成真值，导致 `POST /api/reading_progress` 部分更新把 `total` 清零 |
 | M2 S2 搜索契约（2026-11-28） | 本地 fixture 书源（span.name/链接回退/GBK/POST/空结果/拒连）+ 同步逐源 9 请求 + 异步启动→轮询→暂停→取结果→缺任务 404，C# 与 Python 基线 **MATCH**（标题清洗、封面/简介、error/timeout/task_id 归一化后一致） |
 | M2 S3 下载/导出契约（2026-11-28） | 夹具书页（详情/h1/og:image/简介/全部章节）+ 三章正文 + 封面，覆盖 `/api/book`（缓存命中）、`/api/online_read`（章节范围/非数字 ch）、TXT 下载（断点续传第二次补齐、任务面板/历史/书架）、EPUB 并发 2、TXT→EPUB 转换、任务控制（pause/resume/stop/switch_local/坏参数/缺任务），13 场景全部 **MATCH**。过程中修掉：TXT 写出须 CRLF（对齐 Python 文本模式）；转换器读 TXT 需通用换行归一（段尾残留 `\r` 进 EPUB）；EPUB `content.opf` 的 uuid 与 `dcterms:modified` 是运行时值，探针掩码后比对（章节 xhtml 按归一化文本哈希）。 |
+| M2 S4 文件与阅读契约（2026-11-28） | 夹具书库：有标记/无标记/空 TXT、旧版根目录残留、缓存封面、两种 EPUB（NCX 两级分卷 + EPUB3 cover-image + 外部样式表 @import/字体/url + img/audio/video/source/svg/跨章链接/事件属性/`javascript:` href + GBK 章节；单文件旧版按 `<h2 id="cN">` 拆章）。覆盖 `/api/files`（旧目录合并/封面探测）、`/api/read_meta`、`/api/read`（越界/非数字 ch/清洗规则）、`/api/epub_meta`（分卷/路径）、`/api/epub_read`（越界 500 文案/GBK 回退）、`/api/epub_asset`（图片/字体/css/octet-stream/缺失 404/穿越 500/二进制头）、`/api/cover`（非 http、非白名单 scheme、缺主机、回环、localhost、无法解析、夹具回环全部 400）、`/api/book_cover`（缓存/EPUB 内嵌/404），17 场景全量 **MATCH**。探针新增二进制录制（状态/类型/缓存策略/哈希，JSON 体不比字节长度）。已知差距：`/api/cover` 的 401/403 验证中心 cookie 兜底未迁移（`novel.verify` 随 S7）；PIL 生成封面仍未移植；`epub_online*` 暂缓。 |
 
 ## 未完成（按优先级）
 
@@ -73,12 +74,12 @@
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
-1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有十三场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
+1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有十七场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
 2. ~~第一刀（S0+S1，存储层）~~（已完成，2026-11-28）：`NovelCrawler.Backend` 实现 ping/settings(GET/POST)/sources CRUD/source_toggle/source_rule/shelf CRUD/import/backup/reading_progress/notes，C# 侧六个契约场景与 Python 基线 **完全 MATCH**（含错误文案、字段顺序、落盘文件结构）。
 3. ~~第二刀（S2，搜索）~~（已完成，2026-11-28）：`/api/search*` 五条路由已实现（HttpFetcher/Fuzzy/TitleClean/HtmlSearchParser/JsonPathLite/SearchService/SearchTasks）。夹具覆盖 GBK、POST、链接回退、空结果、拒连；sync + async 两场景与 Python 基线 **MATCH**。拼音反查（pypinyin 可选依赖）暂未移植。
 4. ~~第三刀（S3，下载/导出）~~（已完成，2026-11-28）：实现 `Download/`（Downloader/DownloadTasks/Converter/BookDetail/BookFiles/Covers/EpubWriter/HtmlBookParser/TaskLog），接管 `/api/book`、`/api/online_read`、`/api/download`、`/api/status`、`/api/tasks_active`、`/api/tasks_all`、`/api/task_control`、`/api/task_history`、`/api/convert`；五场景与 Python 基线 **MATCH**。已知差距：PIL 本地封面生成未移植（无外链封面时不出图）；书源 `render`（Playwright）目录抓取按静态回退。
 5. Kestrel 内部路由 + 未迁移路由继续反代 Python；全部迁完再拆 Python。Host 集成时 **`POST /api/settings` 暂不接管**（Python 侧带 TLS/隧道副作用，S8 再迁）。
-6. 下一步：S4 文件与阅读（files/read/read_meta/cover/epub_*，`/api/files` 复用下载目录扫描）。
+6. ~~第四刀（S4，文件与阅读）~~（已完成，2026-11-28）：实现 `Reading/`（PyPath/PyQuote、TxtBookReader、EpubReader、HtmlExtract）并扩展 `CoverStore`（has_cover/内嵌封面/content_type），接管 `/api/files`、`/api/read_meta`、`/api/read`、`/api/epub_meta`、`/api/epub_read`、`/api/epub_asset`、`/api/cover`、`/api/book_cover`；四场景与 Python 基线 **MATCH**（全量十七场景回归 MATCH）。已知差距：`/api/cover` 验证中心 cookie 兜底未迁移；PIL 生成封面未移植；`epub_online*` 暂缓（依赖公网直链与临时缓存，随 S7 评估）。下一步：S5 手机侧（mobile catalog/bundle/progress、配对与设备、同步链路）。
 7. 高难点单独评估：Playwright 验证中心、漫画/PDF、OPDS、TLS/sshd/隧道/WebRTC。
 
 ## 运行

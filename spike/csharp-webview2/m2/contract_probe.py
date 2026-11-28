@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import json
 import os
@@ -33,7 +34,7 @@ M2 = Path(__file__).resolve().parent
 OUT_DIR = M2 / "out"
 
 sys.path.insert(0, str(M2))
-from fixture_server import FixtureServer, search_sources  # noqa: E402
+from fixture_server import FixtureServer, search_sources, _JPEG as FIXTURE_JPEG  # noqa: E402
 
 FIXTURE_BASE: str | None = None
 SEARCH_KEYWORD = "星海"
@@ -161,6 +162,206 @@ def seed(target: Path, extra_sources: list[dict] | None = None, settings_patch: 
             )
 
 
+PNG_1PX = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+)
+
+_CONTAINER_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+  <rootfiles>
+    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+  </rootfiles>
+</container>
+"""
+
+_OPF_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+    <dc:title>封面测试</dc:title>
+    <meta name="cover" content="cover-img"/>
+  </metadata>
+  <manifest>
+    <item id="css" href="style.css" media-type="text/css"/>
+    <item id="c1" href="chap1.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c2" href="chap2.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c3" href="chap3.xhtml" media-type="application/xhtml+xml"/>
+    <item id="c4" href="chap4-gbk.xhtml" media-type="application/xhtml+xml"/>
+    <item id="pic" href="images/pic.jpg" media-type="image/jpeg"/>
+    <item id="cover-img" href="images/cover.png" media-type="image/png" properties="cover-image"/>
+    <item id="au" href="media/a.mp3" media-type="audio/mpeg"/>
+  </manifest>
+  <spine>
+    <itemref idref="c1"/>
+    <itemref idref="c2"/>
+    <itemref idref="c3"/>
+    <itemref idref="c4"/>
+  </spine>
+</package>
+"""
+
+_NCX_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<ncx xmlns="http://www.daisy.org/z3986/2005/ncx/" version="2005-1">
+  <navMap>
+    <navPoint id="v1">
+      <navLabel><text>第一卷 启航</text></navLabel>
+      <content src="chap1.xhtml#top"/>
+      <navPoint id="n1"><navLabel><text>第一章 初入星海</text></navLabel><content src="chap1.xhtml"/></navPoint>
+      <navPoint id="n2"><navLabel><text>第二章 星潮</text></navLabel><content src="chap2.xhtml"/></navPoint>
+    </navPoint>
+    <navPoint id="v2">
+      <navLabel><text>第二卷 尾声</text></navLabel>
+      <content src="chap3.xhtml"/>
+      <navPoint id="n3"><navLabel><text>第三章 归航</text></navLabel><content src="chap3.xhtml#end"/></navPoint>
+      <navPoint id="n4"><navLabel><text>第四章 客从远方来</text></navLabel><content src="chap4-gbk.xhtml"/></navPoint>
+    </navPoint>
+  </navMap>
+</ncx>
+"""
+
+_STYLE_CSS = """@import url("extra.css");
+body { font: 16px/1.6 "MyFont", serif; color: #222; }
+h1 { font-family: "Other", serif; }
+.cover-bg { background-image: url("images/pic.jpg"); }
+.remote { background: url(https://img.test/bg.png); }
+.inline { background: url(data:image/png;base64,AAAA); }
+"""
+
+_CHAP1 = """<html>
+<head>
+<title>第一章 初入星海</title>
+<link rel="stylesheet" href="style.css"/>
+<style>
+@import url("extra.css");
+p { font-family: "宋体", serif; color: #333; }
+h2 { background-image: url('images/pic.jpg'); }
+</style>
+</head>
+<body onload="alert(1)">
+<h2 id="top">第一章 初入星海</h2>
+<p>星海很大，人很小。</p>
+<img src="images/pic.jpg" class="inline"/>
+<img src="https://img.test/remote.jpg"/>
+<img alt="无源图"/>
+<font face="宋体">旧式字体</font>
+<audio src="media/a.mp3" controls=""></audio>
+<video src="media/v.mp4"></video>
+<source src="media/b.ogg"/>
+<svg xmlns="http://www.w3.org/2000/svg"><image xlink:href="images/pic.jpg"/></svg>
+</body>
+</html>
+"""
+
+_CHAP2 = """<html><head><title>第二章 星潮</title></head>
+<body>
+<p><a href="chap1.xhtml#fn1">回看第一章</a></p>
+<p><a href="#fn2">本页脚注</a></p>
+<p><a href="chap3.xhtml">下一章</a></p>
+<p><a href="javascript:alert(1)">坏链接</a></p>
+<p><a href="notes.pdf">附件</a></p>
+<p><a href="https://example.test/x.html">外链</a></p>
+<div onclick="steal()">点击</div>
+</body></html>
+"""
+
+_CHAP3 = """<html><body><h2>第三章 归航</h2><p>风平浪静。</p></body></html>
+"""
+
+_CHAP4 = """<html><head><title>第四章 客从远方来</title></head><body><p>江湖夜雨十年灯</p></body></html>
+"""
+
+_LEGACY_OPF_XML = """<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="uid">
+  <metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>单文件旧版</dc:title></metadata>
+  <manifest>
+    <item id="chap" href="all.xhtml" media-type="application/xhtml+xml"/>
+  </manifest>
+  <spine><itemref idref="chap"/></spine>
+</package>
+"""
+
+_LEGACY_XHTML = """<html><head><title>整本旧版</title></head><body>
+<h2 id="c1">第一章 甲</h2><p>甲章正文。</p>
+<h2 id="c2">第二章 乙</h2><p>乙章正文。</p>
+</body></html>
+"""
+
+
+def _write_epub(path: Path, entries: list[tuple[str, bytes]]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries:
+            info = zipfile.ZipInfo(name, date_time=(2026, 1, 1, 0, 0, 0))
+            info.compress_type = zipfile.ZIP_STORED if name == "mimetype" else zipfile.ZIP_DEFLATED
+            archive.writestr(info, data)
+
+
+def seed_books(data_dir: Path) -> None:
+    """S4 文件与阅读的确定性书库：TXT（含标记/无标记/空文件）、两种 EPUB、封面缓存、旧版根目录残留。"""
+    fb = FIXTURE_BASE or "http://fixture.invalid"
+    novel = data_dir / "downloads" / "novel"
+    novel.mkdir(parents=True, exist_ok=True)
+    star = (
+        "《星海》\r\n"
+        f"来源: 夹具源 | {fb}/book/1/\r\n"
+        "\r\n"
+        "== 头部标记 ==\r\n"
+        "【章节】第1章\r\n"
+        "== 初入星海 ==\r\n"
+        "    第一段正文。\r\n"
+        "广告：本章免费。\r\n"
+        "    第二段正文。\r\n"
+        "\r\n"
+        "【章节】第2章\r\n"
+        "== 星潮 ==\r\n"
+        "第二章正文。\r\n"
+        "【章节】第3章\r\n"
+        "== 尾声 ==\r\n"
+        "广告\r\n"
+        "第三章正文。\r\n"
+    )
+    (novel / "星海[夹具源].txt").write_bytes(star.encode("utf-8"))
+    (novel / "无标记.txt").write_bytes("第一段。\n\n第二段。\n".encode("utf-8"))
+    (novel / "空文件.txt").write_bytes(b"")
+    (novel / "另一本[测试源].txt").write_bytes("无章节内容。\n".encode("utf-8"))
+    (data_dir / "downloads" / "旧版下载.txt").write_bytes(
+        "【章节】第1章\n== 旧版章 ==\n旧版正文。\n".encode("utf-8")
+    )
+    covers = novel / ".covers"
+    covers.mkdir(parents=True, exist_ok=True)
+    key = hashlib.md5("星海[夹具源].txt".encode("utf-8")).hexdigest()
+    (covers / f"{key}.jpg").write_bytes(FIXTURE_JPEG)
+
+    _write_epub(
+        novel / "封面测试.epub",
+        [
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", _CONTAINER_XML.encode("utf-8")),
+            ("OEBPS/content.opf", _OPF_XML.encode("utf-8")),
+            ("OEBPS/toc.ncx", _NCX_XML.encode("utf-8")),
+            ("OEBPS/style.css", _STYLE_CSS.encode("utf-8")),
+            ("OEBPS/chap1.xhtml", _CHAP1.encode("utf-8")),
+            ("OEBPS/chap2.xhtml", _CHAP2.encode("utf-8")),
+            ("OEBPS/chap3.xhtml", _CHAP3.encode("utf-8")),
+            ("OEBPS/chap4-gbk.xhtml", _CHAP4.encode("gbk")),
+            ("OEBPS/images/pic.jpg", FIXTURE_JPEG),
+            ("OEBPS/images/cover.png", PNG_1PX),
+            ("OEBPS/media/a.mp3", b"ID3\x04\x00\x00\x00\x00\x00\x00fixture-a"),
+            ("OEBPS/media/b.ogg", b"OggS\x00\x02fixture-b"),
+            ("OEBPS/media/v.mp4", b"\x00\x00\x00\x18ftypmp42fixture-v"),
+        ],
+    )
+    _write_epub(
+        novel / "单文件旧版.epub",
+        [
+            ("mimetype", b"application/epub+zip"),
+            ("META-INF/container.xml", _CONTAINER_XML.replace(
+                "OEBPS/content.opf", "OEBPS/book.opf").encode("utf-8")),
+            ("OEBPS/book.opf", _LEGACY_OPF_XML.encode("utf-8")),
+            ("OEBPS/all.xhtml", _LEGACY_XHTML.encode("utf-8")),
+        ],
+    )
+
+
 def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
     if isinstance(value, dict):
@@ -232,6 +433,37 @@ def request(base: str, method: str, path: str, payload: Any = None) -> dict[str,
     else:
         body = raw.decode("utf-8", "replace")
     return {"status": status, "body": body}
+
+
+def request_binary(base: str, method: str, path: str) -> dict[str, Any]:
+    """二进制端点：记录状态/类型/缓存策略/字节哈希；JSON 错误体额外录制结构。"""
+    url = base.rstrip("/") + path
+    req = urllib.request.Request(url, method=method, headers={"Accept": "*/*"})
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            raw = response.read()
+            status = response.status
+            ctype = response.headers.get("Content-Type", "")
+            cache = response.headers.get("Cache-Control", "")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+        ctype = exc.headers.get("Content-Type", "")
+        cache = exc.headers.get("Cache-Control", "")
+    out: dict[str, Any] = {
+        "status": status,
+        "content_type": ctype,
+        "cache_control": cache,
+        "size": len(raw),
+    }
+    if "json" in ctype:
+        try:
+            out["body"] = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            out["body"] = raw.decode("utf-8", "replace")
+    else:
+        out["sha256"] = _sha(raw)
+    return out
 
 
 SCENARIOS: list[dict[str, Any]] = [
@@ -428,6 +660,10 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "download_txt", "fixture": True, "runner": "download_txt"},
     {"name": "download_epub", "fixture": True, "runner": "download_epub"},
     {"name": "task_control", "fixture": True, "runner": "task_control"},
+    {"name": "files", "fixture": True, "seed_books": True, "runner": "files"},
+    {"name": "read", "fixture": True, "seed_books": True, "runner": "read"},
+    {"name": "epub", "fixture": True, "seed_books": True, "runner": "epub"},
+    {"name": "cover", "fixture": True, "seed_books": True, "runner": "cover"},
 ]
 
 
@@ -753,10 +989,147 @@ def run_task_control(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def binary_record(base: str, label: str, path: str, data_dir: Path) -> dict:
+    response = request_binary(base, "GET", path)
+    body = response.get("body")
+    out = {
+        "method": "GET",
+        "path": label,
+        "status": response["status"],
+        "content_type": response["content_type"],
+        "cache_control": response["cache_control"],
+        "body": normalize_response(label, body, data_dir) if "body" in response else None,
+    }
+    # JSON 体的字节长度受序列化空格影响（json.dumps 默认带空格），不属契约
+    if "sha256" in response:
+        out["size"] = response["size"]
+        out["sha256"] = response["sha256"]
+    return out
+
+
+def _fq(name: str) -> str:
+    return urllib.parse.quote(name, safe="")
+
+
+STAR_TXT = "星海[夹具源].txt"
+RICH_EPUB = "封面测试.epub"
+LEGACY_EPUB = "单文件旧版.epub"
+
+
+def run_files(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """下载列表：合并旧版根目录、封面探测（缓存/EPUB 内嵌/书架补齐）。"""
+    records = [record(base, "GET", "/api/files", "/api/files", data_dir)]
+    records.append(record(base, "GET", "/api/files", "/api/files[again]", data_dir))
+    return records
+
+
+def run_read(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """TXT 阅读：章节解析、越界、非法参数、无标记回退、旧版根目录与路径穿越。"""
+    records = []
+    records.append(record(base, "GET", "/api/read_meta?file=" + _fq(STAR_TXT), "/api/read_meta[star]", data_dir))
+    for ch in ("1", "2", "3", "4", "0", "-1", "abc", None):
+        suffix = f"&ch={ch}" if ch is not None else ""
+        records.append(record(
+            base, "GET",
+            "/api/read?file=" + _fq(STAR_TXT) + suffix,
+            f"/api/read[star][ch={ch}]",
+            data_dir,
+        ))
+    for name in ("无标记.txt", "空文件.txt"):
+        records.append(record(
+            base, "GET", "/api/read_meta?file=" + _fq(name), f"/api/read_meta[{name}]", data_dir))
+    records.append(record(base, "GET", "/api/read?file=" + _fq("无标记.txt") + "&ch=1",
+                          "/api/read[无标记][ch=1]", data_dir))
+    records.append(record(base, "GET", "/api/read?file=" + _fq("无标记.txt") + "&ch=2",
+                          "/api/read[无标记][ch=2]", data_dir))
+    records.append(record(base, "GET", "/api/read_meta?file=" + _fq("旧版下载.txt"),
+                          "/api/read_meta[legacy]", data_dir))
+    records.append(record(base, "GET", "/api/read?file=" + _fq("旧版下载.txt") + "&ch=1",
+                          "/api/read[legacy][ch=1]", data_dir))
+    records.append(record(base, "GET", "/api/read_meta?file=missing.txt", "/api/read_meta[missing]", data_dir))
+    records.append(record(base, "GET", "/api/read?file=missing.txt", "/api/read[missing]", data_dir))
+    records.append(record(base, "GET", "/api/read_meta?file=" + _fq("../config.json"),
+                          "/api/read_meta[traversal]", data_dir))
+    records.append(record(base, "GET", "/api/read_meta", "/api/read_meta[no-file]", data_dir))
+    return records
+
+
+def run_epub(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """EPUB 阅读：分卷/旧版拆章/越界/内嵌资源（图片、样式、字体、缺失与穿越）。"""
+    records = []
+    for name in (RICH_EPUB, LEGACY_EPUB):
+        records.append(record(base, "GET", "/api/epub_meta?file=" + _fq(name),
+                              f"/api/epub_meta[{name}]", data_dir))
+    for ch in ("1", "2", "3", "4", "99", "0", "abc", None):
+        suffix = f"&ch={ch}" if ch is not None else ""
+        records.append(record(
+            base, "GET",
+            "/api/epub_read?file=" + _fq(RICH_EPUB) + suffix,
+            f"/api/epub_read[rich][ch={ch}]",
+            data_dir,
+        ))
+    for ch in ("1", "2", "3"):
+        records.append(record(
+            base, "GET",
+            "/api/epub_read?file=" + _fq(LEGACY_EPUB) + f"&ch={ch}",
+            f"/api/epub_read[legacy][ch={ch}]",
+            data_dir,
+        ))
+    records.append(record(base, "GET", "/api/epub_read?file=missing.epub&ch=1",
+                          "/api/epub_read[missing]", data_dir))
+    records.append(record(base, "GET", "/api/epub_meta?file=" + _fq("../x.epub"),
+                          "/api/epub_meta[traversal]", data_dir))
+    records.append(record(base, "GET", "/api/epub_meta", "/api/epub_meta[no-file]", data_dir))
+    records.append(record(base, "GET", "/api/epub_read?ch=1", "/api/epub_read[no-file]", data_dir))
+    assets = (
+        ("jpg", RICH_EPUB, "OEBPS/images/pic.jpg"),
+        ("cover-png", RICH_EPUB, "OEBPS/images/cover.png"),
+        ("css", RICH_EPUB, "OEBPS/style.css"),
+        ("xhtml-default", LEGACY_EPUB, "OEBPS/all.xhtml"),
+        ("missing-asset", RICH_EPUB, "OEBPS/nope.bin"),
+        ("traversal", RICH_EPUB, "../secret"),
+        ("no-path", RICH_EPUB, None),
+        ("missing-file", "missing.epub", "x.jpg"),
+    )
+    for label, name, asset in assets:
+        query = "file=" + _fq(name) + ("&path=" + _fq(asset) if asset else "")
+        records.append(binary_record(base, f"/api/epub_asset[{label}]", "/api/epub_asset?" + query, data_dir))
+    return records
+
+
+def run_cover(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """封面：代理接口的地址校验（SSRF 防内网）+ 已下载书封面（缓存/EPUB 内嵌/缺失）。"""
+    records = []
+    cases = (
+        ("plain", "nope"),
+        ("ftp", "ftp://example.test/a.jpg"),
+        ("httpfoo", "httpfoo://example.test/a.jpg"),
+        ("empty-host", "http://"),
+        ("slash-host", "http:///x.jpg"),
+        ("loopback-ip", "http://127.0.0.1:9/x.jpg"),
+        ("localhost", "http://localhost/x.jpg"),
+        ("unresolvable", "http://no-such-host.invalid/x.jpg"),
+        ("fixture-loopback", f"{FIXTURE_BASE}/covers/1.jpg"),
+        ("empty", ""),
+    )
+    for label, url in cases:
+        query = "url=" + _fq(url) if url else ""
+        records.append(record(base, "GET", "/api/cover?" + query, f"/api/cover[{label}]", data_dir))
+    records.append(binary_record(base, "/api/book_cover[cached]", "/api/book_cover?file=" + _fq(STAR_TXT), data_dir))
+    records.append(binary_record(base, "/api/book_cover[embedded]", "/api/book_cover?file=" + _fq(RICH_EPUB), data_dir))
+    records.append(record(base, "GET", "/api/book_cover?file=missing.txt", "/api/book_cover[missing]", data_dir))
+    records.append(record(base, "GET", "/api/book_cover?file=" + _fq("../x.txt"), "/api/book_cover[traversal]", data_dir))
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
     "task_control": run_task_control,
+    "files": run_files,
+    "read": run_read,
+    "epub": run_epub,
+    "cover": run_cover,
 }
 
 
@@ -785,6 +1158,8 @@ def run(
                 )
             else:
                 seed(data_dir)
+            if scenario.get("seed_books"):
+                seed_books(data_dir)
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             log_path = root / f"{scenario['name']}.log"
