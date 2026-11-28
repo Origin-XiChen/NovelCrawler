@@ -30,12 +30,18 @@ ROOT = Path(__file__).resolve().parents[3]
 M2 = Path(__file__).resolve().parent
 OUT_DIR = M2 / "out"
 
+sys.path.insert(0, str(M2))
+from fixture_server import FixtureServer, search_sources  # noqa: E402
+
+FIXTURE_BASE: str | None = None
+SEARCH_KEYWORD = "星海"
+
 DATA_FILES = ("config.json", "bookshelf.json", "reading_progress.json", "notes.json")
 TIME_KEYS = {"t", "added", "updated", "ts"}
 HEX_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
-def fixture() -> dict[str, Any]:
+def fixture(extra_sources: list[dict] | None = None, settings_patch: dict | None = None) -> dict[str, Any]:
     settings = {
         "proxy": "http://127.0.0.1:9",
         "delay": 0.5,
@@ -123,9 +129,12 @@ def fixture() -> dict[str, Any]:
             ],
         }
     }
+    if settings_patch:
+        settings.update(settings_patch)
+    sources = [source, *(extra_sources or [])]
     return {
         "config.json": {
-            "sources": [source],
+            "sources": sources,
             "source_states": {"经典书库": False},
             "settings": settings,
         },
@@ -137,9 +146,9 @@ def fixture() -> dict[str, Any]:
     }
 
 
-def seed(target: Path) -> None:
+def seed(target: Path, extra_sources: list[dict] | None = None, settings_patch: dict | None = None) -> None:
     target.mkdir(parents=True, exist_ok=True)
-    for name, payload in fixture().items():
+    for name, payload in fixture(extra_sources, settings_patch).items():
         path = target / name
         path.parent.mkdir(parents=True, exist_ok=True)
         if isinstance(payload, str):
@@ -154,11 +163,17 @@ def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
     if isinstance(value, dict):
         out = {}
+        is_error_source = value.get("status") == "error"
         for key, item in value.items():
             if key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
                 out[key] = "<TIME>"
             elif key == "id" and isinstance(item, str) and HEX_ID.match(item):
                 out[key] = "<ID>"
+            elif key == "task_id" and isinstance(item, str) and item:
+                out[key] = "<TID>"
+            elif key == "error" and is_error_source and isinstance(item, str) and item:
+                # Python requests 与 C# HttpClient 的异常文案不同，只比较"有错误"
+                out[key] = "<ERR>"
             else:
                 out[key] = normalize(item, data_dir)
         return out
@@ -168,7 +183,10 @@ def normalize(value: Any, data_dir: Path) -> Any:
         fixed = value.replace("\\", "/")
         if fixed == text or fixed.startswith(text + "/"):
             return "<DATA_DIR>" + fixed[len(text):]
-        return value.replace(str(data_dir), "<DATA_DIR>")
+        fixed = fixed.replace(str(data_dir), "<DATA_DIR>")
+        if FIXTURE_BASE:
+            fixed = fixed.replace(FIXTURE_BASE, "<FIXTURE>")
+        return fixed
     return value
 
 
@@ -192,7 +210,7 @@ def request(base: str, method: str, path: str, payload: Any = None) -> dict[str,
         headers["Content-Type"] = "application/json; charset=utf-8"
     req = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=15) as response:
+        with urllib.request.urlopen(req, timeout=60) as response:
             raw = response.read()
             status = response.status
             ctype = response.headers.get("Content-Type", "")
@@ -335,6 +353,26 @@ SCENARIOS: list[dict[str, Any]] = [
         ],
     },
     {
+        "name": "search",
+        "fixture": True,
+        "requests": [
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具回退源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具GBK源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具POST源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具空源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("夹具错误源"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=" + urllib.parse.quote("经典书库"), None),
+            ("GET", "/api/search?q=" + urllib.parse.quote(SEARCH_KEYWORD) + "&src=nosuch", None),
+            ("GET", "/api/search", None),
+        ],
+    },
+    {
+        "name": "search_async",
+        "fixture": True,
+        "async_search": True,
+    },
+    {
         "name": "notes",
         "requests": [
             ("GET", "/api/notes?key=" + urllib.parse.quote("演示书"), None),
@@ -418,18 +456,89 @@ def resolve_python(configured: str | None) -> str:
     return sys.executable
 
 
+def record(base: str, method: str, path: str, label: str, data_dir: Path, payload=None) -> dict:
+    response = request(base, method, path, payload)
+    return {
+        "method": method,
+        "path": label,
+        "status": response["status"],
+        "body": normalize_response(label, response["body"], data_dir),
+    }
+
+
+def run_async_search(base: str, data_dir: Path) -> list[dict]:
+    """异步搜索：启动 → 轮询到结束 → 暂停 → 取结果 → 缺任务 404。"""
+    q = urllib.parse.quote(SEARCH_KEYWORD)
+    src = urllib.parse.quote("夹具源")
+    records = []
+    start_raw = request(base, "GET", f"/api/search_async?q={q}&src={src}")
+    body = start_raw["body"]
+    tid = body.get("task_id") if isinstance(body, dict) else None
+    records.append({
+        "method": "GET",
+        "path": "/api/search_async",
+        "status": start_raw["status"],
+        "body": normalize_response("/api/search_async", body, data_dir),
+    })
+    if not isinstance(tid, str) or not tid:
+        return records
+
+    deadline = time.time() + 120
+    final = None
+    while time.time() < deadline:
+        response = request(base, "GET", f"/api/search_progress?id={tid}")
+        body = response["body"]
+        if response["status"] == 200 and isinstance(body, dict) and body.get("state") != "running":
+            final = body
+            break
+        time.sleep(0.1)
+    if final is not None:
+        # books 分片依赖轮询时点（会话内测试语言差异不构成契约），只比对状态与计数
+        kept = {
+            key: final.get(key)
+            for key in (
+                "state", "done", "total", "sources", "error", "paused",
+                "skipped", "searchable", "enabled", "timed_out",
+            )
+        }
+        records.append({
+            "method": "GET",
+            "path": "/api/search_progress?id=<TID>",
+            "status": 200,
+            "body": normalize_response("/api/search_progress", kept, data_dir),
+        })
+
+    records.append(record(base, "GET", f"/api/search_pause?id={tid}&pause=true", "/api/search_pause?id=<TID>", data_dir))
+    records.append(record(base, "GET", f"/api/search_result?id={tid}", "/api/search_result?id=<TID>", data_dir))
+    records.append(record(base, "GET", "/api/search_progress?id=missing", "/api/search_progress?id=missing", data_dir))
+    records.append(record(base, "GET", "/api/search_result?id=missing", "/api/search_result?id=missing", data_dir))
+    return records
+
+
 def run(
     target: str, csharp_exe: Path | None, python: str, keep: bool
 ) -> dict[str, Any]:
+    global FIXTURE_BASE
     results = []
     # 不能放系统 %TEMP%：Qoder 沙箱下子进程写临时目录会 Access denied（esbuild 同源问题）
     root = ROOT / ".tmp-m2-contract"
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True, exist_ok=True)
+    fixture = None
+    if any(s.get("fixture") for s in SCENARIOS):
+        fixture = FixtureServer().start()
+        FIXTURE_BASE = fixture.base
     try:
         for scenario in SCENARIOS:
             data_dir = root / scenario["name"]
-            seed(data_dir)
+            if scenario.get("fixture") and fixture is not None:
+                seed(
+                    data_dir,
+                    search_sources(fixture.base),
+                    {"proxy": "", "search_timeout": 30},
+                )
+            else:
+                seed(data_dir)
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             log_path = root / f"{scenario['name']}.log"
@@ -461,17 +570,20 @@ def run(
                 )
                 try:
                     wait_ready(base, process)
-                    records = []
-                    for method, path, payload in scenario["requests"]:
-                        response = request(base, method, path, payload)
-                        records.append(
-                            {
-                                "method": method,
-                                "path": path,
-                                "status": response["status"],
-                                "body": normalize_response(path, response["body"], data_dir),
-                            }
-                        )
+                    if scenario.get("async_search"):
+                        records = run_async_search(base, data_dir)
+                    else:
+                        records = []
+                        for method, path, payload in scenario["requests"]:
+                            response = request(base, method, path, payload)
+                            records.append(
+                                {
+                                    "method": method,
+                                    "path": path,
+                                    "status": response["status"],
+                                    "body": normalize_response(path, response["body"], data_dir),
+                                }
+                            )
                     results.append(
                         {
                             "scenario": scenario["name"],
@@ -490,6 +602,8 @@ def run(
                 finally:
                     kill(process)
     finally:
+        if fixture is not None:
+            fixture.stop()
         if not keep:
             shutil.rmtree(root, ignore_errors=True)
     return {"target": target, "scenarios": results}

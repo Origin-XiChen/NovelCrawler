@@ -61,6 +61,7 @@
 | CI 首次试运行 | run 45989406147 成功（7m30s）；步骤 `Pack C# host installer` / `Verify artifact` 均通过；artifact `NovelCrawler-CSharpHost-Setup-1`，164.6 MB，含自包含宿主 + web + backend |
 | 边缘缩放（2026-11-28 修复后） | 真实指针拖动右边缘 1280→1377、上边缘 840→792（y 96→144）；4 个方向的 resize 光标由覆盖层提供；最大化状态覆盖层隐藏；关闭链路日志完整、无残留进程 |
 | M2 契约对比（2026-11-28） | Python 基线 vs C# ApiDev，六场景全部 **MATCH**（reads/settings/sources/shelf/progress/notes），含状态码、错误文案、字段顺序与落盘文件结构。过程中修掉两处 C# 偏差：`shelf_backup` 漏排序（Python backup 走 `load_shelf()`）；CLR 装箱 `JsonValue<int>` 的 `TryGetValue<double/long>` 恒 false，回退分支把数值 `0` 判成真值，导致 `POST /api/reading_progress` 部分更新把 `total` 清零 |
+| M2 S2 搜索契约（2026-11-28） | 本地 fixture 书源（span.name/链接回退/GBK/POST/空结果/拒连）+ 同步逐源 9 请求 + 异步启动→轮询→暂停→取结果→缺任务 404，C# 与 Python 基线 **MATCH**（标题清洗、封面/简介、error/timeout/task_id 归一化后一致） |
 
 ## 未完成（按优先级）
 
@@ -71,11 +72,12 @@
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
-1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 六场景（reads/settings/sources/shelf/progress/notes）可对 Python 与 C# 分别录制并归一化；`m2/compare_contracts.py` 做结构 diff。
+1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有八场景（reads/settings/sources/shelf/progress/search/search_async/notes）可对 Python 与 C# 分别录制并归一化；`m2/compare_contracts.py` 做结构 diff。
 2. ~~第一刀（S0+S1，存储层）~~（已完成，2026-11-28）：`NovelCrawler.Backend` 实现 ping/settings(GET/POST)/sources CRUD/source_toggle/source_rule/shelf CRUD/import/backup/reading_progress/notes，C# 侧六个契约场景与 Python 基线 **完全 MATCH**（含错误文案、字段顺序、落盘文件结构）。
-3. Kestrel 内部路由 + 未迁移路由继续反代 Python；全部迁完再拆 Python。Host 集成时 **`POST /api/settings` 暂不接管**（Python 侧带 TLS/隧道副作用，S8 再迁）。
-4. 下一步：S2 search（先做本地 `http.server` 夹具覆盖 GBK/重定向/超时），再 S3 download/export。
-5. 高难点单独评估：Playwright 验证中心、漫画/PDF、OPDS、TLS/sshd/隧道/WebRTC。
+3. ~~第二刀（S2，搜索）~~（已完成，2026-11-28）：`/api/search*` 五条路由已实现（HttpFetcher/Fuzzy/TitleClean/HtmlSearchParser/JsonPathLite/SearchService/SearchTasks）。夹具覆盖 GBK、POST、链接回退、空结果、拒连；sync + async 两场景与 Python 基线 **MATCH**。拼音反查（pypinyin 可选依赖）暂未移植。
+4. Kestrel 内部路由 + 未迁移路由继续反代 Python；全部迁完再拆 Python。Host 集成时 **`POST /api/settings` 暂不接管**（Python 侧带 TLS/隧道副作用，S8 再迁）。
+5. 下一步：S3 download/export（章节抓取、限速、TXT/EPUB、任务状态）。
+6. 高难点单独评估：Playwright 验证中心、漫画/PDF、OPDS、TLS/sshd/隧道/WebRTC。
 
 ## 运行
 
@@ -132,11 +134,13 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
 - `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
 - `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
-- `NovelCrawler.Backend/ApiRouter.cs`：S1 已迁移路由（ping/settings/sources/shelf/progress/notes）。
+- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（ping/settings/sources/shelf/progress/notes + search 五条）。
 - `NovelCrawler.Backend/{ConfigStore,ShelfStore,ReadingProgressStore,NotesStore}.cs`：数据层，语义逐项对齐 `novel/*.py`。
+- `NovelCrawler.Backend/Search/`：搜索切片——`HttpFetcher`（UA/冷却/限速/退避/编码）、`Fuzzy`/`TitleClean`（候选词与书名清洗）、`HtmlSearchParser`（AngleSharp）、`JsonPathLite`（api_rules 书源）、`SearchService`（search_source/search_all）、`SearchTasks`（异步任务表）。
 - `NovelCrawler.Backend/JsonUtil.cs`：Python 风格 truthiness/取整；CLR 数值走 JSON 字面量兜底。
 - `NovelCrawler.ApiDev/`：独立控制台入口（`--data-dir`/`--port`），供契约采集拉起。
 - `m2/contract_probe.py` / `m2/compare_contracts.py` / `m2/gen_route_inventory.py` / `m2/gen_defaults.py`：契约基线工具。
+- `m2/fixture_server.py`：搜索契约用的本地书源夹具（不访问真实站点）。
 
 ## 已知风险
 

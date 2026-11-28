@@ -33,7 +33,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | --- | --- | --- |
 | S0 | C# 数据目录、JSON 原子读写、路由框架、反代兜底、契约工具 | 已完成（2026-11-28，六场景契约 MATCH） |
 | S1 | `paths/config/bookshelf/reading_progress/source_registry`：ping、settings、sources/toggle/rule、shelf CRUD/import/backup、reading_progress、notes | 已完成（同上；Host 集成未接，见 §4 注） |
-| S2 | `search`：fetcher（编码/超时/代理/证书）、规则解析、聚合搜索、异步任务与进度 | 待开始 |
+| S2 | `search`：fetcher（编码/超时/代理/证书）、规则解析、聚合搜索、异步任务与进度 | 已完成（2026-11-28，search/search_async 契约 MATCH） |
 | S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 待开始 |
 | S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 待开始 |
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 待开始 |
@@ -78,6 +78,18 @@ source_candidates.json
 > **S1 实现注记（2026-11-28）**：C# 已实现上表全部路由并通过契约对比，代码在 `NovelCrawler.Backend/ApiRouter.cs`。
 > Host 集成时 `POST /api/settings` 暂不接管——Python 侧该路由带 TLS/HTTPS/隧道副作用（S8 才迁移），
 > 迁移期仍反代 Python，避免 C# 吞掉副作用导致设置不生效。
+
+### S2 实现注记（2026-11-28）
+
+- 路由：`/api/search`（同步）、`/api/search_async`、`/api/search_progress`、`/api/search_pause`、`/api/search_result`；
+  直连读取 settings 的 `proxy`/`verify_ssl`/`search_timeout`，与 Python `_sync_fetcher` + `_run` 口径一致。
+- 代码：`Search/HttpFetcher.cs`（UA 池/源冷却/同域限速/重试退避/GBK 兜底）、`Search/Fuzzy.cs` + `Search/TitleClean.cs`
+  （候选词与书名清洗逐条移植）、`Search/HtmlSearchParser.cs`（AngleSharp 对齐 BeautifulSoup 选择器）、
+  `Search/JsonPathLite.cs`（api_rules 书源）、`Search/SearchService.cs`（search_source/search_all/聚合/超时收口）、
+  `Search/SearchTasks.cs`（异步任务表、失败源缓存、结果一次性取走）。
+- 契约夹具：`m2/fixture_server.py` 本地书源（span.name 解析、链接回退、GBK、POST 表单、空结果、拒连），
+  场景见 `m2/contract_probe.py` 的 `search` / `search_async`；错误文案与 task_id 已归一化。
+- 取舍：拼音反查（pypinyin 可选依赖）未移植，仅影响拼音输入命中中文别名；`search_timeout` 为 0/负值时不限时。
 
 ### 已知取舍
 

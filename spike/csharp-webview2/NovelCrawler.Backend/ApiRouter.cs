@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using NovelCrawler.Backend.Search;
 
 namespace NovelCrawler.Backend;
 
@@ -18,6 +19,8 @@ public sealed class ApiRouter
     private readonly ShelfStore _shelf;
     private readonly ReadingProgressStore _progress;
     private readonly NotesStore _notes;
+    private readonly SearchService _search;
+    private readonly SearchTasks _searchTasks;
     private readonly bool _loopbackOnly;
 
     public ApiRouter(BackendPaths paths, bool loopbackOnly = true)
@@ -28,6 +31,8 @@ public sealed class ApiRouter
         _shelf = new ShelfStore(paths);
         _progress = new ReadingProgressStore(paths);
         _notes = new NotesStore(paths);
+        _search = new SearchService(_config, new HttpFetcher());
+        _searchTasks = new SearchTasks(_search);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -52,6 +57,11 @@ public sealed class ApiRouter
                 "/api/sources" when method == "DELETE" => await DeleteSource(context),
                 "/api/source_toggle" when method == "POST" => await ToggleSourceAsync(context),
                 "/api/source_rule" when method == "GET" => await SourceRule(context),
+                "/api/search" when method == "GET" => await SearchAsync(context),
+                "/api/search_async" when method == "GET" => await SearchStartAsync(context),
+                "/api/search_progress" when method == "GET" => await SearchProgressAsync(context),
+                "/api/search_pause" when method == "GET" => await SearchPauseAsync(context),
+                "/api/search_result" when method == "GET" => await SearchResultAsync(context),
                 "/api/shelf" when method == "GET" => await ShelfList(context),
                 "/api/shelf" when method == "POST" => await AddShelfAsync(context),
                 "/api/shelf" when method == "DELETE" => await DeleteShelf(context),
@@ -618,6 +628,125 @@ public sealed class ApiRouter
             await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
             return true;
         }
+    }
+
+    private async Task<bool> SearchAsync(HttpContext context)
+    {
+        var keyword = FirstQuery(context, "q").Trim();
+        var srcs = SplitSources(FirstQuery(context, "src"));
+        if (keyword.Length == 0)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["error"] = "缺少关键词 q" });
+            return true;
+        }
+        _searchTasks.Prune();
+        _search.Configure(_config.LoadSettings());
+        try
+        {
+            var result = await _search.SearchAllAsync(
+                keyword,
+                srcs.Count > 0 ? srcs : null,
+                onProgress: null,
+                skipNames: null,
+                cancelCheck: null,
+                totalTimeout: null);
+            var items = new JsonArray();
+            foreach (var book in result.Books)
+            {
+                items.Add(new JsonObject
+                {
+                    ["title"] = book.Title,
+                    ["author"] = book.Author,
+                    ["url"] = book.Url,
+                    ["source"] = book.Source,
+                });
+            }
+            var sources = new JsonArray();
+            foreach (var meta in result.Sources) sources.Add(meta.DeepClone());
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["keyword"] = keyword,
+                ["results"] = items,
+                ["sources"] = sources,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+        }
+        return true;
+    }
+
+    private async Task<bool> SearchStartAsync(HttpContext context)
+    {
+        var keyword = FirstQuery(context, "q").Trim();
+        var srcs = SplitSources(FirstQuery(context, "src"));
+        if (keyword.Length == 0)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["error"] = "缺少关键词 q" });
+            return true;
+        }
+        var settings = _config.LoadSettings();
+        _search.Configure(settings);
+        var tid = _searchTasks.Start(keyword, srcs, settings);
+        await WriteJsonAsync(context, 200, new JsonObject { ["task_id"] = tid });
+        return true;
+    }
+
+    private async Task<bool> SearchProgressAsync(HttpContext context)
+    {
+        var tid = FirstQuery(context, "id").Trim();
+        var body = _searchTasks.Progress(tid);
+        if (body is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "任务不存在" });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, body);
+        return true;
+    }
+
+    private async Task<bool> SearchPauseAsync(HttpContext context)
+    {
+        var tid = FirstQuery(context, "id").Trim();
+        var raw = FirstQuery(context, "pause").Trim().ToLowerInvariant();
+        var pause = raw is "1" or "true" or "yes";
+        var applied = _searchTasks.Pause(tid, pause);
+        if (applied is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "任务不存在" });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true, ["paused"] = applied.Value });
+        return true;
+    }
+
+    private async Task<bool> SearchResultAsync(HttpContext context)
+    {
+        var tid = FirstQuery(context, "id").Trim();
+        var (found, pending, body) = _searchTasks.TakeResult(tid);
+        if (!found)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "任务不存在" });
+            return true;
+        }
+        if (pending)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["pending"] = true });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, body!);
+        return true;
+    }
+
+    private static string FirstQuery(HttpContext context, string name)
+    {
+        return context.Request.Query[name].FirstOrDefault() ?? "";
+    }
+
+    private static List<string> SplitSources(string raw)
+    {
+        return raw.Split(',').Where(item => item.Length > 0).ToList();
     }
 
     private static async Task<JsonObject> ReadBodyAsync(HttpContext context)

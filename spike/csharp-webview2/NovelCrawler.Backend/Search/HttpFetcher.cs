@@ -1,0 +1,287 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Net;
+using System.Text;
+
+namespace NovelCrawler.Backend.Search;
+
+/// <summary>
+/// 防封禁请求器，对齐 novel/fetcher.py 的文本链路：
+/// UA 池轮换、随机间隔、源冷却、按域名限速、指数退避重试、编码兜底。
+/// </summary>
+public sealed class HttpFetcher
+{
+    private static readonly string[] UaPool =
+    {
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/118.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/121.0",
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:120.0) Gecko/20100101 Firefox/120.0",
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.1 Safari/605.1.15",
+        "Mozilla/5.0 (Windows NT 10.0; WOW64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
+    };
+
+    private const string AcceptHeader =
+        "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8";
+
+    private const double TextInterval = 0.20;
+    private const int TextConcurrency = 4;
+    private const int GlobalLimit = 16;
+    private const int RequestTimeoutSeconds = 12;
+
+    private static readonly SemaphoreSlim Global = new(GlobalLimit, GlobalLimit);
+    private static readonly ConcurrentDictionary<string, HostGate> Hosts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, HttpClient> Clients = new(StringComparer.Ordinal);
+
+    static HttpFetcher()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
+    private readonly object _cooldownGate = new();
+    private readonly Dictionary<string, Cooldown> _cooldowns = new(StringComparer.Ordinal);
+
+    public string? Proxy { get; set; }
+    public bool DefaultVerify { get; set; } = true;
+    public TimeSpan MinDelay { get; set; } = TimeSpan.FromSeconds(1);
+    public TimeSpan MaxDelay { get; set; } = TimeSpan.FromSeconds(3.5);
+    public int MaxRetries { get; set; } = 3;
+
+    public void SetInterval(string sourceName, double seconds)
+    {
+        lock (_cooldownGate)
+        {
+            GetCooldown(sourceName).Interval = Math.Max(0, seconds);
+        }
+    }
+
+    public string Fetch(
+        string url,
+        string source = "",
+        string method = "GET",
+        IReadOnlyDictionary<string, string>? data = null,
+        string? encoding = null,
+        bool? verify = null,
+        IReadOnlyDictionary<string, string>? headers = null)
+    {
+        if (!string.IsNullOrEmpty(source)) WaitCooldown(source);
+        var client = ClientFor(Proxy, verify ?? DefaultVerify);
+        Exception? last = null;
+
+        for (var attempt = 1; attempt <= MaxRetries; attempt++)
+        {
+            try
+            {
+                if (!string.IsNullOrEmpty(source)) Jitter();
+                using var response = Send(client, url, method, data, headers);
+                response.EnsureSuccessStatusCode();
+                using var stream = response.Content.ReadAsStream();
+                using var buffer = new MemoryStream();
+                stream.CopyTo(buffer);
+                return Decode(buffer.ToArray(), response, encoding);
+            }
+            catch (Exception ex) when (attempt < MaxRetries)
+            {
+                last = ex;
+                var connectionIssue = ex is HttpRequestException { InnerException: System.Net.Sockets.SocketException };
+                Thread.Sleep(TimeSpan.FromSeconds(BackoffFor(attempt, connectionIssue)));
+            }
+        }
+
+        throw new HttpRequestException($"请求失败: {url}", last);
+    }
+
+    private static double BackoffFor(int attempt, bool connectionIssue)
+    {
+        return connectionIssue
+            ? 0.5 + Random.Shared.NextDouble() * 0.8
+            : Math.Pow(2, attempt - 1) + Random.Shared.NextDouble() * 1.5;
+    }
+
+    private static HttpResponseMessage Send(
+        HttpClient client,
+        string url,
+        string method,
+        IReadOnlyDictionary<string, string>? data,
+        IReadOnlyDictionary<string, string>? headers)
+    {
+        var host = HostOf(url);
+        var gate = Hosts.GetOrAdd(host, _ => new HostGate());
+        Global.Wait();
+        try
+        {
+            gate.Semaphore.Wait();
+            try
+            {
+                gate.WaitInterval(TextInterval);
+                using var message = new HttpRequestMessage(new HttpMethod(method.ToUpperInvariant()), url);
+                message.Headers.TryAddWithoutValidation("User-Agent", UaPool[Random.Shared.Next(UaPool.Length)]);
+                message.Headers.TryAddWithoutValidation("Accept", AcceptHeader);
+                message.Headers.TryAddWithoutValidation("Referer", "https://www.bing.com/");
+                if (headers is not null)
+                {
+                    foreach (var (key, value) in headers)
+                    {
+                        message.Headers.Remove(key);
+                        message.Headers.TryAddWithoutValidation(key, value);
+                    }
+                }
+
+                if (method.Equals("POST", StringComparison.OrdinalIgnoreCase))
+                {
+                    message.Content = new FormUrlEncodedContent(data ?? new Dictionary<string, string>());
+                }
+
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(RequestTimeoutSeconds));
+                return client.SendAsync(message, HttpCompletionOption.ResponseHeadersRead, timeout.Token)
+                    .GetAwaiter().GetResult();
+            }
+            finally
+            {
+                gate.Semaphore.Release();
+            }
+        }
+        finally
+        {
+            Global.Release();
+        }
+    }
+
+    private void Jitter()
+    {
+        var lo = MinDelay.TotalSeconds;
+        var hi = MaxDelay.TotalSeconds;
+        if (hi <= 0 && lo <= 0) return;
+        if (hi < lo) (lo, hi) = (hi, lo);
+        var wait = lo + Random.Shared.NextDouble() * (hi - lo);
+        if (wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
+    }
+
+    private void WaitCooldown(string sourceName)
+    {
+        Cooldown cooldown;
+        lock (_cooldownGate) cooldown = GetCooldown(sourceName);
+        lock (cooldown)
+        {
+            var now = Environment.TickCount64 / 1000.0;
+            if (cooldown.Interval > 0 && cooldown.Last > 0)
+            {
+                var elapsed = now - cooldown.Last;
+                if (elapsed < cooldown.Interval) Thread.Sleep(TimeSpan.FromSeconds(cooldown.Interval - elapsed));
+            }
+            cooldown.Last = Environment.TickCount64 / 1000.0;
+        }
+    }
+
+    private Cooldown GetCooldown(string name)
+    {
+        if (!_cooldowns.TryGetValue(name, out var cooldown))
+        {
+            cooldown = new Cooldown();
+            _cooldowns[name] = cooldown;
+        }
+        return cooldown;
+    }
+
+    private static HttpClient ClientFor(string? proxy, bool verify)
+    {
+        var normalized = string.IsNullOrWhiteSpace(proxy) ? "" : proxy.Trim();
+        var key = $"{normalized}|{verify}";
+        return Clients.GetOrAdd(key, _ =>
+        {
+            var handler = new SocketsHttpHandler
+            {
+                UseProxy = normalized.Length > 0,
+                Proxy = normalized.Length > 0 ? new WebProxy(normalized) : null,
+                AllowAutoRedirect = true,
+                AutomaticDecompression = DecompressionMethods.All,
+                ConnectTimeout = TimeSpan.FromSeconds(10),
+            };
+            if (!verify)
+            {
+                handler.SslOptions.RemoteCertificateValidationCallback = (_, _, _, _) => true;
+            }
+            var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
+            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8");
+            return client;
+        });
+    }
+
+    private static string Decode(byte[] bytes, HttpResponseMessage response, string? encoding)
+    {
+        var charset = response.Content.Headers.ContentType?.CharSet?.Trim('"');
+        if (!string.IsNullOrEmpty(charset))
+        {
+            var lower = charset.ToLowerInvariant();
+            if (lower is not ("iso-8859-1" or "ascii"))
+            {
+                try
+                {
+                    return Encoding.GetEncoding(charset).GetString(bytes);
+                }
+                catch (ArgumentException)
+                {
+                }
+            }
+        }
+
+        if (!string.IsNullOrEmpty(encoding))
+        {
+            try
+            {
+                return Encoding.GetEncoding(encoding).GetString(bytes);
+            }
+            catch (ArgumentException)
+            {
+            }
+        }
+
+        try
+        {
+            return new UTF8Encoding(false, true).GetString(bytes);
+        }
+        catch (DecoderFallbackException)
+        {
+            return Encoding.GetEncoding("GB18030").GetString(bytes);
+        }
+    }
+
+    private static string HostOf(string url)
+    {
+        try
+        {
+            return new Uri(url).Host.ToLowerInvariant();
+        }
+        catch (UriFormatException)
+        {
+            return "unknown";
+        }
+    }
+
+    private sealed class Cooldown
+    {
+        public double Interval;
+        public double Last;
+    }
+
+    private sealed class HostGate
+    {
+        private readonly object _lock = new();
+        private double _last;
+
+        public SemaphoreSlim Semaphore { get; } = new(TextConcurrency, TextConcurrency);
+
+        public void WaitInterval(double interval)
+        {
+            lock (_lock)
+            {
+                var wait = interval - (Environment.TickCount64 / 1000.0 - _last);
+                if (_last > 0 && wait > 0) Thread.Sleep(TimeSpan.FromSeconds(wait));
+                _last = Environment.TickCount64 / 1000.0;
+            }
+        }
+    }
+}
