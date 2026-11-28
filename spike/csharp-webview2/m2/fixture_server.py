@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""搜索契约用的本地书源夹具（不访问真实站点）。
+"""搜索/下载契约用的本地书源夹具（不访问真实站点）。
 
 路由：
   GET  /search?q=      span.name 结构，含封面/简介/无关结果
@@ -7,13 +7,24 @@
   GET  /gbk?q=         GBK 编码、响应头不带 charset（验证书源 charset 兜底）
   POST /post           form 表单搜索（param=q）
   GET  /empty?q=       无匹配结果
+  GET  /book/1/        详情页（h1/og:image/meta description/h2 全部章节 + 3 章）
+  GET  /chapter/1..3/  正文页（div#content，含噪声行与广告行）
+  GET  /covers/1.jpg   封面（固定 JPEG 字节）
 所有页面都带 `?q=` 回显标题，便于排查；端口由调用方分配。
 """
 from __future__ import annotations
 
+import base64
+import re
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
+
+_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQEAYABgAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0a"
+    "HBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/wAALCAABAAEBAREA/8QAFAABAAAAAAAA"
+    "AAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AVN//2Q=="
+)
 
 
 def _utf8_page(title: str, body: str) -> bytes:
@@ -40,6 +51,38 @@ def _span_item(href: str, title: str, cover: str = "", desc: str = "") -> str:
     img = f'<img src="{cover}">' if cover else ""
     p = f"<p>{desc}</p>" if desc else ""
     return f'<li>{img}<span class="name"><a href="{href}" title="{title}">{title}</a></span>{p}</li>'
+
+
+def _book_page() -> bytes:
+    body = (
+        "<h1>星海</h1>"
+        '<meta property="og:image" content="/covers/1.jpg">'
+        '<meta name="description" content="星海是一部用于契约测试的小说。">'
+        "<h2>全部章节</h2>"
+        "<ul>"
+        '<li><a href="/chapter/1/">第1章 星火</a></li>'
+        '<li><a href="/chapter/2/">第2章 暗流</a></li>'
+        '<li><a href="/chapter/3/">第3章 归途</a></li>'
+        "</ul>"
+    )
+    return (
+        '<html><head><meta charset="utf-8"><title>星海_最新章节列表</title>'
+        "</head><body>" + body + "</body></html>"
+    ).encode("utf-8")
+
+
+def _chapter_page(idx: int) -> bytes:
+    body = (
+        f"<p>第{idx}章正文第一段，星海翻涌，测试文本片段甲。</p>"
+        f"<p>第{idx}章正文第二段，风起云涌，测试文本片段乙。</p>"
+        "<p>一秒记住【测试夹具站点】，精彩无弹窗。</p>"
+        "<p>本章由广告位赞助更新。</p>"
+        f"<p>第{idx}章正文第三段，落笔终章，测试文本片段丙。</p>"
+    )
+    return (
+        f'<html><head><meta charset="utf-8"><title>第{idx}章</title></head>'
+        f'<body><div id="content">{body}</div></body></html>'
+    ).encode("utf-8")
 
 
 class _Handler(BaseHTTPRequestHandler):
@@ -82,6 +125,20 @@ class _Handler(BaseHTTPRequestHandler):
         if parsed.path == "/empty":
             body = _span_item("/book/11/", "别的书")
             self._send(_utf8_page("空", body))
+            return
+        if parsed.path == "/book/1/":
+            self._send(_book_page())
+            return
+        chapter = re.match(r"^/chapter/(\d+)/$", parsed.path)
+        if chapter:
+            idx = int(chapter.group(1))
+            if 1 <= idx <= 3:
+                self._send(_chapter_page(idx))
+                return
+            self.send_error(404)
+            return
+        if parsed.path == "/covers/1.jpg":
+            self._send(_JPEG, "image/jpeg")
             return
         self.send_error(404)
 
@@ -126,6 +183,9 @@ def search_sources(base: str) -> list[dict]:
             "search": {"method": "GET", "path": "/search", "param": "q"},
             "search_interval": 0,
             "book_href_pattern": r"/book/\d+/",
+            "chapter_href_pattern": r"/chapter/\d+/",
+            "toc_container": "全部章节",
+            "content_selector": "#content",
             "custom": True,
             "enabled": True,
         },

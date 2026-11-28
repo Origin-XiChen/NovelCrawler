@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -23,6 +24,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -36,8 +38,8 @@ from fixture_server import FixtureServer, search_sources  # noqa: E402
 FIXTURE_BASE: str | None = None
 SEARCH_KEYWORD = "星海"
 
-DATA_FILES = ("config.json", "bookshelf.json", "reading_progress.json", "notes.json")
-TIME_KEYS = {"t", "added", "updated", "ts"}
+DATA_FILES = ("config.json", "bookshelf.json", "reading_progress.json", "notes.json", "task_history.json")
+TIME_KEYS = {"t", "added", "updated", "ts", "started", "_last_read"}
 HEX_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -164,6 +166,7 @@ def normalize(value: Any, data_dir: Path) -> Any:
     if isinstance(value, dict):
         out = {}
         is_error_source = value.get("status") == "error"
+        epub_file = isinstance(value.get("file"), str) and value["file"].endswith(".epub")
         for key, item in value.items():
             if key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
                 out[key] = "<TIME>"
@@ -171,6 +174,9 @@ def normalize(value: Any, data_dir: Path) -> Any:
                 out[key] = "<ID>"
             elif key == "task_id" and isinstance(item, str) and item:
                 out[key] = "<TID>"
+            elif key == "size" and epub_file:
+                # ZIP 容器头字节数取决于实现；正文按条目哈希在 artifacts 中比对
+                out[key] = "<SIZE>"
             elif key == "error" and is_error_source and isinstance(item, str) and item:
                 # Python requests 与 C# HttpClient 的异常文案不同，只比较"有错误"
                 out[key] = "<ERR>"
@@ -183,7 +189,7 @@ def normalize(value: Any, data_dir: Path) -> Any:
         fixed = value.replace("\\", "/")
         if fixed == text or fixed.startswith(text + "/"):
             return "<DATA_DIR>" + fixed[len(text):]
-        fixed = fixed.replace(str(data_dir), "<DATA_DIR>")
+        fixed = fixed.replace(text, "<DATA_DIR>")
         if FIXTURE_BASE:
             fixed = fixed.replace(FIXTURE_BASE, "<FIXTURE>")
         return fixed
@@ -388,6 +394,40 @@ SCENARIOS: list[dict[str, Any]] = [
             ("GET", "/api/notes?key=" + urllib.parse.quote("演示书"), None),
         ],
     },
+    {
+        "name": "book",
+        "fixture": True,
+        "requests": [
+            ("GET", "/api/book?url={FXQ}%2Fbook%2F1%2F", None),
+            ("GET", "/api/book?url={FXQ}%2Fbook%2F1%2F", None),
+            ("GET", "/api/book", None),
+            (
+                "GET",
+                "/api/book?url=" + urllib.parse.quote("http://no-such-host.invalid/book/1/", safe=""),
+                None,
+            ),
+        ],
+    },
+    {
+        "name": "online_read",
+        "fixture": True,
+        "requests": [
+            ("GET", "/api/online_read", None),
+            ("GET", "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=2", None),
+            ("GET", "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=99", None),
+            ("GET", "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=abc", None),
+            (
+                "GET",
+                "/api/online_read?url="
+                + urllib.parse.quote("http://no-such-host.invalid/book/1/", safe="")
+                + "&ch=1",
+                None,
+            ),
+        ],
+    },
+    {"name": "download_txt", "fixture": True, "runner": "download_txt"},
+    {"name": "download_epub", "fixture": True, "runner": "download_epub"},
+    {"name": "task_control", "fixture": True, "runner": "task_control"},
 ]
 
 
@@ -515,8 +555,213 @@ def run_async_search(base: str, data_dir: Path) -> list[dict]:
     return records
 
 
+def materialize(path: str) -> str:
+    """把场景路径里的 {FX}/{FXQ} 占位符替换为夹具地址（原始/URL 编码）。"""
+    if FIXTURE_BASE is None:
+        return path
+    return (
+        path.replace("{FXQ}", urllib.parse.quote(FIXTURE_BASE, safe=""))
+        .replace("{FX}", FIXTURE_BASE)
+    )
+
+
+def _sha(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def _sha_normalized_text(text: str, data_dir: Path) -> str:
+    return _sha(str(normalize(text, data_dir)).encode("utf-8"))
+
+
+# EPUB 元数据里的每次构建都会变的值：书 uuid 与 dcterms:modified 时间戳
+_EPUB_UUID_RE = re.compile(r"urn:uuid:[0-9a-fA-F]{8,32}")
+_EPUB_TIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z")
+
+
+def _mask_epub_runtime(text: str) -> str:
+    text = _EPUB_UUID_RE.sub("urn:uuid:<UUID>", text)
+    return _EPUB_TIME_RE.sub("<TIME>", text)
+
+
+def _epub_entries(path: Path, data_dir: Path) -> list[dict[str, Any]]:
+    entries = []
+    with zipfile.ZipFile(path) as archive:
+        for name in sorted(archive.namelist()):
+            raw = archive.read(name)
+            if name == "mimetype" or name.endswith((".xhtml", ".opf", ".ncx", ".xml")):
+                text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+                text = _mask_epub_runtime(text)
+                entries.append({"name": name, "sha256": _sha_normalized_text(text, data_dir), "size": len(raw)})
+            else:
+                entries.append({"name": name, "sha256": _sha(raw), "size": len(raw)})
+    return entries
+
+
+def artifact_snapshot(data_dir: Path) -> list[dict[str, Any]]:
+    """下载产物：TXT 按归一化文本哈希，EPUB 按条目哈希（容器时间戳无关），封面按原始字节哈希。"""
+    root = data_dir / "downloads"
+    items: list[dict[str, Any]] = []
+    if not root.exists():
+        return items
+    for path in sorted(root.rglob("*"), key=lambda p: p.as_posix().lower()):
+        if not path.is_file():
+            continue
+        rel = path.relative_to(data_dir).as_posix()
+        if rel.endswith(".keep"):
+            items.append({"path": rel, "kind": "keep"})
+            continue
+        raw = path.read_bytes()
+        if rel.endswith(".epub"):
+            items.append({"path": rel, "kind": "epub", "entries": _epub_entries(path, data_dir)})
+        elif rel.endswith((".txt", ".json", ".js")):
+            text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
+            items.append(
+                {
+                    "path": rel,
+                    "kind": "text",
+                    "sha256": _sha_normalized_text(text, data_dir),
+                    "size": len(raw),
+                }
+            )
+        else:
+            items.append({"path": rel, "kind": "binary", "sha256": _sha(raw), "size": len(raw)})
+    return items
+
+
+def entry(method: str, label: str, response: dict[str, Any], data_dir: Path) -> dict[str, Any]:
+    return {
+        "method": method,
+        "path": label,
+        "status": response["status"],
+        "body": normalize_response(label, response["body"], data_dir),
+    }
+
+
+def poll_download(base: str, tid: str, timeout: float = 240) -> dict[str, Any]:
+    deadline = time.time() + timeout
+    last: dict[str, Any] | None = None
+    while time.time() < deadline:
+        response = request(base, "GET", f"/api/status?id={tid}")
+        last = response
+        body = response["body"]
+        if response["status"] == 200 and isinstance(body, dict) and body.get("state") in (
+            "done",
+            "error",
+            "cancelled",
+        ):
+            return response
+        time.sleep(0.2)
+    raise RuntimeError(f"下载任务轮询超时：{last}")
+
+
+def start_download(base: str, payload: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    response = request(base, "POST", "/api/download", payload)
+    body = response["body"]
+    tid = body.get("task_id") if isinstance(body, dict) else None
+    return response, tid if isinstance(tid, str) and tid else None
+
+
+def run_download_txt(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """TXT 下载（含断点续传第二次补齐）→ 任务面板 → 历史 → 书架 → 转换 EPUB。"""
+    url = f"{FIXTURE_BASE}/book/1/"
+    records: list[dict[str, Any]] = []
+    response, tid = start_download(
+        base, {"url": url, "start": 1, "end": 2, "delay": 0, "workers": 1, "out_dir": "downloads"}
+    )
+    records.append(entry("POST", "/api/download", response, data_dir))
+    if tid:
+        records.append(entry("GET", "/api/status?id=<TID>", poll_download(base, tid), data_dir))
+    records.append(entry("GET", "/api/tasks_active", request(base, "GET", "/api/tasks_active"), data_dir))
+    records.append(entry("GET", "/api/tasks_all", request(base, "GET", "/api/tasks_all"), data_dir))
+    records.append(entry("GET", "/api/task_history", request(base, "GET", "/api/task_history"), data_dir))
+    records.append(entry("GET", "/api/shelf", request(base, "GET", "/api/shelf"), data_dir))
+
+    response2, tid2 = start_download(
+        base, {"url": url, "start": 3, "end": 3, "delay": 0, "workers": 1, "out_dir": "downloads"}
+    )
+    records.append(entry("POST", "/api/download", response2, data_dir))
+    if tid2:
+        records.append(entry("GET", "/api/status?id=<TID>", poll_download(base, tid2), data_dir))
+    records.append(entry("GET", "/api/task_history", request(base, "GET", "/api/task_history"), data_dir))
+
+    fname = "星海[夹具源].txt"
+    for payload in (
+        {"file": fname},
+        {"file": "missing.txt"},
+        {"file": "bad.pdf"},
+        {},
+    ):
+        records.append(entry("POST", "/api/convert", request(base, "POST", "/api/convert", payload), data_dir))
+    return records
+
+
+def run_download_epub(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """EPUB 下载（并发 2）：最终状态 → 历史 → 任务面板 → 产物条目。"""
+    url = f"{FIXTURE_BASE}/book/1/"
+    records: list[dict[str, Any]] = []
+    response, tid = start_download(
+        base,
+        {
+            "url": url,
+            "start": 1,
+            "end": 3,
+            "delay": 0,
+            "workers": 2,
+            "format": "epub",
+            "out_dir": "downloads",
+        },
+    )
+    records.append(entry("POST", "/api/download", response, data_dir))
+    if tid:
+        records.append(entry("GET", "/api/status?id=<TID>", poll_download(base, tid), data_dir))
+    records.append(entry("GET", "/api/task_history", request(base, "GET", "/api/task_history"), data_dir))
+    records.append(entry("GET", "/api/tasks_all", request(base, "GET", "/api/tasks_all"), data_dir))
+    return records
+
+
+def run_task_control(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """任务控制：done 任务上的 pause/resume/stop/switch_local、坏参数与最终状态。"""
+    url = f"{FIXTURE_BASE}/book/1/"
+    records: list[dict[str, Any]] = []
+    response, tid = start_download(
+        base, {"url": url, "start": 1, "end": 1, "delay": 0, "workers": 1, "out_dir": "downloads"}
+    )
+    records.append(entry("POST", "/api/download", response, data_dir))
+    if not tid:
+        return records
+    records.append(entry("GET", "/api/status?id=<TID>", poll_download(base, tid), data_dir))
+    controls = (
+        ("pause", {"id": tid, "action": "pause"}),
+        ("resume", {"id": tid, "action": "resume"}),
+        ("stop", {"id": tid, "action": "stop"}),
+        ("switch_local", {"id": tid, "action": "switch_local"}),
+        ("missing", {"id": "t999", "action": "pause"}),
+        ("bad_action", {"id": tid, "action": "nope"}),
+        ("no_id", {"id": "", "action": "stop"}),
+    )
+    for label, payload in controls:
+        records.append(
+            entry(
+                "POST",
+                f"/api/task_control[{label}]",
+                request(base, "POST", "/api/task_control", payload),
+                data_dir,
+            )
+        )
+    records.append(entry("GET", "/api/status?id=<TID>", request(base, "GET", f"/api/status?id={tid}"), data_dir))
+    records.append(entry("GET", "/api/status?id=missing", request(base, "GET", "/api/status?id=missing"), data_dir))
+    return records
+
+
+DOWN_RUNNERS = {
+    "download_txt": run_download_txt,
+    "download_epub": run_download_epub,
+    "task_control": run_task_control,
+}
+
+
 def run(
-    target: str, csharp_exe: Path | None, python: str, keep: bool
+    target: str, csharp_exe: Path | None, python: str, keep: bool, only: list[str] | None = None
 ) -> dict[str, Any]:
     global FIXTURE_BASE
     results = []
@@ -524,12 +769,13 @@ def run(
     root = ROOT / ".tmp-m2-contract"
     shutil.rmtree(root, ignore_errors=True)
     root.mkdir(parents=True, exist_ok=True)
+    scenarios = [s for s in SCENARIOS if not only or s["name"] in only]
     fixture = None
-    if any(s.get("fixture") for s in SCENARIOS):
+    if any(s.get("fixture") for s in scenarios):
         fixture = FixtureServer().start()
         FIXTURE_BASE = fixture.base
     try:
-        for scenario in SCENARIOS:
+        for scenario in scenarios:
             data_dir = root / scenario["name"]
             if scenario.get("fixture") and fixture is not None:
                 seed(
@@ -570,12 +816,15 @@ def run(
                 )
                 try:
                     wait_ready(base, process)
-                    if scenario.get("async_search"):
+                    runner = DOWN_RUNNERS.get(scenario.get("runner", ""))
+                    if runner is not None:
+                        records = runner(base, data_dir)
+                    elif scenario.get("async_search"):
                         records = run_async_search(base, data_dir)
                     else:
                         records = []
                         for method, path, payload in scenario["requests"]:
-                            response = request(base, method, path, payload)
+                            response = request(base, method, materialize(path), payload)
                             records.append(
                                 {
                                     "method": method,
@@ -584,13 +833,14 @@ def run(
                                     "body": normalize_response(path, response["body"], data_dir),
                                 }
                             )
-                    results.append(
-                        {
-                            "scenario": scenario["name"],
-                            "requests": records,
-                            "files": snapshot(data_dir),
-                        }
-                    )
+                    item = {
+                        "scenario": scenario["name"],
+                        "requests": records,
+                        "files": snapshot(data_dir),
+                    }
+                    if runner is not None:
+                        item["artifacts"] = artifact_snapshot(data_dir)
+                    results.append(item)
                 except Exception as exc:  # noqa: BLE001
                     results.append(
                         {
@@ -616,9 +866,11 @@ def main() -> None:
     parser.add_argument("--python", help="Python 解释器；默认优先仓库 bundle314")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--keep", action="store_true", help="保留临时 fixture 便于排查")
+    parser.add_argument("--only", help="只跑指定场景（逗号分隔）")
     args = parser.parse_args()
 
-    result = run(args.target, args.csharp_exe, resolve_python(args.python), args.keep)
+    only = [name.strip() for name in args.only.split(",") if name.strip()] if args.only else None
+    result = run(args.target, args.csharp_exe, resolve_python(args.python), args.keep, only)
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     out = args.out or OUT_DIR / f"{args.target}.json"
     out.parent.mkdir(parents=True, exist_ok=True)

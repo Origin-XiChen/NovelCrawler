@@ -726,7 +726,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -1114,7 +1115,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -1576,7 +1578,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -1885,7 +1888,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -2104,7 +2108,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -2305,6 +2310,9 @@
               },
               "search_interval": 0,
               "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
               "custom": true,
               "enabled": true
             },
@@ -2469,7 +2477,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -2597,6 +2606,9 @@
               },
               "search_interval": 0,
               "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
               "custom": true,
               "enabled": true
             },
@@ -2761,7 +2773,8 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
     },
     {
@@ -2992,8 +3005,1850 @@
               }
             ]
           }
-        }
+        },
+        "task_history.json": null
       }
+    },
+    {
+      "scenario": "book",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/book?url={FXQ}%2Fbook%2F1%2F",
+          "status": 200,
+          "body": {
+            "title": "星海",
+            "source": "夹具源",
+            "url": "<FIXTURE>/book/1/",
+            "chapters": 3,
+            "first": "第1章 星火",
+            "last": "第3章 归途",
+            "cover": "<FIXTURE>/covers/1.jpg",
+            "desc": "星海是一部用于契约测试的小说。",
+            "toc": [
+              {
+                "title": "第1章 星火",
+                "url": "<FIXTURE>/chapter/1/"
+              },
+              {
+                "title": "第2章 暗流",
+                "url": "<FIXTURE>/chapter/2/"
+              },
+              {
+                "title": "第3章 归途",
+                "url": "<FIXTURE>/chapter/3/"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/book?url={FXQ}%2Fbook%2F1%2F",
+          "status": 200,
+          "body": {
+            "title": "星海",
+            "source": "夹具源",
+            "url": "<FIXTURE>/book/1/",
+            "chapters": 3,
+            "first": "第1章 星火",
+            "last": "第3章 归途",
+            "cover": "<FIXTURE>/covers/1.jpg",
+            "desc": "星海是一部用于契约测试的小说。",
+            "toc": [
+              {
+                "title": "第1章 星火",
+                "url": "<FIXTURE>/chapter/1/"
+              },
+              {
+                "title": "第2章 暗流",
+                "url": "<FIXTURE>/chapter/2/"
+              },
+              {
+                "title": "第3章 归途",
+                "url": "<FIXTURE>/chapter/3/"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/book",
+          "status": 200,
+          "body": {
+            "error": "缺少 url"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/book?url=http%3A%2F%2Fno-such-host.invalid%2Fbook%2F1%2F",
+          "status": 200,
+          "body": {
+            "error": "无法识别该 URL 的书源"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null
+      }
+    },
+    {
+      "scenario": "online_read",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/online_read",
+          "status": 400,
+          "body": {
+            "error": "缺少 url"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=2",
+          "status": 200,
+          "body": {
+            "title": "第2章 暗流",
+            "idx": 2,
+            "total": 3,
+            "text": "第2章正文第一段，星海翻涌，测试文本片段甲。\n第2章正文第二段，风起云涌，测试文本片段乙。\n本章由位赞助更新。\n第2章正文第三段，落笔终章，测试文本片段丙。",
+            "mode": "online"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=99",
+          "status": 400,
+          "body": {
+            "error": "章节范围 1-3"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/online_read?url={FXQ}%2Fbook%2F1%2F&ch=abc",
+          "status": 200,
+          "body": {
+            "title": "第1章 星火",
+            "idx": 1,
+            "total": 3,
+            "text": "第1章正文第一段，星海翻涌，测试文本片段甲。\n第1章正文第二段，风起云涌，测试文本片段乙。\n本章由位赞助更新。\n第1章正文第三段，落笔终章，测试文本片段丙。",
+            "mode": "online"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/online_read?url=http%3A%2F%2Fno-such-host.invalid%2Fbook%2F1%2F&ch=1",
+          "status": 404,
+          "body": {
+            "error": "无法识别该 URL 的书源"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null
+      }
+    },
+    {
+      "scenario": "download_txt",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/download",
+          "status": 200,
+          "body": {
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "chapter_download",
+            "title": "星海",
+            "state": "done",
+            "done": 2,
+            "total": 3,
+            "current": "第2章 暗流",
+            "logs": [
+              "▶ 开始下载任务",
+              "▶ 拉取《星海》目录 ...",
+              "  共 3 章,本次下载 1~2 章",
+              "  ✓ 1/3 第1章 星火",
+              "  ✓ 2/3 第2章 暗流",
+              "完成!已保存 2 章 → <DATA_DIR>/downloads/novel/星海[夹具源].txt",
+              "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].txt"
+            ],
+            "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].txt",
+            "error": "",
+            "started": "<TIME>",
+            "added": "<TIME>",
+            "book": "星海",
+            "last_err": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tasks_active",
+          "status": 200,
+          "body": {
+            "count": 0,
+            "kinds": {}
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tasks_all",
+          "status": 200,
+          "body": {
+            "tasks": [
+              {
+                "id": "t1",
+                "kind": "chapter_download",
+                "title": "星海",
+                "state": "done",
+                "done": 2,
+                "total": 3,
+                "current": "第2章 暗流",
+                "logs": [
+                  "▶ 开始下载任务",
+                  "▶ 拉取《星海》目录 ...",
+                  "  共 3 章,本次下载 1~2 章",
+                  "  ✓ 1/3 第1章 星火",
+                  "  ✓ 2/3 第2章 暗流",
+                  "完成!已保存 2 章 → <DATA_DIR>/downloads/novel/星海[夹具源].txt",
+                  "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].txt"
+                ],
+                "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].txt",
+                "error": "",
+                "started": "<TIME>",
+                "added": "<TIME>",
+                "book": "星海",
+                "last_err": false,
+                "_last_read": "<TIME>"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/task_history",
+          "status": 200,
+          "body": {
+            "history": [
+              {
+                "ts": "<TIME>",
+                "kind": "章节下载",
+                "title": "星海",
+                "state": "ok",
+                "detail": "共 3 章",
+                "file": "星海[夹具源].txt",
+                "size": 612,
+                "source": "夹具源"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/shelf",
+          "status": 200,
+          "body": {
+            "shelf": [
+              {
+                "title": "星海",
+                "url": "<FIXTURE>/book/1/",
+                "source": "夹具源",
+                "cover": "<FIXTURE>/covers/1.jpg",
+                "added": "<TIME>",
+                "checked_chapters": 0,
+                "have": 0,
+                "local_chapters": 2,
+                "local_file": "星海[夹具源].txt",
+                "local_epub": false
+              },
+              {
+                "title": "另一本",
+                "url": "https://example.test/book/2/",
+                "source": "经典书库",
+                "cover": "https://img.test/2.jpg",
+                "added": "<TIME>",
+                "local_chapters": 0,
+                "local_file": "",
+                "local_epub": false
+              },
+              {
+                "title": "演示书",
+                "url": "https://example.test/book/1/",
+                "source": "测试源",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 10,
+                "have": 2,
+                "local_chapters": 0,
+                "local_file": "",
+                "local_epub": false
+              }
+            ],
+            "out_dir": "<DATA_DIR>/downloads/novel"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/download",
+          "status": 200,
+          "body": {
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>",
+          "status": 200,
+          "body": {
+            "id": "t2",
+            "kind": "chapter_download",
+            "title": "星海",
+            "state": "done",
+            "done": 3,
+            "total": 3,
+            "current": "第3章 归途",
+            "logs": [
+              "▶ 开始下载任务",
+              "▶ 拉取《星海》目录 ...",
+              "  共 3 章,本次下载 3~3 章",
+              "  断点续传:已下载 2 章,按序号补齐缺失章节",
+              "  ✓ 3/3 第3章 归途",
+              "完成!已保存 3 章 → <DATA_DIR>/downloads/novel/星海[夹具源].txt",
+              "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].txt"
+            ],
+            "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].txt",
+            "error": "",
+            "started": "<TIME>",
+            "added": "<TIME>",
+            "book": "星海",
+            "last_err": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/task_history",
+          "status": 200,
+          "body": {
+            "history": [
+              {
+                "ts": "<TIME>",
+                "kind": "章节下载",
+                "title": "星海",
+                "state": "ok",
+                "detail": "共 3 章",
+                "file": "星海[夹具源].txt",
+                "size": 884,
+                "source": "夹具源"
+              },
+              {
+                "ts": "<TIME>",
+                "kind": "章节下载",
+                "title": "星海",
+                "state": "ok",
+                "detail": "共 3 章",
+                "file": "星海[夹具源].txt",
+                "size": 612,
+                "source": "夹具源"
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/convert",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "file": "星海[夹具源].epub",
+            "chapters": 3,
+            "size": "<SIZE>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/convert",
+          "status": 404,
+          "body": {
+            "error": "文件不存在"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/convert",
+          "status": 400,
+          "body": {
+            "error": "仅支持 TXT 转 EPUB"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/convert",
+          "status": 400,
+          "body": {
+            "error": "仅支持 TXT 转 EPUB"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          },
+          {
+            "title": "星海",
+            "url": "<FIXTURE>/book/1/",
+            "source": "夹具源",
+            "cover": "<FIXTURE>/covers/1.jpg",
+            "added": "<TIME>",
+            "checked_chapters": 0,
+            "have": 0
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": [
+          {
+            "ts": "<TIME>",
+            "kind": "章节下载",
+            "title": "星海",
+            "state": "ok",
+            "detail": "共 3 章",
+            "file": "星海[夹具源].txt",
+            "size": 884,
+            "source": "夹具源"
+          },
+          {
+            "ts": "<TIME>",
+            "kind": "章节下载",
+            "title": "星海",
+            "state": "ok",
+            "detail": "共 3 章",
+            "file": "星海[夹具源].txt",
+            "size": 612,
+            "source": "夹具源"
+          }
+        ]
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+              "size": 252
+            },
+            {
+              "name": "OEBPS/chap1.xhtml",
+              "sha256": "94e817c40f8baea81f8aba36d6d339923798d4f810c1f8962ffd44cfcb025ab0",
+              "size": 505
+            },
+            {
+              "name": "OEBPS/chap2.xhtml",
+              "sha256": "74b486cfc434c0fe270e614bc966ada3bb75a730cea9382c780215b195265f61",
+              "size": 505
+            },
+            {
+              "name": "OEBPS/chap3.xhtml",
+              "sha256": "569b48e75f138d6e10ecc043a7127212300fd0c7f591467cf46f4584b81ac992",
+              "size": 505
+            },
+            {
+              "name": "OEBPS/content.opf",
+              "sha256": "743c8fa1306249f4489e34c4391abf4dc0472988340ff86e76ebeebd17ea66ad",
+              "size": 1095
+            },
+            {
+              "name": "OEBPS/images/cover.jpg",
+              "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+              "size": 160
+            },
+            {
+              "name": "OEBPS/toc.ncx",
+              "sha256": "3ba1135414367407f58cd26d7608d731c9b199214b8ab585df372332ad355afd",
+              "size": 714
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].txt",
+          "kind": "text",
+          "sha256": "6afedbc4cbbc8e126821b878c478620c3ec5224c678498b44f86d142d1f40f48",
+          "size": 884
+        }
+      ]
+    },
+    {
+      "scenario": "download_epub",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/download",
+          "status": 200,
+          "body": {
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "chapter_download",
+            "title": "星海",
+            "state": "done",
+            "done": 3,
+            "total": 3,
+            "current": "第3章 归途",
+            "logs": [
+              "▶ 开始下载任务",
+              "▶ 拉取《星海》目录 ...",
+              "  共 3 章,本次下载 1~3 章(并发 2)",
+              "  ✓ 1/3 第1章 星火",
+              "  ✓ 2/3 第2章 暗流",
+              "  ✓ 3/3 第3章 归途",
+              "完成!已导出 3 章 → <DATA_DIR>/downloads/novel/星海[夹具源].epub",
+              "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].epub"
+            ],
+            "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].epub",
+            "error": "",
+            "started": "<TIME>",
+            "added": "<TIME>",
+            "book": "星海",
+            "last_err": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/task_history",
+          "status": 200,
+          "body": {
+            "history": [
+              {
+                "ts": "<TIME>",
+                "kind": "章节下载",
+                "title": "星海",
+                "state": "ok",
+                "detail": "共 3 章",
+                "file": "星海[夹具源].epub",
+                "size": "<SIZE>",
+                "source": "夹具源"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tasks_all",
+          "status": 200,
+          "body": {
+            "tasks": [
+              {
+                "id": "t1",
+                "kind": "chapter_download",
+                "title": "星海",
+                "state": "done",
+                "done": 3,
+                "total": 3,
+                "current": "第3章 归途",
+                "logs": [
+                  "▶ 开始下载任务",
+                  "▶ 拉取《星海》目录 ...",
+                  "  共 3 章,本次下载 1~3 章(并发 2)",
+                  "  ✓ 1/3 第1章 星火",
+                  "  ✓ 2/3 第2章 暗流",
+                  "  ✓ 3/3 第3章 归途",
+                  "完成!已导出 3 章 → <DATA_DIR>/downloads/novel/星海[夹具源].epub",
+                  "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].epub"
+                ],
+                "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].epub",
+                "error": "",
+                "started": "<TIME>",
+                "added": "<TIME>",
+                "book": "星海",
+                "last_err": false,
+                "_last_read": "<TIME>"
+              }
+            ]
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          },
+          {
+            "title": "星海",
+            "url": "<FIXTURE>/book/1/",
+            "source": "夹具源",
+            "cover": "<FIXTURE>/covers/1.jpg",
+            "added": "<TIME>",
+            "checked_chapters": 0,
+            "have": 0
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": [
+          {
+            "ts": "<TIME>",
+            "kind": "章节下载",
+            "title": "星海",
+            "state": "ok",
+            "detail": "共 3 章",
+            "file": "星海[夹具源].epub",
+            "size": "<SIZE>",
+            "source": "夹具源"
+          }
+        ]
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.covers/4371d1dbdb59493a9bfd80737d6f0fc1.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+              "size": 252
+            },
+            {
+              "name": "OEBPS/chap1.xhtml",
+              "sha256": "0089b246ac9aac44cc92be32589fe611a2bf5539b8a8e35cc43c91c309c8ddfc",
+              "size": 478
+            },
+            {
+              "name": "OEBPS/chap2.xhtml",
+              "sha256": "a0a4a9b745a24a782face887d850ab8fb88aa40007a21a699035cfda17a6effd",
+              "size": 478
+            },
+            {
+              "name": "OEBPS/chap3.xhtml",
+              "sha256": "5ce0e6d5ea95816a02d08cebfaa5552aadf1bee961c808afe67d75ab1d91fd2f",
+              "size": 478
+            },
+            {
+              "name": "OEBPS/content.opf",
+              "sha256": "85a7e04161c0f4816b619e6e9230559e6bb5b6afea24b939c2340e7fc350c807",
+              "size": 1095
+            },
+            {
+              "name": "OEBPS/images/cover.jpg",
+              "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+              "size": 160
+            },
+            {
+              "name": "OEBPS/toc.ncx",
+              "sha256": "3ba1135414367407f58cd26d7608d731c9b199214b8ab585df372332ad355afd",
+              "size": 714
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "task_control",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/download",
+          "status": 200,
+          "body": {
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "chapter_download",
+            "title": "星海",
+            "state": "done",
+            "done": 1,
+            "total": 3,
+            "current": "第1章 星火",
+            "logs": [
+              "▶ 开始下载任务",
+              "▶ 拉取《星海》目录 ...",
+              "  共 3 章,本次下载 1~1 章",
+              "  ✓ 1/3 第1章 星火",
+              "完成!已保存 1 章 → <DATA_DIR>/downloads/novel/星海[夹具源].txt",
+              "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].txt"
+            ],
+            "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].txt",
+            "error": "",
+            "started": "<TIME>",
+            "added": "<TIME>",
+            "book": "星海",
+            "last_err": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[pause]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "done"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[resume]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "done"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[stop]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "cancelled"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[switch_local]",
+          "status": 400,
+          "body": {
+            "error": "仅服务端轮询中的 OPDS 任务可切换"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[missing]",
+          "status": 404,
+          "body": {
+            "error": "任务不存在或已结束"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[bad_action]",
+          "status": 400,
+          "body": {
+            "error": "参数缺失(id/action)"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[no_id]",
+          "status": 400,
+          "body": {
+            "error": "参数缺失(id/action)"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "chapter_download",
+            "title": "星海",
+            "state": "cancelled",
+            "done": 1,
+            "total": 3,
+            "current": "已请求停止…",
+            "logs": [
+              "▶ 开始下载任务",
+              "▶ 拉取《星海》目录 ...",
+              "  共 3 章,本次下载 1~1 章",
+              "  ✓ 1/3 第1章 星火",
+              "完成!已保存 1 章 → <DATA_DIR>/downloads/novel/星海[夹具源].txt",
+              "任务完成 → <DATA_DIR>/downloads/novel/星海[夹具源].txt"
+            ],
+            "out_path": "<DATA_DIR>/downloads/novel/星海[夹具源].txt",
+            "error": "",
+            "started": "<TIME>",
+            "added": "<TIME>",
+            "book": "星海",
+            "last_err": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=missing",
+          "status": 404,
+          "body": {
+            "error": "task not found"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          },
+          {
+            "title": "星海",
+            "url": "<FIXTURE>/book/1/",
+            "source": "夹具源",
+            "cover": "<FIXTURE>/covers/1.jpg",
+            "added": "<TIME>",
+            "checked_chapters": 0,
+            "have": 0
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": [
+          {
+            "ts": "<TIME>",
+            "kind": "章节下载",
+            "title": "星海",
+            "state": "ok",
+            "detail": "共 3 章",
+            "file": "星海[夹具源].txt",
+            "size": 340,
+            "source": "夹具源"
+          }
+        ]
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].txt",
+          "kind": "text",
+          "sha256": "2fd3b0f5741301c6e735500c534e6a4569f6c99bcba44783c09c02fc7f5752f0",
+          "size": 340
+        }
+      ]
     }
   ]
 }

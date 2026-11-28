@@ -49,6 +49,14 @@ public sealed class ConfigStore
         }
     }
 
+    public List<JsonObject> EnabledSources()
+    {
+        return AllSources()
+            .OfType<JsonObject>()
+            .Where(source => !source.ContainsKey("enabled") || JsonUtil.Truthy(source["enabled"]))
+            .ToList();
+    }
+
     public static bool IsSearchable(JsonObject source)
     {
         if (JsonUtil.Truthy(source["search"])) return true;

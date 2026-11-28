@@ -3,6 +3,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
+using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Search;
 
 namespace NovelCrawler.Backend;
@@ -14,6 +15,8 @@ public sealed class ApiRouter
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
+    private const double TocTtlSeconds = 600;
+
     private readonly BackendPaths _paths;
     private readonly ConfigStore _config;
     private readonly ShelfStore _shelf;
@@ -21,6 +24,15 @@ public sealed class ApiRouter
     private readonly NotesStore _notes;
     private readonly SearchService _search;
     private readonly SearchTasks _searchTasks;
+    private readonly BookFiles _files;
+    private readonly CoverStore _covers;
+    private readonly BookDetailService _bookDetail;
+    private readonly Downloader _downloader;
+    private readonly DownloadTasks _downloadTasks;
+    private readonly Converter _converter;
+    private readonly TaskLogStore _taskLog;
+    private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
+    private readonly object _tocGate = new();
     private readonly bool _loopbackOnly;
 
     public ApiRouter(BackendPaths paths, bool loopbackOnly = true)
@@ -31,8 +43,16 @@ public sealed class ApiRouter
         _shelf = new ShelfStore(paths);
         _progress = new ReadingProgressStore(paths);
         _notes = new NotesStore(paths);
-        _search = new SearchService(_config, new HttpFetcher());
+        var fetcher = new HttpFetcher();
+        _search = new SearchService(_config, fetcher);
         _searchTasks = new SearchTasks(_search);
+        _files = new BookFiles(paths, _config);
+        _covers = new CoverStore(paths, _files);
+        _bookDetail = new BookDetailService(_config, fetcher);
+        _downloader = new Downloader(_config, _files, _covers, fetcher);
+        _taskLog = new TaskLogStore(paths);
+        _downloadTasks = new DownloadTasks(_downloader, _shelf, _taskLog);
+        _converter = new Converter(_files, _covers);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -72,6 +92,16 @@ public sealed class ApiRouter
                 "/api/reading_progress" when method == "POST" => await SaveProgressAsync(context),
                 "/api/notes" when method == "GET" => await GetNotes(context),
                 "/api/notes" when method == "POST" => await PostNotesAsync(context),
+                "/api/book" when method == "GET" => await BookAsync(context),
+                "/api/online_read" when method == "GET" => await OnlineReadAsync(context),
+                "/api/download" when method == "POST" => await DownloadAsync(context),
+                "/api/status" when method == "GET" => await StatusAsync(context),
+                "/api/tasks_active" when method == "GET" => await TasksActiveAsync(context),
+                "/api/tasks_all" when method == "GET" => await TasksAllAsync(context),
+                "/api/task_control" when method == "POST" => await TaskControlAsync(context),
+                "/api/task_history" when method == "GET" => await TaskHistoryAsync(context),
+                "/api/task_history" when method == "DELETE" => await TaskHistoryClearAsync(context),
+                "/api/convert" when method == "POST" => await ConvertAsync(context),
                 _ => false,
             };
             return handled;
@@ -629,6 +659,280 @@ public sealed class ApiRouter
             return true;
         }
     }
+
+    private async Task<bool> BookAsync(HttpContext context)
+    {
+        var url = FirstQuery(context, "url").Trim();
+        if (url.Length == 0)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["error"] = "缺少 url" });
+            return true;
+        }
+        JsonObject? cached = null;
+        lock (_tocGate)
+        {
+            if (_tocCache.TryGetValue(url, out var hit) && NowSeconds() - hit.Time < TocTtlSeconds)
+            {
+                cached = (JsonObject)hit.Info.DeepClone();
+            }
+        }
+        if (cached is not null)
+        {
+            await WriteJsonAsync(context, 200, cached);
+            return true;
+        }
+        try
+        {
+            var book = _bookDetail.BookFromUrl(url);
+            if (book is null)
+            {
+                await WriteJsonAsync(context, 200, new JsonObject { ["error"] = "无法识别该 URL 的书源" });
+                return true;
+            }
+            List<Chapter> chapters;
+            try
+            {
+                chapters = _downloader.FetchToc(book);
+            }
+            catch (Exception)
+            {
+                chapters = new List<Chapter>();
+            }
+            var toc = new JsonArray();
+            foreach (var chapter in chapters)
+            {
+                toc.Add(new JsonObject { ["title"] = chapter.Title, ["url"] = chapter.Url });
+            }
+            var info = new JsonObject
+            {
+                ["title"] = book.Title,
+                ["source"] = book.Source,
+                ["url"] = book.Url,
+                ["chapters"] = chapters.Count,
+                ["first"] = chapters.Count > 0 ? chapters[0].Title : "",
+                ["last"] = chapters.Count > 0 ? chapters[^1].Title : "",
+                ["cover"] = book.Cover,
+                ["desc"] = book.Desc,
+                ["toc"] = toc,
+            };
+            lock (_tocGate)
+            {
+                _tocCache[url] = (NowSeconds(), (JsonObject)info.DeepClone());
+                if (_tocCache.Count > 200)
+                {
+                    var oldest = _tocCache.MinBy(pair => pair.Value.Time).Key;
+                    _tocCache.Remove(oldest);
+                }
+            }
+            await WriteJsonAsync(context, 200, info);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+            return true;
+        }
+    }
+
+    private async Task<bool> OnlineReadAsync(HttpContext context)
+    {
+        var url = FirstQuery(context, "url").Trim();
+        var rawCh = FirstQuery(context, "ch");
+        var chIdx = rawCh.Length > 0 && int.TryParse(rawCh, out var parsedCh) ? parsedCh : 1;
+        if (url.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 url" });
+            return true;
+        }
+        try
+        {
+            var book = _bookDetail.BookFromUrl(url);
+            if (book is null)
+            {
+                await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "无法识别该 URL 的书源" });
+                return true;
+            }
+            var source = _downloader.FindSource(book);
+            if (source is null)
+            {
+                await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "找不到书源" });
+                return true;
+            }
+            var chapters = _downloader.FetchToc(book);
+            if (chIdx < 1 || chIdx > chapters.Count)
+            {
+                await WriteJsonAsync(context, 400, new JsonObject { ["error"] = $"章节范围 1-{chapters.Count}" });
+                return true;
+            }
+            var chapter = chapters[chIdx - 1];
+            var charset = source.ContainsKey("charset") ? JsonUtil.Str(source["charset"]) : "utf-8";
+            var text = _downloader.FetchChapter(chapter, source, charset);
+            if (string.IsNullOrEmpty(text))
+            {
+                await WriteJsonAsync(context, 502, new JsonObject { ["error"] = "在线章节抓取失败" });
+                return true;
+            }
+            text = HtmlBookParser.CleanText(text, _config.LoadSettings()["clean_rules"] as JsonArray);
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["title"] = chapter.Title,
+                ["idx"] = chIdx,
+                ["total"] = chapters.Count,
+                ["text"] = text,
+                ["mode"] = "online",
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+            return true;
+        }
+    }
+
+    private async Task<bool> DownloadAsync(HttpContext context)
+    {
+        JsonObject payload;
+        try
+        {
+            payload = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var url = JsonUtil.Trimmed(payload["url"]);
+        if (url.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 url" });
+            return true;
+        }
+        DownloadBook? book;
+        try
+        {
+            book = _bookDetail.BookFromUrl(url);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
+            return true;
+        }
+        if (book is null)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "无法识别该 URL 的书源" });
+            return true;
+        }
+        var tid = _downloadTasks.Start(book, payload);
+        await WriteJsonAsync(context, 200, new JsonObject { ["task_id"] = tid });
+        return true;
+    }
+
+    private async Task<bool> StatusAsync(HttpContext context)
+    {
+        var tid = FirstQuery(context, "id").Trim();
+        var body = _downloadTasks.Status(tid);
+        if (body is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "task not found" });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, body);
+        return true;
+    }
+
+    private async Task<bool> TasksActiveAsync(HttpContext context)
+    {
+        var (count, kinds) = _downloadTasks.CountActive();
+        var runningSearch = _searchTasks.RunningCount();
+        if (runningSearch > 0) kinds["search"] = runningSearch;
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["count"] = count + runningSearch,
+            ["kinds"] = kinds,
+        });
+        return true;
+    }
+
+    private async Task<bool> TasksAllAsync(HttpContext context)
+    {
+        var rawLimit = JsonUtil.Int(_config.LoadSettings()["task_panel_max"], 0);
+        var limit = rawLimit != 0 ? rawLimit : 50;
+        limit = Math.Clamp(limit, 10, 200);
+        _downloadTasks.Prune();
+        _searchTasks.Prune();
+        var items = _downloadTasks.PanelItems();
+        items.AddRange(_searchTasks.PanelItems());
+        items.Sort((left, right) =>
+            JsonUtil.Double(right["added"]).CompareTo(JsonUtil.Double(left["added"])));
+        var tasks = new JsonArray();
+        foreach (var item in items.Take(limit)) tasks.Add(item);
+        await WriteJsonAsync(context, 200, new JsonObject { ["tasks"] = tasks });
+        return true;
+    }
+
+    private async Task<bool> TaskControlAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var tid = JsonUtil.Trimmed(data["id"]);
+        var action = JsonUtil.Trimmed(data["action"]).ToLowerInvariant();
+        if (tid.Length == 0 || action is not ("stop" or "pause" or "resume" or "switch_local"))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "参数缺失(id/action)" });
+            return true;
+        }
+        var searchResult = _searchTasks.Control(tid, action);
+        if (searchResult is { } handled)
+        {
+            await WriteJsonAsync(context, handled.Status, handled.Body);
+            return true;
+        }
+        var (status, body) = _downloadTasks.Control(tid, action);
+        await WriteJsonAsync(context, status, body);
+        return true;
+    }
+
+    private async Task<bool> TaskHistoryAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, new JsonObject { ["history"] = _taskLog.List() });
+        return true;
+    }
+
+    private async Task<bool> TaskHistoryClearAsync(HttpContext context)
+    {
+        _taskLog.Clear();
+        await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true });
+        return true;
+    }
+
+    private async Task<bool> ConvertAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var fname = JsonUtil.Trimmed(data["file"]);
+        var (status, body) = _converter.Convert(fname);
+        await WriteJsonAsync(context, status, body);
+        return true;
+    }
+
+    private static double NowSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
     private async Task<bool> SearchAsync(HttpContext context)
     {

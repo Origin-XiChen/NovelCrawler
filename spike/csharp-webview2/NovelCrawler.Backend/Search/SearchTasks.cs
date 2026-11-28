@@ -86,6 +86,66 @@ public sealed class SearchTasks
         }
     }
 
+    /// <summary>运行中的搜索任务数（/api/tasks_active 用）。</summary>
+    public int RunningCount()
+    {
+        lock (_gate)
+        {
+            return _tasks.Values.Count(state => state.State == "running");
+        }
+    }
+
+    /// <summary>/api/tasks_all 的搜索任务条目（与 gui_server 的映射同构）。</summary>
+    public List<JsonObject> PanelItems()
+    {
+        lock (_gate)
+        {
+            return _tasks.Values.Select(state => new JsonObject
+            {
+                ["id"] = state.Tid,
+                ["kind"] = "search",
+                ["title"] = state.Q.Length > 0 ? state.Q : "搜索",
+                ["state"] = state.State switch
+                {
+                    "done" or "error" or "cancelled" or "paused" => state.State,
+                    _ => "running",
+                },
+                ["done"] = state.Done,
+                ["total"] = state.Total,
+                ["current"] = $"已完成 {state.Done}/{state.Total} 个源",
+                ["added"] = state.Added,
+                ["started"] = 0,
+            }).ToList();
+        }
+    }
+
+    /// <summary>/api/task_control 的搜索分支；null 表示不是搜索任务（交给下载任务表处理）。</summary>
+    public (int Status, JsonObject Body)? Control(string tid, string action)
+    {
+        lock (_gate)
+        {
+            if (!_tasks.TryGetValue(tid, out var state)) return null;
+            if (action == "switch_local")
+            {
+                return (400, new JsonObject { ["error"] = "搜索任务不支持该操作" });
+            }
+            if (action == "stop")
+            {
+                state.Paused = true;
+                state.State = "cancelled";
+                state.Current = "已停止";
+                return (200, new JsonObject { ["ok"] = true, ["state"] = "cancelled" });
+            }
+            if (action == "pause")
+            {
+                state.Paused = true;
+                var current = state.State.Length > 0 ? state.State : "running";
+                return (200, new JsonObject { ["ok"] = true, ["state"] = current });
+            }
+            return (400, new JsonObject { ["error"] = "搜索任务暂停后无法继续，请重新搜索" });
+        }
+    }
+
     /// <summary>取值结果：Found=false → 404；Pending=true → {"pending":true}；否则 Body 为响应体（任务已被取走）。</summary>
     public (bool Found, bool Pending, JsonObject? Body) TakeResult(string tid)
     {
@@ -206,6 +266,7 @@ public sealed class SearchTasks
         public string Q = "";
         public List<string> Src = new();
         public string State = "running";
+        public string Current = "";
         public int Done;
         public int Total;
         public List<JsonObject> Sources = new();
