@@ -1,0 +1,121 @@
+# M2：后端迁 C#（执行计划）
+
+> 分支 `spike/csharp-webview2` · 2026-11-28 起 · **不触碰正式发布链路**（`release.yml`、版本号、tag）。
+> 目标：用 C# 替换 Python/PyInstaller 后端，最终安装包不再携带 `backend/NovelCrawlerBackend.exe`。
+
+## 1. 总策略
+
+```text
+WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
+              ├─ 已迁移路由 → C# 实现（直接读写数据目录）
+              └─ 未迁移路由 → 流式反代 Python 后端（迁移期兜底）
+```
+
+- **同源单端口**保持不变；前端、手机 Web、离线包路径全部继续由 C# 宿主托管。
+- 每个切片必须满足：Python 契约基线 → C# 实现 → 同一 fixture 对比通过 → 才允许把该路由从反代名单移除。
+- 后端进程在全部路由迁完前保留；`BackendProcess` 与 `--no-backend` 调试模式不变。
+- 迁移期 C# 只接管**本机回环**请求中的已迁移路由；局域网/手机请求暂时继续走 Python，避免在 C# 侧重复实现鉴权前扩大攻击面。
+- 数据目录完全沿用现有布局（`NOVEL_DATA_DIR` → `%APPDATA%\NovelCrawler\data`），不迁移、不改名、不双写副本。
+
+## 2. 验收基线：契约测试
+
+1. `m2/gen_route_inventory.py` 静态解析 `gui_server.py` 的 GET/POST if 链，产出 `m2/routes.json` / `routes.md`（当前 159 条匹配）。
+2. `m2/contract_probe.py` 用**隔离数据目录 + 合成 fixture**启动目标后端，按场景执行请求：
+   - 归一化易变字段（临时路径、时间戳、随机端口、主机名）；
+   - 记录 HTTP 状态、JSON 键结构/类型、错误文案、落盘文件结构；
+   - 同一场景可分别对 Python 与 C# 运行并 diff。
+3. 每个切片把对应场景加入 `m2/scenarios/*.json`；对比失败即视为未完成。
+4. 网络相关接口（搜索/目录/正文）不访问真实站点：用本地 `http.server` 夹具模拟书源响应，保证可重复。
+
+## 3. 切片顺序
+
+| 切片 | 范围 | 状态 |
+| --- | --- | --- |
+| S0 | C# 数据目录、JSON 原子读写、路由框架、反代兜底、契约工具 | 已完成（2026-11-28，六场景契约 MATCH） |
+| S1 | `paths/config/bookshelf/reading_progress/source_registry`：ping、settings、sources/toggle/rule、shelf CRUD/import/backup、reading_progress、notes | 已完成（同上；Host 集成未接，见 §4 注） |
+| S2 | `search`：fetcher（编码/超时/代理/证书）、规则解析、聚合搜索、异步任务与进度 | 待开始 |
+| S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 待开始 |
+| S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 待开始 |
+| S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 待开始 |
+| S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | 待评估（PDF 依赖） |
+| S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |
+| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
+| S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
+
+## 4. 第一切片（S1）路由与依赖
+
+默认数据文件（与 `novel/paths.py` 一致）：
+
+```text
+config.json  sources[] / source_states{} / settings{}
+bookshelf.json
+reading_progress.json
+notes.json
+source_candidates.json
+```
+
+首批接管：
+
+| Method | 路由 | Python 处理器 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/api/ping` | 内联 | `{ok:1,t}` |
+| GET | `/api/settings` | `_api_settings` | 书源 + settings + data_dir/default_out |
+| POST | `/api/settings` | `_api_save_settings` | 合并写回 settings |
+| GET | `/api/sources` | 内联 | `{sources:[...]}` |
+| POST | `/api/sources` | `_api_add_source` / `_api_update_source` | 按 body 是否含 `base` 分派 |
+| POST | `/api/source_toggle` | `_api_toggle_source` | 内置源写 `source_states` |
+| GET | `/api/source_rule` | `_api_source_rule` | 单源导出 JSON 文本 |
+| GET | `/api/shelf` | `_api_shelf_list` | 需补 `local_chapters/local_file/local_epub` |
+| POST | `/api/shelf` | `_api_shelf_add` | URL 去重 |
+| POST | `/api/shelf/update` | `_api_shelf_update` | tags/category/rating |
+| POST | `/api/shelf_import` | `_api_shelf_import` | 合并导入 |
+| GET | `/api/shelf_backup` | `_api_shelf_backup` | 附件导出 |
+| GET/POST | `/api/reading_progress` | `_api_reading_progress(_save)` | 逐章合并、连续前缀百分比 |
+| GET/POST | `/api/notes` | notes 处理器 | 纯 JSON 存取 |
+
+暂不接管（继续反代）：`/api/search*`、`/api/book`、`/api/download`、`/api/files`、`/api/mobile/*`（除 progress 外）、漫画/OPDS/TLS/SSH/隧道/WebRTC。
+
+> **S1 实现注记（2026-11-28）**：C# 已实现上表全部路由并通过契约对比，代码在 `NovelCrawler.Backend/ApiRouter.cs`。
+> Host 集成时 `POST /api/settings` 暂不接管——Python 侧该路由带 TLS/HTTPS/隧道副作用（S8 才迁移），
+> 迁移期仍反代 Python，避免 C# 吞掉副作用导致设置不生效。
+
+### 已知取舍
+
+- `_api_shelf_list` 的 `local_chapters` 依赖下载目录扫描；S1 先把空目录语义做对，S4 接管 `/api/files` 时复用同一套扫描器。
+- 内置书源与默认 settings 由 `m2/gen_defaults.py` 从 Python 导出为 JSON 资源，避免手抄 20+ 个书源；Python 侧改动后重新生成并跑契约对比。
+- 迁移期 C# 与 Python 可能同时写同一 JSON 文件。S1 只用于开发/对比（隔离数据目录）；正式切换前必须完成全部写入路由迁移，禁止长期双写。
+
+## 5. 验证与交付
+
+```powershell
+# 1) 生成路由清单与默认资源
+python spike/csharp-webview2/m2/gen_route_inventory.py
+python spike/csharp-webview2/m2/gen_defaults.py
+
+# 2) Python 契约基线（隔离数据目录）
+python spike/csharp-webview2/m2/contract_probe.py --target python --out m2/out/python.json
+
+# 3) C# API 对比（probe 自行拉起 ApiDev，每个场景独立 fixture）
+#    本机 .NET 10 在 %USERPROFILE%\.dotnet 时必须先设 DOTNET_ROOT，否则 apphost 找不到运行时
+DOTNET_ROOT="$USERPROFILE/.dotnet" python spike/csharp-webview2/m2/contract_probe.py --target csharp \
+  --csharp-exe spike/csharp-webview2/NovelCrawler.ApiDev/bin/Debug/net10.0/NovelCrawler.ApiDev.exe \
+  --out spike/csharp-webview2/m2/out/csharp.json
+
+# 4) diff（脚本归一化路径/时间）
+python spike/csharp-webview2/m2/compare_contracts.py \
+  --python spike/csharp-webview2/m2/out/python.json \
+  --csharp spike/csharp-webview2/m2/out/csharp.json
+```
+
+CI 仍走独立 workflow（`.github/workflows/csharp-host.yml`）：只构建 artifact，不建 release；契约测试在 M2 工具稳定后加入该 workflow。
+
+## 6. 风险
+
+| 风险 | 处理 |
+| --- | --- |
+| 双进程写同一数据文件丢更新 | 迁移期只用隔离目录；切换前完成写路由迁移，禁止双写上线 |
+| 编码/反爬差异（GBK、meta charset、JS 页面） | S2 用本地夹具覆盖：GBK、章节页、乱序目录、超时、重定向 |
+| 搜索并发/任务状态语义 | 按 Python 的任务表结构录制契约，逐字段对齐 |
+| PDF/Playwright 依赖 | S6/S7 单独评估：优先保留独立小工具或改用纯托管库，不阻塞 S1–S5 |
+| TLS/SSH/WebRTC 兼容性 | 最后迁移，必须真机回归；证书固定与配对鉴权不得降级 |
+| 版本/文档漂移 | `routes.json`、`defaults.json` 由脚本生成；每次 Python 路由变更后重跑并提交 |

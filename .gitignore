@@ -106,6 +106,7 @@ _diag/
 .tmp_lint/
 .tmp_smoke/
 .tmp_verify/
+.tmp-m2-contract/
 nc-http-*/
 
 # 运行时机密 / 用户数据(禁止入库)

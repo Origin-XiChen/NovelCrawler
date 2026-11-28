@@ -1,0 +1,1115 @@
+[
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/",
+    "handler": "_send_redirect",
+    "line": 2050
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/index.html",
+    "handler": "_send_redirect",
+    "line": 2050
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/static/index.html",
+    "handler": "_send_redirect",
+    "line": 2050
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/mobile",
+    "handler": "_send_file",
+    "line": 2053
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/reader.html",
+    "handler": "_send_file",
+    "line": 2056
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/direct",
+    "handler": "_send_file",
+    "line": 2059
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/offline-mobile",
+    "handler": "_send_json",
+    "line": 2066
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/sources",
+    "handler": "_send_json",
+    "line": 2074
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/settings",
+    "handler": "_api_settings",
+    "line": 2076
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/search",
+    "handler": "_api_search",
+    "line": 2078
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/search_async",
+    "handler": "_api_search_async",
+    "line": 2080
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/search_progress",
+    "handler": "_api_search_progress",
+    "line": 2082
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/search_result",
+    "handler": "_api_search_result",
+    "line": 2084
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/search_pause",
+    "handler": "_api_search_pause",
+    "line": 2086
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/book",
+    "handler": "_api_book",
+    "line": 2088
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/status",
+    "handler": "_api_status",
+    "line": 2090
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/tasks_active",
+    "handler": "_api_tasks_active",
+    "line": 2092
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/tasks_all",
+    "handler": "_api_tasks_all",
+    "line": 2094
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/files",
+    "handler": "_api_files",
+    "line": 2096
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/test_source",
+    "handler": "_api_test_source",
+    "line": 2098
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/read_meta",
+    "handler": "_api_read_meta",
+    "line": 2100
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/read",
+    "handler": "_api_read",
+    "line": 2102
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/online_read",
+    "handler": "_api_online_read",
+    "line": 2104
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/shelf",
+    "handler": "_api_shelf_list",
+    "line": 2106
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/source_rule",
+    "handler": "_api_source_rule",
+    "line": 2108
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/sync_status",
+    "handler": "_api_sync_status",
+    "line": 2110
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/source_candidates",
+    "handler": "_api_source_candidates",
+    "line": 2112
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/subscriptions",
+    "handler": "_api_subscriptions_list",
+    "line": 2114
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/opds",
+    "handler": "_api_opds",
+    "line": 2116
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_search",
+    "handler": "_api_comic_search",
+    "line": 2118
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_search_async",
+    "handler": "_api_comic_search_async",
+    "line": 2120
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_search_progress",
+    "handler": "_api_comic_search_progress",
+    "line": 2122
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_search_result",
+    "handler": "_api_comic_search_result",
+    "line": 2124
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_sources",
+    "handler": "_api_comic_sources",
+    "line": 2126
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_subscriptions",
+    "handler": "_api_comic_subscriptions_list",
+    "line": 2128
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_subscriptions/pending",
+    "handler": "_api_comic_subscriptions_pending",
+    "line": 2130
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_toc",
+    "handler": "_api_comic_toc",
+    "line": 2132
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_files",
+    "handler": "_api_comic_files",
+    "line": 2134
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_pages",
+    "handler": "_api_comic_pages",
+    "line": 2136
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_img",
+    "handler": "_api_comic_img",
+    "line": 2138
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_cover",
+    "handler": "_api_comic_cover",
+    "line": 2140
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_pdf_meta",
+    "handler": "_api_comic_pdf_meta",
+    "line": 2142
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_page_meta",
+    "handler": "_api_comic_page_meta",
+    "line": 2144
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_page_image",
+    "handler": "_api_comic_page_image",
+    "line": 2146
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_pack",
+    "handler": "_api_comic_pack",
+    "line": 2148
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_shelf",
+    "handler": "_api_comic_shelf",
+    "line": 2150
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/comic_shelf_backup",
+    "handler": "_api_comic_shelf_backup",
+    "line": 2152
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/shelf_backup",
+    "handler": "_api_shelf_backup",
+    "line": 2154
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/verify_status",
+    "handler": "_api_verify_status",
+    "line": 2156
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/verify_capability",
+    "handler": "_api_verify_capability",
+    "line": 2158
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/verify_pending",
+    "handler": "_api_verify_pending",
+    "line": 2160
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/source_health",
+    "handler": "_api_source_health",
+    "line": 2162
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/source_health_status",
+    "handler": "_api_source_health_status",
+    "line": 2164
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_meta",
+    "handler": "_api_epub_meta",
+    "line": 2166
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/notes",
+    "handler": "_api_notes",
+    "line": 2168
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/network",
+    "handler": "_api_network",
+    "line": 2170
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/doctor",
+    "handler": "_api_doctor",
+    "line": 2172
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/net_probe",
+    "handler": "_send_json",
+    "line": 2174
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/sshd",
+    "handler": "_api_sshd",
+    "line": 2219
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/tls",
+    "handler": "_api_tls",
+    "line": 2221
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/tls/ca.crt",
+    "handler": "_api_tls_ca",
+    "line": 2223
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/hotspot",
+    "handler": "_api_hotspot",
+    "line": 2225
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/tunnel",
+    "handler": "_api_tunnel",
+    "line": 2227
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/tunnel_presets",
+    "handler": "_send_json",
+    "line": 2229
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/webrtc/offer",
+    "handler": "_api_webrtc_offer",
+    "line": 2235
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/webrtc/status",
+    "handler": "_api_webrtc_status",
+    "line": 2237
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/qr",
+    "handler": "_api_qr",
+    "line": 2239
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/ping",
+    "handler": "_send_json",
+    "line": 2241
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/ping",
+    "handler": "_api_mobile_ping",
+    "line": 2243
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/devices",
+    "handler": "_api_mobile_devices",
+    "line": 2245
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/catalog",
+    "handler": "_api_mobile_catalog",
+    "line": 2247
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/bundle",
+    "handler": "_api_mobile_bundle",
+    "line": 2249
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/progress",
+    "handler": "_api_mobile_progress",
+    "line": 2251
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/reading_progress",
+    "handler": "_api_reading_progress",
+    "line": 2253
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/sync/pending",
+    "handler": "_api_mobile_sync_pending",
+    "line": 2255
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/mobile/sync/local",
+    "handler": "_api_mobile_sync_local",
+    "line": 2257
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/snapshot_status",
+    "handler": "_api_snapshot_status",
+    "line": 2259
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/snapshot_download",
+    "handler": "_api_snapshot_download",
+    "line": 2261
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_read",
+    "handler": "_api_epub_read",
+    "line": 2265
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_asset",
+    "handler": "_api_epub_asset",
+    "line": 2267
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_online",
+    "handler": "_api_epub_online",
+    "line": 2269
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_online_read",
+    "handler": "_api_epub_online_read",
+    "line": 2271
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/epub_online_asset",
+    "handler": "_api_epub_online_asset",
+    "line": 2273
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/cover",
+    "handler": "_api_cover",
+    "line": 2275
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/book_cover",
+    "handler": "_api_book_cover",
+    "line": 2277
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/task_history",
+    "handler": "_api_task_history",
+    "line": 2279
+  },
+  {
+    "method": "GET",
+    "op": "==",
+    "route": "/api/window/state",
+    "handler": "_send_json",
+    "line": 2281
+  },
+  {
+    "method": "GET",
+    "op": ".startswith",
+    "route": "/static/",
+    "handler": "_send_file",
+    "line": 2283
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/m",
+    "handler": "_send_file",
+    "line": 2288
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/m/",
+    "handler": "_send_file",
+    "line": 2288
+  },
+  {
+    "method": "GET",
+    "op": ".startswith",
+    "route": "/m/",
+    "handler": "",
+    "line": 2293
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/app",
+    "handler": "_send_file",
+    "line": 2304
+  },
+  {
+    "method": "GET",
+    "op": "in",
+    "route": "/app/",
+    "handler": "_send_file",
+    "line": 2304
+  },
+  {
+    "method": "GET",
+    "op": ".startswith",
+    "route": "/app/",
+    "handler": "",
+    "line": 2308
+  },
+  {
+    "method": "GET",
+    "op": ".startswith",
+    "route": "/icon/",
+    "handler": "",
+    "line": 2319
+  },
+  {
+    "method": "GET",
+    "op": ".startswith",
+    "route": "/downloads/",
+    "handler": "",
+    "line": 2334
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/pair/start",
+    "handler": "_api_mobile_pair_start",
+    "line": 2380
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/pair/confirm",
+    "handler": "_api_mobile_pair_confirm",
+    "line": 2382
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/devices/revoke",
+    "handler": "_api_mobile_revoke",
+    "line": 2384
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/progress",
+    "handler": "_api_mobile_progress_save",
+    "line": 2386
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/reading_progress",
+    "handler": "_api_reading_progress_save",
+    "line": 2388
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/sync/request",
+    "handler": "_api_mobile_sync_request",
+    "line": 2390
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/sync/upload",
+    "handler": "_api_mobile_sync_upload",
+    "line": 2392
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/sync/ack",
+    "handler": "_api_mobile_sync_ack",
+    "line": 2394
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/sync/import",
+    "handler": "_api_mobile_sync_import",
+    "line": 2396
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/mobile/sync/discard",
+    "handler": "_api_mobile_sync_discard",
+    "line": 2398
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/download",
+    "handler": "_api_download",
+    "line": 2400
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/snapshot_start",
+    "handler": "_send_json",
+    "line": 2402
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/opds_download",
+    "handler": "_api_opds_download",
+    "line": 2408
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_download",
+    "handler": "_api_comic_download",
+    "line": 2410
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_compress",
+    "handler": "_api_comic_compress",
+    "line": 2412
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_split",
+    "handler": "_api_comic_split",
+    "line": 2414
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_shelf",
+    "handler": "_api_comic_shelf_add",
+    "line": 2416
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_shelf/del",
+    "handler": "_api_comic_shelf_del",
+    "line": 2418
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_shelf_import",
+    "handler": "_api_comic_shelf_import",
+    "line": 2420
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_source_toggle",
+    "handler": "_api_comic_source_toggle",
+    "line": 2422
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_source_test",
+    "handler": "_api_comic_source_test",
+    "line": 2424
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_subscriptions",
+    "handler": "_api_comic_subscriptions_add",
+    "line": 2426
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_subscriptions/pending",
+    "handler": "_api_comic_subscriptions_pending",
+    "line": 2428
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_base_apply",
+    "handler": "_api_comic_base_apply",
+    "line": 2432
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_subscriptions/refresh",
+    "handler": "_api_comic_subscriptions_refresh",
+    "line": 2434
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_source_import",
+    "handler": "_api_comic_source_import",
+    "line": 2436
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/comic_shelf/refresh",
+    "handler": "_api_comic_shelf_refresh",
+    "line": 2438
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_export",
+    "handler": "_api_source_export",
+    "line": 2440
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/convert",
+    "handler": "_api_convert",
+    "line": 2442
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/shelf_import",
+    "handler": "_api_shelf_import",
+    "line": 2444
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/notes",
+    "handler": "_api_notes_post",
+    "line": 2446
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/sources",
+    "handler": "_api_add_source",
+    "line": 2448
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/settings",
+    "handler": "_api_save_settings",
+    "line": 2450
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_toggle",
+    "handler": "_api_toggle_source",
+    "line": 2452
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/shelf",
+    "handler": "_api_shelf_add",
+    "line": 2454
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/shelf/update",
+    "handler": "_api_shelf_update",
+    "line": 2456
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/shelf/refresh",
+    "handler": "_api_shelf_refresh",
+    "line": 2458
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_import",
+    "handler": "_api_source_import",
+    "line": 2460
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_sync",
+    "handler": "_api_source_sync",
+    "line": 2462
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/sync_status",
+    "handler": "_api_sync_status",
+    "line": 2464
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_candidates",
+    "handler": "_api_source_candidates",
+    "line": 2466
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_candidates_import",
+    "handler": "_api_source_candidates_import",
+    "line": 2468
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_fix_search",
+    "handler": "_api_source_fix_search",
+    "line": 2470
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/subscriptions",
+    "handler": "_api_subscriptions_add",
+    "line": 2472
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/subscriptions/refresh",
+    "handler": "_api_subscriptions_refresh",
+    "line": 2474
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/open_dir",
+    "handler": "_api_open_dir",
+    "line": 2476
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/firewall_allow",
+    "handler": "_send_json",
+    "line": 2478
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/sshd",
+    "handler": "_api_sshd_toggle",
+    "line": 2488
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/tls",
+    "handler": "_api_tls_toggle",
+    "line": 2490
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/tunnel",
+    "handler": "_api_tunnel_ctrl",
+    "line": 2492
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/webrtc/answer",
+    "handler": "_api_webrtc_answer",
+    "line": 2494
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/webrtc/stop",
+    "handler": "_api_webrtc_stop",
+    "line": 2496
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/webrtc/cam",
+    "handler": "_api_webrtc_cam",
+    "line": 2498
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/hotspot/open",
+    "handler": "_api_hotspot_open",
+    "line": 2500
+  },
+  {
+    "method": "POST",
+    "op": ".startswith",
+    "route": "/api/window/",
+    "handler": "",
+    "line": 2502
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/upload",
+    "handler": "_api_upload",
+    "line": 2538
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_cleanup",
+    "handler": "_api_source_cleanup",
+    "line": 2540
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/verify",
+    "handler": "_api_verify",
+    "line": 2542
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/verify_open",
+    "handler": "_api_verify_open",
+    "line": 2544
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/verify_cookie",
+    "handler": "_api_verify_cookie",
+    "line": 2546
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/opds_challenge",
+    "handler": "_api_opds_challenge",
+    "line": 2548
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/source_health",
+    "handler": "_api_source_health",
+    "line": 2550
+  },
+  {
+    "method": "POST",
+    "op": "==",
+    "route": "/api/task_control",
+    "handler": "_api_task_control",
+    "line": 2552
+  }
+]

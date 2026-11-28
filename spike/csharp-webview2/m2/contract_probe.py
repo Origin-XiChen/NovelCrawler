@@ -1,0 +1,520 @@
+#!/usr/bin/env python3
+"""第一切片 API 契约采集：同一份 fixture 分别跑 Python / C# 后端并录制可对比快照。
+
+用法：
+  python contract_probe.py --target python --out m2/out/python.json
+  python contract_probe.py --target csharp --csharp-exe <ApiDev.exe> --out m2/out/csharp.json
+
+每个场景独立复制一份 fixture、独立启动后端，避免写操作互相污染。
+输出会归一化时间戳、临时路径、随机 id；用于 compare_contracts.py 做结构对比。
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[3]
+M2 = Path(__file__).resolve().parent
+OUT_DIR = M2 / "out"
+
+DATA_FILES = ("config.json", "bookshelf.json", "reading_progress.json", "notes.json")
+TIME_KEYS = {"t", "added", "updated", "ts"}
+HEX_ID = re.compile(r"^[0-9a-f]{12}$")
+
+
+def fixture() -> dict[str, Any]:
+    settings = {
+        "proxy": "http://127.0.0.1:9",
+        "delay": 0.5,
+        "search_timeout": 12,
+        "out_dir": "downloads",
+        "verify_ssl": False,
+        "lan_access": False,
+        "https_enabled": False,
+        "https_only": False,
+        "clean_rules": [{"pattern": "广告", "replace": ""}],
+        "manga_cdn_custom": ["cdn.example.test"],
+        "pdf_quality": "eco",
+        "tunnel_cmd": "",
+        "tunnel_args": "",
+        "tunnel_url_regex": "",
+        "tunnel_autostart": False,
+        "task_fab_pos": "bl",
+        "task_fab_mode": "task",
+        "task_panel_max": 77,
+    }
+    source = {
+        "name": "测试源",
+        "base": "https://example.test",
+        "charset": "utf-8",
+        "search": {"method": "GET", "path": "/search", "param": "q"},
+        "search_interval": 3,
+        "book_href_pattern": r"/book/\d+/",
+        "chapter_href_pattern": r"/chapter/\d+/",
+        "content_selector": "#content",
+        "custom": True,
+        "enabled": True,
+    }
+    shelf = [
+        {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": 1700000000,
+            "checked_chapters": 10,
+            "have": 2,
+        },
+        {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": 1700000100,
+        },
+    ]
+    progress = {
+        "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {"1": 1.0, "2": 0.5},
+            "updated": 1700000000000,
+        },
+        "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {"1": 1.0, "2": 1.0},
+            "updated": 1700000001000,
+        },
+    }
+    notes = {
+        "演示书": {
+            "bookmarks": [1, 3],
+            "notes": [
+                {
+                    "id": "abc123def456",
+                    "ch": 2,
+                    "text": "批注内容",
+                    "quote": "原文摘录",
+                    "ts": 1700000000,
+                }
+            ],
+        }
+    }
+    return {
+        "config.json": {
+            "sources": [source],
+            "source_states": {"经典书库": False},
+            "settings": settings,
+        },
+        "bookshelf.json": shelf,
+        "reading_progress.json": progress,
+        "notes.json": notes,
+        "downloads/novel/.keep": "",
+        "downloads/comic/.keep": "",
+    }
+
+
+def seed(target: Path) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    for name, payload in fixture().items():
+        path = target / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(payload, str):
+            path.write_text(payload, encoding="utf-8")
+        else:
+            path.write_text(
+                json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+
+
+def normalize(value: Any, data_dir: Path) -> Any:
+    text = str(data_dir).replace("\\", "/")
+    if isinstance(value, dict):
+        out = {}
+        for key, item in value.items():
+            if key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
+                out[key] = "<TIME>"
+            elif key == "id" and isinstance(item, str) and HEX_ID.match(item):
+                out[key] = "<ID>"
+            else:
+                out[key] = normalize(item, data_dir)
+        return out
+    if isinstance(value, list):
+        return [normalize(item, data_dir) for item in value]
+    if isinstance(value, str):
+        fixed = value.replace("\\", "/")
+        if fixed == text or fixed.startswith(text + "/"):
+            return "<DATA_DIR>" + fixed[len(text):]
+        return value.replace(str(data_dir), "<DATA_DIR>")
+    return value
+
+
+def normalize_response(path: str, body: Any, data_dir: Path) -> Any:
+    body = normalize(body, data_dir)
+    if isinstance(body, dict) and path.startswith("/api/source_rule") and isinstance(body.get("text"), str):
+        try:
+            body["text"] = json.loads(body["text"])
+            body["text_format"] = "json"
+        except ValueError:
+            pass
+    return body
+
+
+def request(base: str, method: str, path: str, payload: Any = None) -> dict[str, Any]:
+    url = base.rstrip("/") + path
+    data = None
+    headers = {"Accept": "application/json"}
+    if payload is not None:
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers["Content-Type"] = "application/json; charset=utf-8"
+    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=15) as response:
+            raw = response.read()
+            status = response.status
+            ctype = response.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+        ctype = exc.headers.get("Content-Type", "")
+    if "json" in ctype:
+        try:
+            body: Any = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            body = raw.decode("utf-8", "replace")
+    else:
+        body = raw.decode("utf-8", "replace")
+    return {"status": status, "body": body}
+
+
+SCENARIOS: list[dict[str, Any]] = [
+    {
+        "name": "reads",
+        "requests": [
+            ("GET", "/api/ping", None),
+            ("GET", "/api/settings", None),
+            ("GET", "/api/sources", None),
+            ("GET", "/api/shelf", None),
+            ("GET", "/api/reading_progress", None),
+            (
+                "GET",
+                "/api/reading_progress?book="
+                + urllib.parse.quote("novel:演示书.txt"),
+                None,
+            ),
+            ("GET", "/api/notes?key=" + urllib.parse.quote("演示书"), None),
+            ("GET", "/api/source_rule?name=" + urllib.parse.quote("经典书库"), None),
+            ("GET", "/api/source_rule?name=missing", None),
+            ("POST", "/api/sources", {}),
+        ],
+    },
+    {
+        "name": "settings",
+        "requests": [
+            (
+                "POST",
+                "/api/settings",
+                {
+                    "delay": "auto",
+                    "search_timeout": 0,
+                    "clean_rules": [],
+                    "task_fab_pos": "tr",
+                    "task_panel_max": 999,
+                    "task_dl_concurrency": 9,
+                    "pdf_quality": "bad",
+                    "manga_cdn_custom": ["https://new.cdn.test/path?q=1", "bad/domain", "new.cdn.test"],
+                },
+            ),
+            ("GET", "/api/settings", None),
+        ],
+    },
+    {
+        "name": "sources",
+        "requests": [
+            ("POST", "/api/sources", {"name": "新源", "base": "https://new.test", "search": None}),
+            ("POST", "/api/sources", {"name": "新源", "base": "https://dup.test"}),
+            ("POST", "/api/sources", {"name": "缺地址"}),
+            ("PUT", "/api/sources", {"name": "新源", "charset": "gbk", "enabled": False}),
+            ("PUT", "/api/sources", {"name": "不存在", "charset": "gbk"}),
+            ("DELETE", "/api/sources?name=" + urllib.parse.quote("新源"), None),
+            ("DELETE", "/api/sources?name=missing", None),
+            ("POST", "/api/source_toggle", {"name": "经典书库", "enabled": True}),
+            ("POST", "/api/source_toggle", {"name": "测试源", "enabled": False}),
+            ("POST", "/api/source_toggle", {"name": "missing", "enabled": True}),
+            ("GET", "/api/settings", None),
+        ],
+    },
+    {
+        "name": "shelf",
+        "requests": [
+            ("GET", "/api/shelf_backup", None),
+            (
+                "POST",
+                "/api/shelf",
+                {
+                    "title": "新书",
+                    "url": "https://example.test/book/9/",
+                    "source": "测试源",
+                    "cover": "//img.test/9.jpg",
+                },
+            ),
+            (
+                "POST",
+                "/api/shelf",
+                {"title": "重复", "url": "https://example.test/book/9/", "source": "x"},
+            ),
+            ("POST", "/api/shelf", {"title": "", "url": ""}),
+            (
+                "POST",
+                "/api/shelf/update",
+                {"url": "https://example.test/book/9/", "tags": ["a"], "rating": 5, "category": "c"},
+            ),
+            ("POST", "/api/shelf/update", {"url": "missing"}),
+            (
+                "POST",
+                "/api/shelf_import",
+                {
+                    "shelf": [
+                        {"title": "导入书", "url": "https://example.test/book/10/", "added": 1700000200},
+                        {"title": "演示书", "url": "https://example.test/book/1/"},
+                    ]
+                },
+            ),
+            ("POST", "/api/shelf_import", {"shelf": "bad"}),
+            ("DELETE", "/api/shelf?url=" + urllib.parse.quote("https://example.test/book/10/"), None),
+            ("GET", "/api/shelf", None),
+        ],
+    },
+    {
+        "name": "progress",
+        "requests": [
+            (
+                "POST",
+                "/api/reading_progress",
+                {
+                    "book": "novel:演示书.txt",
+                    "kind": "novel",
+                    "title": "演示书",
+                    "total": 4,
+                    "ch": 3,
+                    "scroll": 0.25,
+                    "chapters": {"2": 1.0, "3": 0.25},
+                    "updated": 1700000300000,
+                },
+            ),
+            (
+                "POST",
+                "/api/reading_progress",
+                {"book": "novel:演示书.txt", "ch": 1, "scroll": 0, "updated": 1700000400000},
+            ),
+            ("POST", "/api/reading_progress", {"book": ""}),
+            ("GET", "/api/reading_progress", None),
+        ],
+    },
+    {
+        "name": "notes",
+        "requests": [
+            ("GET", "/api/notes?key=" + urllib.parse.quote("演示书"), None),
+            ("GET", "/api/notes", None),
+            ("POST", "/api/notes", {"key": "演示书", "action": "bookmark_toggle", "ch": 2}),
+            (
+                "POST",
+                "/api/notes",
+                {"key": "演示书", "action": "note_add", "ch": 4, "text": "新批注", "quote": "引用"},
+            ),
+            ("POST", "/api/notes", {"key": "演示书", "action": "note_del", "id": "abc123def456"}),
+            ("POST", "/api/notes", {"key": "演示书", "action": "unknown"}),
+            ("GET", "/api/notes?key=" + urllib.parse.quote("演示书"), None),
+        ],
+    },
+]
+
+
+def free_port() -> int:
+    listener = socket.socket()
+    listener.bind(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    listener.close()
+    return port
+
+
+def wait_ready(base: str, process: subprocess.Popen, timeout: float = 30) -> None:
+    deadline = time.time() + timeout
+    last = ""
+    while time.time() < deadline:
+        if process.poll() is not None:
+            raise RuntimeError(f"后端提前退出，code={process.returncode}")
+        try:
+            response = request(base, "GET", "/api/ping")
+            if response["status"] == 200:
+                return
+            last = str(response)
+        except Exception as exc:  # noqa: BLE001
+            last = str(exc)
+        time.sleep(0.25)
+    raise RuntimeError(f"后端启动超时：{last}")
+
+
+def kill(process: subprocess.Popen) -> None:
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(
+            ["taskkill", "/PID", str(process.pid), "/T", "/F"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    else:
+        process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+
+
+def snapshot(data_dir: Path) -> dict[str, Any]:
+    out = {}
+    for name in DATA_FILES:
+        path = data_dir / name
+        if not path.exists():
+            out[name] = None
+            continue
+        try:
+            out[name] = normalize(json.loads(path.read_text(encoding="utf-8")), data_dir)
+        except ValueError:
+            out[name] = "<invalid json>"
+    return out
+
+
+def resolve_python(configured: str | None) -> str:
+    if configured:
+        return configured
+    bundled = ROOT / "bundle314" / "Scripts" / "python.exe"
+    if bundled.exists():
+        return str(bundled)
+    return sys.executable
+
+
+def run(
+    target: str, csharp_exe: Path | None, python: str, keep: bool
+) -> dict[str, Any]:
+    results = []
+    # 不能放系统 %TEMP%：Qoder 沙箱下子进程写临时目录会 Access denied（esbuild 同源问题）
+    root = ROOT / ".tmp-m2-contract"
+    shutil.rmtree(root, ignore_errors=True)
+    root.mkdir(parents=True, exist_ok=True)
+    try:
+        for scenario in SCENARIOS:
+            data_dir = root / scenario["name"]
+            seed(data_dir)
+            port = free_port()
+            base = f"http://127.0.0.1:{port}"
+            log_path = root / f"{scenario['name']}.log"
+            if target == "python":
+                command = [
+                    python,
+                    str(ROOT / "gui_server.py"),
+                    "--host",
+                    "127.0.0.1",
+                    "--port",
+                    str(port),
+                ]
+                cwd = ROOT
+            else:
+                if csharp_exe is None:
+                    raise SystemExit("--target csharp 需要 --csharp-exe")
+                command = [str(csharp_exe), "--data-dir", str(data_dir), "--port", str(port)]
+                cwd = csharp_exe.parent
+            env = os.environ.copy()
+            env["NOVEL_DATA_DIR"] = str(data_dir)
+            env["PYTHONUTF8"] = "1"
+            with log_path.open("wb") as log:
+                process = subprocess.Popen(
+                    command,
+                    cwd=str(cwd),
+                    env=env,
+                    stdout=log,
+                    stderr=subprocess.STDOUT,
+                )
+                try:
+                    wait_ready(base, process)
+                    records = []
+                    for method, path, payload in scenario["requests"]:
+                        response = request(base, method, path, payload)
+                        records.append(
+                            {
+                                "method": method,
+                                "path": path,
+                                "status": response["status"],
+                                "body": normalize_response(path, response["body"], data_dir),
+                            }
+                        )
+                    results.append(
+                        {
+                            "scenario": scenario["name"],
+                            "requests": records,
+                            "files": snapshot(data_dir),
+                        }
+                    )
+                except Exception as exc:  # noqa: BLE001
+                    results.append(
+                        {
+                            "scenario": scenario["name"],
+                            "error": str(exc),
+                            "log": log_path.read_text(encoding="utf-8", errors="replace")[-4000:],
+                        }
+                    )
+                finally:
+                    kill(process)
+    finally:
+        if not keep:
+            shutil.rmtree(root, ignore_errors=True)
+    return {"target": target, "scenarios": results}
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--target", choices=("python", "csharp"), required=True)
+    parser.add_argument("--csharp-exe", type=Path)
+    parser.add_argument("--python", help="Python 解释器；默认优先仓库 bundle314")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--keep", action="store_true", help="保留临时 fixture 便于排查")
+    args = parser.parse_args()
+
+    result = run(args.target, args.csharp_exe, resolve_python(args.python), args.keep)
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out = args.out or OUT_DIR / f"{args.target}.json"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    failed = [s["scenario"] for s in result["scenarios"] if "error" in s]
+    print(f"written: {out}")
+    if failed:
+        print("failed scenarios:", ", ".join(failed))
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

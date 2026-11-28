@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>NovelCrawler.Backend</RootNamespace>
+    <AssemblyName>NovelCrawler.Backend</AssemblyName>
+    <Description>NovelCrawler in-process backend</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <EmbeddedResource Include="Resources\defaults.json" />
+  </ItemGroup>
+
+</Project>
