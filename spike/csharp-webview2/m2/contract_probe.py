@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import io
 import json
 import os
 import re
@@ -39,8 +40,23 @@ from fixture_server import FixtureServer, search_sources, _JPEG as FIXTURE_JPEG 
 FIXTURE_BASE: str | None = None
 SEARCH_KEYWORD = "星海"
 
-DATA_FILES = ("config.json", "bookshelf.json", "reading_progress.json", "notes.json", "task_history.json")
-TIME_KEYS = {"t", "added", "updated", "ts", "started", "_last_read"}
+DATA_FILES = (
+    "config.json",
+    "bookshelf.json",
+    "reading_progress.json",
+    "notes.json",
+    "task_history.json",
+    "mobile_devices.json",
+    "mobile_progress.json",
+    "mobile_imports/_state.json",
+)
+TIME_KEYS = {
+    "t", "added", "updated", "ts", "started", "_last_read",
+    # S5 手机侧时间戳
+    "expires_at", "requested_at", "done_at", "created", "last_seen", "first_seen",
+    "t0", "t1", "generated", "mtime", "cover_mtime", "src_mtime",
+}
+SECRET_KEYS = {"token", "token_hash", "code"}
 HEX_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -295,6 +311,44 @@ def _write_epub(path: Path, entries: list[tuple[str, bytes]]) -> None:
             archive.writestr(info, data)
 
 
+def mini_pdf(pages: int) -> bytes:
+    """最小确定性 PDF（无压缩、经典 xref）：漫画书目的页数统计用。
+
+    pypdf 与 C# 的 /Type /Page 计数对同一文件给出同样的页数；
+    页面只是一块纯色矩形，内容不参与契约比对。
+    """
+    objects: list[bytes] = []
+    kids = " ".join(f"{4 + i * 2} 0 R" for i in range(pages))
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {pages} >>".encode("ascii"))
+    content = b"0.5 g 0 0 200 200 re f"
+    for i in range(pages):
+        objects.append(
+            f"<< /Length {len(content)} >>\nstream\n".encode("ascii")
+            + content + b"\nendstream"
+        )
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] "
+            f"/Contents {3 + i * 2} 0 R >>".encode("ascii")
+        )
+
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for index, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    xref_at = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode("ascii")
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode("ascii")
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_at}\n%%EOF\n"
+    ).encode("ascii")
+    return bytes(out)
+
+
 def seed_books(data_dir: Path) -> None:
     """S4 文件与阅读的确定性书库：TXT（含标记/无标记/空文件）、两种 EPUB、封面缓存、旧版根目录残留。"""
     fb = FIXTURE_BASE or "http://fixture.invalid"
@@ -330,6 +384,11 @@ def seed_books(data_dir: Path) -> None:
     covers.mkdir(parents=True, exist_ok=True)
     key = hashlib.md5("星海[夹具源].txt".encode("utf-8")).hexdigest()
     (covers / f"{key}.jpg").write_bytes(FIXTURE_JPEG)
+    # 其余无封面来源的书也预置缓存：否则 ensure_cover 会走 PIL 现场画图，
+    # 字节内容不属于契约（手机书目的 cover_mtime/has_cover 已能覆盖该分支）
+    for name in ("无标记.txt", "空文件.txt", "另一本[测试源].txt", "单文件旧版.epub", "旧版下载.txt"):
+        key = hashlib.md5(name.encode("utf-8")).hexdigest()
+        (covers / f"{key}.jpg").write_bytes(FIXTURE_JPEG)
 
     _write_epub(
         novel / "封面测试.epub",
@@ -361,6 +420,10 @@ def seed_books(data_dir: Path) -> None:
         ],
     )
 
+    comic = data_dir / "downloads" / "comic" / "夹具漫画"
+    comic.mkdir(parents=True, exist_ok=True)
+    (comic / "第1话.pdf").write_bytes(mini_pdf(2))
+
 
 def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
@@ -368,8 +431,14 @@ def normalize(value: Any, data_dir: Path) -> Any:
         out = {}
         is_error_source = value.get("status") == "error"
         epub_file = isinstance(value.get("file"), str) and value["file"].endswith(".epub")
+        # 同步任务（_sync_touch）的字节数由各自 ZIP 压缩实现决定，不属契约
+        is_sync_task = "t0" in value and "status" in value and "name" in value
         for key, item in value.items():
-            if key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
+            if is_sync_task and key in ("size", "sent"):
+                out[key] = "<BYTES>"
+            elif key in SECRET_KEYS and isinstance(item, str) and item:
+                out[key] = "<SECRET>"
+            elif key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
                 out[key] = "<TIME>"
             elif key == "id" and isinstance(item, str) and HEX_ID.match(item):
                 out[key] = "<ID>"
@@ -408,14 +477,26 @@ def normalize_response(path: str, body: Any, data_dir: Path) -> Any:
     return body
 
 
-def request(base: str, method: str, path: str, payload: Any = None) -> dict[str, Any]:
+def request(
+    base: str,
+    method: str,
+    path: str,
+    payload: Any = None,
+    headers: dict[str, str] | None = None,
+    raw: bytes | None = None,
+) -> dict[str, Any]:
     url = base.rstrip("/") + path
     data = None
-    headers = {"Accept": "application/json"}
-    if payload is not None:
+    hdrs = {"Accept": "application/json"}
+    if raw is not None:
+        data = raw
+        hdrs["Content-Type"] = "application/json; charset=utf-8"
+    elif payload is not None:
         data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-        headers["Content-Type"] = "application/json; charset=utf-8"
-    req = urllib.request.Request(url, data=data, method=method, headers=headers)
+        hdrs["Content-Type"] = "application/json; charset=utf-8"
+    if headers:
+        hdrs.update(headers)
+    req = urllib.request.Request(url, data=data, method=method, headers=hdrs)
     try:
         with urllib.request.urlopen(req, timeout=60) as response:
             raw = response.read()
@@ -664,6 +745,8 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "read", "fixture": True, "seed_books": True, "runner": "read"},
     {"name": "epub", "fixture": True, "seed_books": True, "runner": "epub"},
     {"name": "cover", "fixture": True, "seed_books": True, "runner": "cover"},
+    # 手机链路不需要外网：配对/进度/离线包/书回传全部走本地夹具
+    {"name": "mobile", "seed_books": True, "runner": "mobile"},
 ]
 
 
@@ -730,6 +813,14 @@ def resolve_python(configured: str | None) -> str:
     if bundled.exists():
         return str(bundled)
     return sys.executable
+
+
+def app_version() -> str:
+    text = (ROOT / "novel" / "__init__.py").read_text(encoding="utf-8")
+    match = re.search(r'__version__\s*=\s*"([^"]+)"', text)
+    if not match:
+        raise SystemExit("无法从 novel/__init__.py 读取 __version__")
+    return match.group(1)
 
 
 def record(base: str, method: str, path: str, label: str, data_dir: Path, payload=None) -> dict:
@@ -1122,6 +1213,269 @@ def run_cover(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+MOBILE_UA = "m2-probe/1.0"
+MOBILE_DEVICE_ID = "fixture-device-01"
+MOBILE_DEVICE_ID2 = "fixture-device-02"
+
+
+class MobileScrub:
+    """抹掉每次运行都不同的值：监听端口、一次性配对码、明文令牌。"""
+
+    def __init__(self, port: int) -> None:
+        self.port = port
+        self.codes: set[str] = set()
+        self.tokens: set[str] = set()
+
+    def __call__(self, value: Any) -> Any:
+        if isinstance(value, dict):
+            return {key: self(item) for key, item in value.items()}
+        if isinstance(value, list):
+            return [self(item) for item in value]
+        if isinstance(value, str):
+            text = value
+            for token in self.tokens:
+                text = text.replace(token, "<TOKEN>")
+            for code in self.codes:
+                text = text.replace(f"pair={code}", "pair=<CODE>")
+            return text.replace(f":{self.port}", ":<PORT>")
+        return value
+
+
+def fetch_bundle(
+    base: str, path: str, label: str, data_dir: Path, scrub: MobileScrub
+) -> dict[str, Any]:
+    """离线包：ZIP 条目按「JSON 归一化后哈希 / 资源原始字节哈希」比对，不比较压缩容器。"""
+    url = base.rstrip("/") + path
+    req = urllib.request.Request(
+        url, method="GET", headers={"Accept": "*/*", "User-Agent": MOBILE_UA}
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=300) as response:
+            raw = response.read()
+            status = response.status
+            ctype = response.headers.get("Content-Type", "")
+            disposition = response.headers.get("Content-Disposition", "")
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+        ctype = exc.headers.get("Content-Type", "")
+        disposition = exc.headers.get("Content-Disposition", "")
+    out: dict[str, Any] = {
+        "method": "GET",
+        "path": label,
+        "status": status,
+        "content_type": ctype,
+        "content_disposition": disposition,
+    }
+    if "zip" not in ctype.lower():
+        if "json" in ctype:
+            out["body"] = scrub(normalize_response(label, json.loads(raw.decode("utf-8")), data_dir))
+        return out
+    manifest = None
+    entries: dict[str, str] = {}
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        for name in sorted(archive.namelist()):
+            data = archive.read(name)
+            if name.endswith(".json"):
+                obj = normalize(json.loads(data.decode("utf-8")), data_dir)
+                if name == "manifest.json":
+                    manifest = obj
+                canonical = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
+                entries[name] = _sha(canonical)
+            else:
+                entries[name] = _sha(data)
+    out["entries"] = entries
+    out["manifest"] = manifest
+    return out
+
+
+def run_mobile(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """手机侧全链路：心跳/配对 → 设备 → 进度回传 → 书目/离线包 → 书回传 → 会话 → 撤销/限流。"""
+    port = int(base.rsplit(":", 1)[1])
+    scrub = MobileScrub(port)
+    records: list[dict[str, Any]] = []
+
+    def merge_headers(headers: dict[str, str] | None) -> dict[str, str]:
+        merged = {"User-Agent": MOBILE_UA}
+        if headers:
+            merged.update(headers)
+        return merged
+
+    def rec(method: str, label: str, response: dict[str, Any]) -> dict[str, Any]:
+        body = response["body"]
+        # 先登记本响应里的裸码/令牌，再归一化，否则 uri 里残留的代码串无法擦除
+        if isinstance(body, dict):
+            if isinstance(body.get("code"), str) and body["code"]:
+                scrub.codes.add(body["code"])
+            if isinstance(body.get("token"), str) and body["token"]:
+                scrub.tokens.add(body["token"])
+        records.append({
+            "method": method,
+            "path": label,
+            "status": response["status"],
+            "body": scrub(normalize_response(label, body, data_dir)),
+        })
+        return response
+
+    def get(path: str, label: str, headers: dict[str, str] | None = None) -> dict[str, Any]:
+        return rec("GET", label, request(base, "GET", path, headers=merge_headers(headers)))
+
+    def post(
+        path: str,
+        label: str,
+        payload: Any = None,
+        headers: dict[str, str] | None = None,
+        raw: bytes | None = None,
+    ) -> dict[str, Any]:
+        return rec(
+            "POST", label,
+            request(base, "POST", path, payload, headers=merge_headers(headers), raw=raw),
+        )
+
+    def upload(name: str, data: bytes, label: str) -> dict[str, Any]:
+        return post(
+            "/api/mobile/sync/upload?name=" + _fq(name),
+            label,
+            headers={"Content-Type": "application/octet-stream"},
+            raw=data,
+        )
+
+    def capture_code(response: dict[str, Any]) -> str:
+        body = response["body"]
+        if isinstance(body, dict) and isinstance(body.get("code"), str) and body["code"]:
+            scrub.codes.add(body["code"])
+            return body["code"]
+        return ""
+
+    # ---- 心跳 / 配对 ----
+    get("/api/mobile/ping", "/api/mobile/ping[anon]")
+    post("/api/mobile/pair/start", "/api/mobile/pair/start[bad-base]", {"base_url": "not a url"})
+    capture_code(post(
+        "/api/mobile/pair/start",
+        "/api/mobile/pair/start[host-override]",
+        {"base_url": "http://192.168.50.9:9999/"},
+    ))
+    code = capture_code(post("/api/mobile/pair/start", "/api/mobile/pair/start[default]", {}))
+    post("/api/mobile/pair/confirm", "/api/mobile/pair/confirm[bad-code]",
+         {"code": "abc", "device_id": MOBILE_DEVICE_ID})
+    post("/api/mobile/pair/confirm", "/api/mobile/pair/confirm[bad-device]",
+         {"code": code, "device_id": "bad id!"})
+    post("/api/mobile/pair/confirm", "/api/mobile/pair/confirm[unknown]",
+         {"code": "000000", "device_id": MOBILE_DEVICE_ID})
+    granted = post(
+        "/api/mobile/pair/confirm",
+        "/api/mobile/pair/confirm[success]",
+        {"code": code, "device_id": MOBILE_DEVICE_ID, "device_name": "测试手机"},
+    )
+    token = ""
+    if isinstance(granted["body"], dict) and isinstance(granted["body"].get("token"), str):
+        token = granted["body"]["token"]
+        scrub.tokens.add(token)
+    bearer = {"Authorization": "Bearer " + token}
+    post("/api/mobile/pair/confirm", "/api/mobile/pair/confirm[reuse]",
+         {"code": code, "device_id": MOBILE_DEVICE_ID})
+    post("/api/mobile/pair/confirm", "/api/mobile/pair/confirm[bad-json]", raw=b"{not json")
+
+    # ---- 令牌心跳 / 设备 ----
+    get("/api/mobile/ping", "/api/mobile/ping[paired]", headers=bearer)
+    get("/api/mobile/ping", "/api/mobile/ping[bad-token]",
+        headers={"Authorization": "Bearer invalid-token-000000000000"})
+    get("/api/mobile/devices", "/api/mobile/devices[after-pair]")
+
+    # ---- 阅读进度回传（设备取 local：本机直连不认令牌） ----
+    get("/api/mobile/progress", "/api/mobile/progress[all]")
+    post("/api/mobile/progress", "/api/mobile/progress[save]", {
+        "book": "novel:星海[夹具源].txt", "kind": "novel", "title": "星海",
+        "chapter": "第2章 星潮", "ch": 2, "total": 3, "scroll": 0.4,
+    })
+    get("/api/mobile/progress?book=" + _fq("novel:星海[夹具源].txt"),
+        "/api/mobile/progress[star]")
+    get("/api/mobile/progress?book=missing-book&book=" + _fq("url:https://example.test/book/3/"),
+        "/api/mobile/progress[filter]")
+    post("/api/mobile/progress", "/api/mobile/progress[bad-json]", raw=b"[]")
+    post("/api/mobile/progress", "/api/mobile/progress[no-book]", {})
+    get("/api/reading_progress", "/api/reading_progress[after-mobile]")
+    get("/api/reading_progress?book=" + _fq("novel:演示书.txt"), "/api/reading_progress[one]")
+
+    # ---- 书目 / 离线包 ----
+    get("/api/mobile/catalog", "/api/mobile/catalog")
+    bundle_cases = (
+        ("txt", "/api/mobile/bundle?kind=novel&file=" + _fq("星海[夹具源].txt") + "&sid=probe-sid"),
+        ("txt-cached", "/api/mobile/bundle?kind=novel&file=" + _fq("星海[夹具源].txt") + "&sid=probe-sid"),
+        ("epub", "/api/mobile/bundle?kind=novel&file=" + _fq("封面测试.epub") + "&sid=probe-sid"),
+        ("legacy", "/api/mobile/bundle?kind=novel&file=" + _fq("旧版下载.txt") + "&sid=probe-sid"),
+        ("empty", "/api/mobile/bundle?kind=novel&file=" + _fq("空文件.txt")),
+        ("weird-kind", "/api/mobile/bundle?kind=weird&file=" + _fq("星海[夹具源].txt")),
+        ("missing", "/api/mobile/bundle?kind=novel&file=nope.txt"),
+        ("traversal", "/api/mobile/bundle?kind=novel&file=..%2Fconfig.json"),
+        ("no-file", "/api/mobile/bundle"),
+    )
+    for label, path in bundle_cases:
+        records.append(fetch_bundle(base, path, f"/api/mobile/bundle[{label}]", data_dir, scrub))
+
+    # ---- 同步会话 ----
+    get("/api/sync_status?sid=probe-sid", "/api/sync_status[sid]")
+    get("/api/sync_status?sid=probe-sid&hello=1", "/api/sync_status[hello]")
+    get("/api/sync_status?sid=unknown-sid", "/api/sync_status[unknown-sid]")
+    get("/api/sync_status", "/api/sync_status[all]")
+
+    # ---- 手机书回传 ----
+    get("/api/mobile/sync/pending", "/api/mobile/sync/pending[initial]")
+    post("/api/mobile/sync/request", "/api/mobile/sync/request", {"sid": "probe-sid"})
+    get("/api/mobile/sync/pending", "/api/mobile/sync/pending[requested]")
+    get("/api/mobile/sync/local", "/api/mobile/sync/local[empty]")
+    book_a = "手机书正文甲。\n".encode("utf-8") * 64
+    book_b = "手机书正文乙。\n".encode("utf-8") * 40
+    upload("手机书.txt", book_a, "/api/mobile/sync/upload[first]")
+    upload("手机书.txt", book_a, "/api/mobile/sync/upload[again]")
+    upload("待丢弃.txt", "待丢弃。\n".encode("utf-8") * 8, "/api/mobile/sync/upload[discard-source]")
+    upload("bad.pdf", b"%PDF-1.4", "/api/mobile/sync/upload[bad-name]")
+    upload("空上传.txt", b"", "/api/mobile/sync/upload[empty]")
+    upload("", b"x", "/api/mobile/sync/upload[no-name]")
+    get("/api/mobile/sync/local", "/api/mobile/sync/local[staged]")
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[first]", {"name": "手机书.txt"})
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[gone]", {"name": "手机书.txt"})
+    upload("手机书.txt", book_a, "/api/mobile/sync/upload[re-upload]")
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[existed]", {"name": "手机书.txt"})
+    upload("手机书.txt", book_b, "/api/mobile/sync/upload[different]")
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[renamed]", {"name": "手机书.txt"})
+    post("/api/mobile/sync/discard", "/api/mobile/sync/discard[ok]", {"name": "待丢弃.txt"})
+    post("/api/mobile/sync/discard", "/api/mobile/sync/discard[gone]", {"name": "待丢弃.txt"})
+    post("/api/mobile/sync/discard", "/api/mobile/sync/discard[state]", {"name": "_state.json"})
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[bad-body]", raw=b"nope")
+    post("/api/mobile/sync/import", "/api/mobile/sync/import[missing]", {"name": "missing.txt"})
+    get("/api/mobile/sync/local", "/api/mobile/sync/local[clean]")
+    post("/api/mobile/sync/ack", "/api/mobile/sync/ack")
+    get("/api/mobile/sync/pending", "/api/mobile/sync/pending[acked]")
+    post("/api/mobile/sync/request", "/api/mobile/sync/request[bad-body]", raw=b"oops")
+    post("/api/mobile/sync/ack", "/api/mobile/sync/ack[again]")
+
+    # ---- 撤销设备 / 配对限流 ----
+    post("/api/mobile/devices/revoke", "/api/mobile/devices/revoke[one]",
+         {"device_id": MOBILE_DEVICE_ID})
+    get("/api/mobile/devices", "/api/mobile/devices[after-revoke]")
+    get("/api/mobile/ping", "/api/mobile/ping[revoked]", headers=bearer)
+    post("/api/mobile/devices/revoke", "/api/mobile/devices/revoke[missing]",
+         {"device_id": "missing-device"})
+    code2 = capture_code(post("/api/mobile/pair/start", "/api/mobile/pair/start[second]", {}))
+    granted2 = post(
+        "/api/mobile/pair/confirm",
+        "/api/mobile/pair/confirm[second]",
+        {"code": code2, "device_id": MOBILE_DEVICE_ID2, "device_name": "备用机"},
+    )
+    token2 = ""
+    if isinstance(granted2["body"], dict) and isinstance(granted2["body"].get("token"), str):
+        token2 = granted2["body"]["token"]
+        scrub.tokens.add(token2)
+    post("/api/mobile/devices/revoke", "/api/mobile/devices/revoke[all]", {"all": True})
+    get("/api/mobile/ping", "/api/mobile/ping[revoked-all]",
+        headers={"Authorization": "Bearer " + token2})
+    for index in range(13):
+        post("/api/mobile/pair/confirm", f"/api/mobile/pair/confirm[rate-{index + 1}]",
+             {"code": "000000", "device_id": MOBILE_DEVICE_ID})
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -1130,6 +1484,7 @@ DOWN_RUNNERS = {
     "read": run_read,
     "epub": run_epub,
     "cover": run_cover,
+    "mobile": run_mobile,
 }
 
 
@@ -1176,11 +1531,22 @@ def run(
             else:
                 if csharp_exe is None:
                     raise SystemExit("--target csharp 需要 --csharp-exe")
-                command = [str(csharp_exe), "--data-dir", str(data_dir), "--port", str(port)]
+                command = [
+                    str(csharp_exe),
+                    "--data-dir", str(data_dir),
+                    "--port", str(port),
+                    "--app-version", app_version(),
+                    "--web-root", str(ROOT / "static"),
+                ]
                 cwd = csharp_exe.parent
             env = os.environ.copy()
             env["NOVEL_DATA_DIR"] = str(data_dir)
             env["PYTHONUTF8"] = "1"
+            if target == "csharp" and "DOTNET_ROOT" not in env:
+                # 本机 .NET 10 装在用户目录，框架依赖 exe 靠它定位运行时
+                local_dotnet = Path(os.environ.get("USERPROFILE", "")) / ".dotnet"
+                if (local_dotnet / "shared").exists():
+                    env["DOTNET_ROOT"] = str(local_dotnet)
             with log_path.open("wb") as log:
                 process = subprocess.Popen(
                     command,

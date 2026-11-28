@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Download;
+using NovelCrawler.Backend.Mobile;
 using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Search;
 
@@ -33,6 +36,12 @@ public sealed class ApiRouter
 
     private const double TocTtlSeconds = 600;
 
+    private static readonly Regex MobileBuildRe =
+        new(@"/assets/[A-Za-z0-9._-]+-([A-Za-z0-9_-]{6,})\.js", RegexOptions.Compiled);
+
+    private static readonly string[] Capabilities =
+        { "library", "novel", "comic", "downloads", "offline", "progress" };
+
     private readonly BackendPaths _paths;
     private readonly ConfigStore _config;
     private readonly ShelfStore _shelf;
@@ -47,14 +56,21 @@ public sealed class ApiRouter
     private readonly DownloadTasks _downloadTasks;
     private readonly Converter _converter;
     private readonly TaskLogStore _taskLog;
+    private readonly BackendInfo _info;
+    private readonly MobileAuth _auth;
+    private readonly MobileProgressStore _mobileProgress;
+    private readonly MobileSync _mobileSync;
+    private readonly MobileBundle _mobileBundle;
+    private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
     private readonly object _tocGate = new();
     private readonly bool _loopbackOnly;
 
-    public ApiRouter(BackendPaths paths, bool loopbackOnly = true)
+    public ApiRouter(BackendPaths paths, bool loopbackOnly = true, BackendInfo? info = null)
     {
         _paths = paths;
         _loopbackOnly = loopbackOnly;
+        _info = info ?? new BackendInfo();
         _config = new ConfigStore(paths);
         _shelf = new ShelfStore(paths);
         _progress = new ReadingProgressStore(paths);
@@ -69,6 +85,10 @@ public sealed class ApiRouter
         _taskLog = new TaskLogStore(paths);
         _downloadTasks = new DownloadTasks(_downloader, _shelf, _taskLog);
         _converter = new Converter(_files, _covers);
+        _auth = new MobileAuth(paths);
+        _mobileProgress = new MobileProgressStore(paths);
+        _mobileSync = new MobileSync(paths, _files);
+        _mobileBundle = new MobileBundle(_covers);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -126,6 +146,23 @@ public sealed class ApiRouter
                 "/api/epub_asset" when method == "GET" => await EpubAssetAsync(context),
                 "/api/cover" when method == "GET" => await CoverAsync(context),
                 "/api/book_cover" when method == "GET" => await BookCoverAsync(context),
+                "/api/mobile/ping" when method == "GET" => await MobilePingAsync(context),
+                "/api/mobile/catalog" when method == "GET" => await MobileCatalogAsync(context),
+                "/api/mobile/bundle" when method == "GET" => await MobileBundleAsync(context),
+                "/api/mobile/progress" when method == "GET" => await MobileProgressGetAsync(context),
+                "/api/mobile/progress" when method == "POST" => await MobileProgressSaveAsync(context),
+                "/api/mobile/sync/pending" when method == "GET" => await MobileSyncPendingAsync(context),
+                "/api/mobile/sync/local" when method == "GET" => await MobileSyncLocalAsync(context),
+                "/api/mobile/sync/upload" when method == "POST" => await MobileSyncUploadAsync(context),
+                "/api/sync_status" when method == "GET" => await SyncStatusAsync(context),
+                "/api/mobile/pair/start" when method == "POST" => await MobilePairStartAsync(context),
+                "/api/mobile/pair/confirm" when method == "POST" => await MobilePairConfirmAsync(context),
+                "/api/mobile/devices" when method == "GET" => await MobileDevicesAsync(context),
+                "/api/mobile/devices/revoke" when method == "POST" => await MobileRevokeAsync(context),
+                "/api/mobile/sync/request" when method == "POST" => await MobileSyncRequestAsync(context),
+                "/api/mobile/sync/ack" when method == "POST" => await MobileSyncAckAsync(context),
+                "/api/mobile/sync/import" when method == "POST" => await MobileSyncImportAsync(context),
+                "/api/mobile/sync/discard" when method == "POST" => await MobileSyncDiscardAsync(context),
                 _ => false,
             };
             return handled;
@@ -135,8 +172,9 @@ public sealed class ApiRouter
             await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
             return true;
         }
-        catch (Exception)
+        catch (Exception ex)
         {
+            Console.Error.WriteLine($"api error: {ex}");
             await WriteJsonAsync(context, 500, new JsonObject
             {
                 ["ok"] = false,
@@ -587,6 +625,11 @@ public sealed class ApiRouter
 
     private async Task<bool> GetProgress(HttpContext context)
     {
+        if (MobileDeviceId(context).Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
         var books = context.Request.Query["book"]
             .Where(book => !string.IsNullOrEmpty(book))
             .Select(book => book!)
@@ -601,6 +644,11 @@ public sealed class ApiRouter
 
     private async Task<bool> SaveProgressAsync(HttpContext context)
     {
+        if (MobileDeviceId(context).Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
         JsonObject body;
         try
         {
@@ -1294,6 +1342,998 @@ public sealed class ApiRouter
             return true;
         }
         await WriteBytesAsync(context, 200, CoverStore.ContentType(coverPath), data, "max-age=86400");
+        return true;
+    }
+
+    // ---------------- 手机配对 / 书目 / 离线包 / 进度 / 回传 ----------------
+
+    private static JsonObject Unauthorized() => new()
+    {
+        ["error"] = "需要配对令牌",
+        ["code"] = "unauthorized",
+    };
+
+    private static string Truncate(string value, int length) =>
+        value.Length <= length ? value : value[..length];
+
+    private static string ClientIp(HttpContext context)
+    {
+        var address = context.Connection.RemoteIpAddress;
+        var ip = address is null
+            ? ""
+            : (address.IsIPv4MappedToIPv6 ? address.MapToIPv4() : address).ToString();
+        // 仅本机反代(隧道)才信任转发头;局域网客户端伪造 XFF 不能绕过配对失败限流
+        if (ip is not ("127.0.0.1" or "::1")) return ip;
+        foreach (var key in new[] { "CF-Connecting-IP", "X-Real-IP" })
+        {
+            var value = context.Request.Headers[key].ToString().Trim();
+            if (value.Length > 0) return Truncate(value, 64);
+        }
+        var xff = context.Request.Headers["X-Forwarded-For"].ToString().Split(',')[0].Trim();
+        if (xff.Length > 0) return Truncate(xff, 64);
+        return ip;
+    }
+
+    /// <summary>本机直连才免 token；隧道转发（带 Forwarded 头）一律视为远程。</summary>
+    private static bool IsTrustedLocal(HttpContext context)
+    {
+        if (!IsLoopback(context.Connection.RemoteIpAddress)) return false;
+        foreach (var key in new[]
+                 {
+                     "CF-Connecting-IP", "X-Forwarded-For", "X-Real-IP", "Forwarded", "X-Forwarded-Host",
+                     "X-Forwarded-Proto",
+                 })
+        {
+            if (!string.IsNullOrEmpty(context.Request.Headers[key].ToString())) return false;
+        }
+        var host = context.Request.Host.Host;
+        if (host.Length > 0)
+        {
+            var name = host.ToLowerInvariant();
+            if (name is not ("127.0.0.1" or "localhost" or "::1")) return false;
+        }
+        return true;
+    }
+
+    private static string RequestToken(HttpContext context)
+    {
+        var auth = context.Request.Headers.Authorization.ToString().Trim();
+        if (auth.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) return auth[7..].Trim();
+        var token = context.Request.Headers["X-NC-Token"].ToString().Trim();
+        if (token.Length > 0) return token;
+        // <img>/<a> 无法带请求头，资源型 GET 允许 ?token=
+        if (HttpMethods.IsGet(context.Request.Method) || HttpMethods.IsHead(context.Request.Method))
+        {
+            return FirstQuery(context, "token").Trim();
+        }
+        return "";
+    }
+
+    /// <summary>当前请求所属手机设备 id；电脑本机直连（调试/桌面自用）记为 local。</summary>
+    private string MobileDeviceId(HttpContext context)
+    {
+        // 与 Python _guard 一致：本机直连在验 token 之前就短路，设备恒为 local
+        if (IsTrustedLocal(context)) return "local";
+        var token = RequestToken(context);
+        if (token.Length == 0) return "";
+        var device = _auth.VerifyToken(token, ClientIp(context),
+            context.Request.Headers.UserAgent.ToString());
+        return device is null ? "" : JsonUtil.Str(device["id"]);
+    }
+
+    private static string ServerName()
+    {
+        var name = Environment.MachineName;
+        return string.IsNullOrEmpty(name) ? "NovelCrawler" : name;
+    }
+
+    private string MobileBuildId()
+    {
+        if (_info.WebRoot.Length == 0) return "";
+        try
+        {
+            var path = Path.Combine(_info.WebRoot, "mobile-app", "index.html");
+            using var reader = new StreamReader(path, Encoding.UTF8);
+            var buffer = new char[20000];
+            var count = reader.ReadBlock(buffer, 0, buffer.Length);
+            var match = MobileBuildRe.Match(new string(buffer, 0, count));
+            return match.Success ? match.Groups[1].Value : "";
+        }
+        catch (Exception)
+        {
+            return "";
+        }
+    }
+
+    private (string Scheme, int Port) MobileBaseScheme(HttpContext context)
+    {
+        var https = JsonUtil.Truthy(_config.LoadSettings()["https_enabled"]);
+        var port = context.Connection.LocalPort;
+        return https ? ("https", port + 1) : ("http", port);
+    }
+
+    private bool LanAllowed(HttpContext context)
+    {
+        if (IsLoopback(context.Connection.RemoteIpAddress)) return true;
+        try
+        {
+            return JsonUtil.Truthy(_config.LoadSettings()["lan_access"]);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    private List<string> MobileCandidates(HttpContext context)
+    {
+        var (scheme, port) = MobileBaseScheme(context);
+        var outList = new List<string>();
+        foreach (var node in NetInfo.Candidates(port, scheme))
+        {
+            if (node is not JsonObject item) continue;
+            var url = JsonUtil.Str(item["url"]);
+            if (url.Length > 0 && !outList.Contains(url)) outList.Add(url);
+        }
+        return outList;
+    }
+
+    private static JsonArray CapabilitiesArray()
+    {
+        var result = new JsonArray();
+        foreach (var item in Capabilities) result.Add(item);
+        return result;
+    }
+
+    private static JsonArray ToJsonArray(IEnumerable<string> values)
+    {
+        var result = new JsonArray();
+        foreach (var item in values) result.Add(item);
+        return result;
+    }
+
+    private static void TryDelete(string? path)
+    {
+        if (string.IsNullOrEmpty(path)) return;
+        try
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private static async Task SendAttachmentAsync(HttpContext context, string path, string ctype,
+        string filename)
+    {
+        var total = new FileInfo(path).Length;
+        context.Response.StatusCode = 200;
+        context.Response.ContentType = ctype;
+        context.Response.Headers["Content-Disposition"] =
+            "attachment; filename*=UTF-8''" + PyPath.Quote(filename);
+        context.Response.ContentLength = total;
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read,
+            65536, useAsync: true);
+        await stream.CopyToAsync(context.Response.Body, 65536, context.RequestAborted);
+    }
+
+    private async Task<bool> MobilePingAsync(HttpContext context)
+    {
+        // 这里必须自己取一次 scheme：下面 payload 里的 https 字段要用它
+        string scheme;
+        try
+        {
+            (scheme, _) = MobileBaseScheme(context);
+        }
+        catch (Exception)
+        {
+            scheme = "http";
+        }
+        var token = RequestToken(context);
+        JsonObject? device = null;
+        if (token.Length > 0)
+        {
+            device = _auth.VerifyToken(token, ClientIp(context),
+                context.Request.Headers.UserAgent.ToString());
+            if (device is null)
+            {
+                await WriteJsonAsync(context, 401, new JsonObject
+                {
+                    ["error"] = "配对令牌已失效",
+                    ["code"] = "unauthorized",
+                });
+                return true;
+            }
+        }
+        var payload = new JsonObject
+        {
+            ["ok"] = true,
+            ["name"] = ServerName(),
+            ["version"] = _info.AppVersion,
+            ["api"] = MobileAuth.ApiVersion,
+            ["auth"] = "pair",
+            ["capabilities"] = CapabilitiesArray(),
+            ["mobile_build"] = MobileBuildId(),
+            ["candidates"] = ToJsonArray(MobileCandidates(context)),
+            ["https"] = scheme == "https",
+            ["pin"] = "",
+            ["lan_access"] = LanAllowed(context),
+            ["t"] = JsonUtil.NowSeconds(),
+        };
+        if (device is not null)
+        {
+            payload["paired"] = true;
+            payload["device_id"] = JsonUtil.Str(device["id"]);
+        }
+        await WriteJsonAsync(context, 200, payload);
+        return true;
+    }
+
+    private async Task<bool> MobilePairStartAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机生成配对码",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            body = new JsonObject();
+        }
+        var baseRaw = JsonUtil.Trimmed(body["base_url"]).TrimEnd('/');
+        var chosenHost = "";
+        if (baseRaw.Length > 0)
+        {
+            if (!Uri.TryCreate(baseRaw, UriKind.Absolute, out var parsed) ||
+                string.IsNullOrEmpty(parsed.Host))
+            {
+                await WriteJsonAsync(context, 400, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "base_url 不合法",
+                });
+                return true;
+            }
+            chosenHost = parsed.Host;
+        }
+        // 协议与端口一律按当前 TLS 状态归一
+        var (scheme, port) = MobileBaseScheme(context);
+        var candidates = MobileCandidates(context);
+        if (chosenHost.Length == 0)
+        {
+            chosenHost = NetInfo.BestIp();
+            if (chosenHost.Length == 0 || chosenHost == "127.0.0.1")
+            {
+                var host = context.Request.Host.Host;
+                chosenHost = host.Length > 0 ? host : "127.0.0.1";
+            }
+        }
+        var baseUrl = $"{scheme}://{chosenHost}:{port}";
+        var ordered = new List<string> { baseUrl };
+        ordered.AddRange(candidates.Where(url => url.TrimEnd('/') != baseUrl));
+        var lan = JsonUtil.Truthy(_config.LoadSettings()["lan_access"]);
+        var lanAuto = false;
+        if (!lan)
+        {
+            try
+            {
+                _config.SaveSettings(new JsonObject { ["lan_access"] = true });
+                lan = true;
+                lanAuto = true;
+            }
+            catch (Exception)
+            {
+                // 与 Python 一致：写配置失败不影响生成配对码
+            }
+        }
+        var result = _auth.StartPair(ServerName(), baseUrl, ordered.Take(5).ToList());
+        result["base_url"] = baseUrl;
+        result["candidates"] = ToJsonArray(ordered.Take(5));
+        result["lan_access"] = lan;
+        result["lan_auto_enabled"] = lanAuto;
+        result["scheme"] = scheme;
+        await WriteJsonAsync(context, 200, result);
+        return true;
+    }
+
+    private async Task<bool> MobilePairConfirmAsync(HttpContext context)
+    {
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "请求体非法",
+            });
+            return true;
+        }
+        var (result, status) = _auth.ConfirmPair(
+            JsonUtil.Str(body["code"]),
+            JsonUtil.Str(body["device_id"]),
+            JsonUtil.Str(body["device_name"]),
+            ClientIp(context),
+            context.Request.Headers.UserAgent.ToString());
+        if (JsonUtil.Truthy(result["ok"]))
+        {
+            result["server"] = new JsonObject
+            {
+                ["name"] = ServerName(),
+                ["version"] = _info.AppVersion,
+                ["api"] = MobileAuth.ApiVersion,
+                ["capabilities"] = CapabilitiesArray(),
+                ["candidates"] = ToJsonArray(MobileCandidates(context)),
+                ["https"] = MobileBaseScheme(context).Scheme == "https",
+                ["pin"] = "",
+            };
+        }
+        await WriteJsonAsync(context, status, result);
+        return true;
+    }
+
+    private async Task<bool> MobileDevicesAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机查看设备",
+            });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["devices"] = _auth.ListDevices(),
+            ["api"] = MobileAuth.ApiVersion,
+        });
+        return true;
+    }
+
+    private async Task<bool> MobileRevokeAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机撤销设备",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            body = new JsonObject();
+        }
+        if (JsonUtil.Truthy(body["all"]))
+        {
+            var ids = _auth.ListDevices()
+                .OfType<JsonObject>()
+                .Select(device => JsonUtil.Str(device["id"]))
+                .ToList();
+            var count = _auth.RevokeAll();
+            foreach (var id in ids)
+            {
+                if (id.Length > 0) _mobileProgress.DropDevice(id);
+            }
+            await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true, ["revoked"] = count });
+            return true;
+        }
+        var deviceId = JsonUtil.Trimmed(body["device_id"]);
+        if (deviceId.Length == 0) deviceId = JsonUtil.Trimmed(body["id"]);
+        var ok = _auth.Revoke(deviceId);
+        // 令牌都撤销了，进度也没必要留（换机重配时会读旧值，反而误导）
+        if (ok && deviceId.Length > 0) _mobileProgress.DropDevice(deviceId);
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = ok,
+            ["error"] = ok ? null : "未找到该设备",
+        });
+        return true;
+    }
+
+    private async Task<bool> MobileCatalogAsync(HttpContext context)
+    {
+        var novels = new JsonArray();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var roots = new List<string> { Path.GetFullPath(_files.GetOutDir()) };
+        var legacy = Path.GetFullPath(Path.Combine(_paths.DataDir, "downloads"));
+        if (!string.Equals(legacy, roots[0], StringComparison.Ordinal)) roots.Add(legacy);
+        foreach (var root in roots)
+        {
+            string[] names;
+            try
+            {
+                names = Directory.GetFiles(root)
+                    .Select(Path.GetFileName)
+                    .Where(name => name is not null)
+                    .Select(name => name!)
+                    .OrderBy(name => name, StringComparer.Ordinal)
+                    .ToArray();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            foreach (var fn in names)
+            {
+                if (seen.Contains(fn)) continue;
+                var low = fn.ToLowerInvariant();
+                string kind;
+                if (low.EndsWith(".txt")) kind = "txt";
+                else if (low.EndsWith(".epub")) kind = "epub";
+                else continue;
+                var fp = Path.Combine(root, fn);
+                long size;
+                DateTime mtimeUtc;
+                try
+                {
+                    var stat = new FileInfo(fp);
+                    if (!stat.Exists) continue;
+                    size = stat.Length;
+                    mtimeUtc = stat.LastWriteTimeUtc;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+                seen.Add(fn);
+                var chapters = kind == "txt"
+                    ? TxtBookReader.ParseTxt(fp).Count
+                    : MobileBundle.EpubChapterCount(fp);
+                // 封面版本：手机用它判断"封面是否过期"
+                var cover = "";
+                try
+                {
+                    cover = _covers.EnsureCover(fp);
+                }
+                catch (Exception)
+                {
+                    cover = "";
+                }
+                var coverMtime = 0L;
+                if (cover.Length > 0)
+                {
+                    try
+                    {
+                        coverMtime = new DateTimeOffset(new FileInfo(cover).LastWriteTimeUtc)
+                            .ToUnixTimeSeconds();
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        coverMtime = 0;
+                    }
+                }
+                novels.Add(new JsonObject
+                {
+                    ["id"] = "novel:" + fn,
+                    ["file"] = fn,
+                    ["kind"] = kind,
+                    ["title"] = Path.GetFileNameWithoutExtension(fn),
+                    ["size"] = size,
+                    ["mtime"] = new DateTimeOffset(mtimeUtc).ToUnixTimeSeconds(),
+                    ["chapters"] = chapters,
+                    ["cover_mtime"] = coverMtime,
+                    ["has_cover"] = cover.Length > 0,
+                });
+            }
+        }
+        var comics = new JsonArray();
+        var comicRoot = Path.Combine(_paths.DefaultOut, "comic");
+        string[] dirs;
+        try
+        {
+            dirs = Directory.Exists(comicRoot)
+                ? Directory.GetDirectories(comicRoot)
+                    .Select(Path.GetFileName)
+                    .Where(name => name is not null)
+                    .Select(name => name!)
+                    .OrderBy(name => name, StringComparer.Ordinal)
+                    .ToArray()
+                : Array.Empty<string>();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            dirs = Array.Empty<string>();
+        }
+        foreach (var name in dirs)
+        {
+            var dir = Path.Combine(comicRoot, name);
+            string[] pdfs;
+            try
+            {
+                pdfs = Directory.GetFiles(dir)
+                    .Where(item => item.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                    .Select(Path.GetFileName)
+                    .Where(item => item is not null)
+                    .Select(item => item!)
+                    .OrderBy(item => item, StringComparer.Ordinal)
+                    .ToArray();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+            foreach (var pdf in pdfs)
+            {
+                var fp = Path.Combine(dir, pdf);
+                long size;
+                long mtime;
+                try
+                {
+                    var stat = new FileInfo(fp);
+                    size = stat.Length;
+                    mtime = new DateTimeOffset(stat.LastWriteTimeUtc).ToUnixTimeSeconds();
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    continue;
+                }
+                comics.Add(new JsonObject
+                {
+                    ["id"] = $"comic:{name}/{pdf}",
+                    ["file"] = pdf,
+                    ["title"] = name,
+                    ["kind"] = "comic",
+                    ["size"] = size,
+                    ["mtime"] = mtime,
+                    ["pages"] = PdfPageCounter.Count(fp),
+                    // 漫画封面就是首页图，跟着 PDF mtime 走
+                    ["cover_mtime"] = mtime,
+                    ["has_cover"] = true,
+                });
+            }
+        }
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["novels"] = novels,
+            ["comics"] = comics,
+            ["generated"] = JsonUtil.NowSeconds(),
+        });
+        return true;
+    }
+
+    private async Task<bool> MobileBundleAsync(HttpContext context)
+    {
+        var kind = FirstQuery(context, "kind").Trim().ToLowerInvariant();
+        if (kind.Length == 0) kind = "novel";
+        // 漫画离线包（PDF 逐页出图）随 S6 迁移，暂交 Host 层代理
+        if (kind == "comic") return false;
+        var sid = FirstQuery(context, "sid").Trim();
+        if (sid.Length > 64) sid = sid[..64];
+        var rules = _config.LoadSettings()["clean_rules"] as JsonArray ?? new JsonArray();
+        var fname = FirstQuery(context, "file").Trim();
+        if (fname.Length == 0 || fname.Contains("..") || fname.Contains('/') || fname.Contains('\\'))
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "非法文件名" });
+            return true;
+        }
+        var src = _files.ResolveBookFile(fname);
+        if (src is null)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        FileInfo stat;
+        try
+        {
+            stat = new FileInfo(src);
+            if (!stat.Exists)
+            {
+                await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+                return true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "文件不存在" });
+            return true;
+        }
+        var stem = Path.GetFileNameWithoutExtension(Path.GetFileName(src));
+        var task = stem + "(离线包)";
+        // 缓存键含源文件 mtime+大小与清洗规则：电脑上更新过书会自动重打
+        var mtimeNs = (stat.LastWriteTimeUtc - DateTime.UnixEpoch).Ticks * 100;
+        var keyInput =
+            $"{kind}|v{MobileBundle.BundleVersion}|{Path.GetFullPath(src)}|{mtimeNs}|{stat.Length}|{rules.ToJsonString()}";
+        var key = Convert.ToHexString(SHA1.HashData(Encoding.UTF8.GetBytes(keyInput)))
+            .ToLowerInvariant()[..24];
+        var cacheDir = Path.Combine(_paths.DataDir, "mobile_bundles");
+        try
+        {
+            Directory.CreateDirectory(cacheDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = "无法创建离线包缓存目录" });
+            return true;
+        }
+        var cache = Path.Combine(cacheDir, $"{kind}-{key}.zip");
+        void Touch(long size = 0, long sent = -1, string status = "")
+        {
+            if (sid.Length > 0) _syncSessions.Touch(context, sid, task, size, sent, status);
+        }
+
+        string sendPath;
+        string? deleteAfterSend = null;
+        if (!File.Exists(cache))
+        {
+            Touch(status: "packing");
+            var tmp = Path.Combine(cacheDir, "pack-" + Guid.NewGuid().ToString("N") + ".zip");
+            try
+            {
+                // ZipFile.Open(Create) 是 CreateNew 语义：路径必须不存在
+                _mobileBundle.NovelBundle(src, tmp, rules,
+                    (done, total) => Touch(status: $"packing {done}/{total}"));
+            }
+            catch (Exception ex)
+            {
+                Touch(status: "failed");
+                TryDelete(tmp);
+                await WriteJsonAsync(context, 500, new JsonObject
+                {
+                    ["error"] = "打包失败: " + Truncate(ex.Message, 200),
+                });
+                return true;
+            }
+            try
+            {
+                File.Move(tmp, cache, overwrite: true);
+                sendPath = cache;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // 缓存正被别的请求占用：直接发临时文件（发送后再删）
+                sendPath = tmp;
+                deleteAfterSend = tmp;
+            }
+        }
+        else
+        {
+            sendPath = cache;
+        }
+        PruneBundles(cacheDir);
+        long totalBytes;
+        try
+        {
+            totalBytes = new FileInfo(sendPath).Length;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject { ["error"] = "打包失败: 离线包不可读" });
+            return true;
+        }
+        Touch(totalBytes, -1, "downloading");
+        try
+        {
+            await SendAttachmentAsync(context, sendPath, "application/zip", $"{stem}-离线包.zip");
+            Touch(totalBytes, totalBytes, "done");
+        }
+        finally
+        {
+            if (deleteAfterSend is not null) TryDelete(sendPath);
+        }
+        return true;
+    }
+
+    private static void PruneBundles(string cacheDir)
+    {
+        try
+        {
+            var stale = Directory.GetFiles(cacheDir, "*.zip")
+                .Select(path => (Path: path, Name: Path.GetFileName(path)))
+                .Where(item => !item.Name.StartsWith("pack-", StringComparison.Ordinal))
+                .Select(item => (item.Path, Mtime: new FileInfo(item.Path).LastWriteTimeUtc))
+                .OrderByDescending(item => item.Mtime)
+                .Skip(10)
+                .ToList();
+            foreach (var item in stale)
+            {
+                try
+                {
+                    File.Delete(item.Path);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private async Task<bool> MobileProgressGetAsync(HttpContext context)
+    {
+        var deviceId = MobileDeviceId(context);
+        if (deviceId.Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
+        var books = context.Request.Query["book"]
+            .Where(book => !string.IsNullOrEmpty(book))
+            .Select(book => book!)
+            .ToList();
+        var records = _mobileProgress.GetMany(deviceId, books.Count > 0 ? books : null);
+        // 把共享进度也并进来：老手机不升级也能读到电脑同步过来的位置
+        var shared = _progress.GetMany(books.Count > 0 ? books : null);
+        foreach (var (book, node) in shared)
+        {
+            if (node is not JsonObject rec) continue;
+            var old = records[book] as JsonObject;
+            var oldTs = old is null ? 0 : JsonUtil.Int(old["ts"]);
+            var updated = JsonUtil.Double(rec["updated"]);
+            if (updated > oldTs * 1000.0)
+            {
+                var kind = JsonUtil.Str(rec["kind"]);
+                if (kind.Length == 0) kind = "novel";
+                records[book] = new JsonObject
+                {
+                    ["kind"] = kind,
+                    ["title"] = JsonUtil.Str(rec["title"]),
+                    ["chapter"] = JsonUtil.Str(rec["chapterTitle"]),
+                    ["ch"] = JsonUtil.Int(rec["ch"]),
+                    ["total"] = JsonUtil.Int(rec["total"]),
+                    ["scroll"] = JsonUtil.Double(rec["scroll"]),
+                    ["ts"] = (long)(updated / 1000.0),
+                };
+            }
+        }
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["records"] = records,
+        });
+        return true;
+    }
+
+    private async Task<bool> MobileProgressSaveAsync(HttpContext context)
+    {
+        var deviceId = MobileDeviceId(context);
+        if (deviceId.Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var book = Truncate(JsonUtil.Trimmed(body["book"]), 200);
+        if (book.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 book" });
+            return true;
+        }
+        var entry = _mobileProgress.SaveEntry(deviceId, book, body);
+        // 同一条进度也写进共享表：电脑端和新版手机都从这里接读
+        _progress.Save(book, body, legacy: true);
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["record"] = entry,
+        });
+        return true;
+    }
+
+    private async Task<bool> SyncStatusAsync(HttpContext context)
+    {
+        var sid = FirstQuery(context, "sid").Trim();
+        var hello = FirstQuery(context, "hello").Length > 0;
+        await WriteJsonAsync(context, 200, _syncSessions.Status(sid, hello, context));
+        return true;
+    }
+
+    private async Task<bool> MobileSyncPendingAsync(HttpContext context)
+    {
+        var body = new JsonObject { ["ok"] = true };
+        foreach (var (key, value) in _mobileSync.CurrentState()) body[key] = value?.DeepClone();
+        await WriteJsonAsync(context, 200, body);
+        return true;
+    }
+
+    private async Task<bool> MobileSyncLocalAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机查看",
+            });
+            return true;
+        }
+        var body = new JsonObject
+        {
+            ["ok"] = true,
+            ["files"] = _mobileSync.ListFiles(),
+        };
+        foreach (var (key, value) in _mobileSync.CurrentState()) body[key] = value?.DeepClone();
+        await WriteJsonAsync(context, 200, body);
+        return true;
+    }
+
+    private async Task<bool> MobileSyncRequestAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机发起同步",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            body = new JsonObject();
+        }
+        var state = _mobileSync.RequestSync(JsonUtil.Str(body["sid"]));
+        var payload = new JsonObject { ["ok"] = true };
+        foreach (var (key, value) in state) payload[key] = value?.DeepClone();
+        await WriteJsonAsync(context, 200, payload);
+        return true;
+    }
+
+    private async Task<bool> MobileSyncUploadAsync(HttpContext context)
+    {
+        if (MobileDeviceId(context).Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
+        var length = context.Request.ContentLength ?? 0;
+        var name = FirstQuery(context, "name");
+        try
+        {
+            var (saved, size) = await _mobileSync.ReceiveAsync(context.Request.Body, length, name,
+                context.RequestAborted);
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["ok"] = true,
+                ["name"] = saved,
+                ["size"] = size,
+            });
+        }
+        catch (MobileSyncRejectedException ex)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["ok"] = false, ["error"] = ex.Message });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = $"接收失败: {ex.Message}",
+            });
+        }
+        return true;
+    }
+
+    private async Task<bool> MobileSyncAckAsync(HttpContext context)
+    {
+        if (MobileDeviceId(context).Length == 0)
+        {
+            await WriteJsonAsync(context, 401, Unauthorized());
+            return true;
+        }
+        var state = _mobileSync.Acknowledge();
+        var payload = new JsonObject { ["ok"] = true };
+        foreach (var (key, value) in state) payload[key] = value?.DeepClone();
+        await WriteJsonAsync(context, 200, payload);
+        return true;
+    }
+
+    private async Task<bool> MobileSyncImportAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机导入书库",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var name = JsonUtil.Str(body["name"]);
+        try
+        {
+            var (saved, existed) = _mobileSync.ImportToLibrary(name);
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["ok"] = true,
+                ["name"] = saved,
+                ["existed"] = existed,
+            });
+        }
+        catch (FileNotFoundException)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "文件已不在暂存区",
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = $"导入失败: {ex.Message}",
+            });
+        }
+        return true;
+    }
+
+    private async Task<bool> MobileSyncDiscardAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机操作",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var ok = _mobileSync.Discard(JsonUtil.Str(body["name"]));
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = ok,
+            ["error"] = ok ? null : "未找到该文件",
+        });
         return true;
     }
 

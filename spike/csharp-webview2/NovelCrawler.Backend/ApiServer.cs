@@ -12,13 +12,14 @@ public sealed class ApiServer : IAsyncDisposable
 
     private ApiServer(WebApplication app) => _app = app;
 
-    public static async Task<ApiServer> StartAsync(string dataDir, int port, bool loopbackOnly = true)
+    public static async Task<ApiServer> StartAsync(string dataDir, int port, bool loopbackOnly = true,
+        BackendInfo? info = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.UseUrls($"http://127.0.0.1:{port}");
         var app = builder.Build();
-        var router = new ApiRouter(new BackendPaths(dataDir), loopbackOnly);
+        var router = new ApiRouter(new BackendPaths(dataDir), loopbackOnly, info);
         app.Run(async context =>
         {
             if (await router.HandleAsync(context)) return;

@@ -36,7 +36,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S2 | `search`：fetcher（编码/超时/代理/证书）、规则解析、聚合搜索、异步任务与进度 | 已完成（2026-11-28，search/search_async 契约 MATCH） |
 | S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 已完成（2026-11-28，book/online_read/download_txt/download_epub/task_control 契约 MATCH） |
 | S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 已完成（2026-11-28，files/read/epub/cover 契约 MATCH；`epub_online*` 暂缓，随 S7 评估） |
-| S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 待开始 |
+| S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | 待评估（PDF 依赖） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |
 | S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
@@ -90,6 +90,24 @@ source_candidates.json
 - 契约夹具：`m2/fixture_server.py` 本地书源（span.name 解析、链接回退、GBK、POST 表单、空结果、拒连），
   场景见 `m2/contract_probe.py` 的 `search` / `search_async`；错误文案与 task_id 已归一化。
 - 取舍：拼音反查（pypinyin 可选依赖）未移植，仅影响拼音输入命中中文别名；`search_timeout` 为 0/负值时不限时。
+
+### S5 实现注记（2026-11-28）
+
+- 路由：`/api/mobile/ping`、`pair/start`、`pair/confirm`、`devices`（GET）、`devices/revoke`、
+  `progress`（GET/POST）、`catalog`、`bundle`、`sync/pending|local|upload|request|ack|import|discard`、
+  `/api/sync_status`；`/api/reading_progress` 的设备语义沿用 S1（本机直连视作 `local`，不认令牌）。
+- 代码：`Mobile/MobileAuth.cs`（配对码 TTL、失败窗口与限流、令牌 SHA-256）、`Mobile/MobileSync.cs`
+  （暂存区、导入改名「（手机）」）、`Mobile/MobileBundle.cs`（BUNDLE_VERSION=2）、`Mobile/SyncSessions.cs`
+  （会话/任务，任务按 t0 排序）、`Mobile/NetInfo.cs`（GetAdaptersAddresses 网卡分类）、
+  `Mobile/PdfPageCounter.cs`（页数正则）、`Reading/PyPath.cs`（与 urllib quote 对齐）。
+- 契约：`m2/contract_probe.py` 新增 `mobile` 场景（83 请求），ZIP 离线包按条目哈希 + manifest 结构比对，
+  JSON 条目归一化后按 `sort_keys` 算哈希、资源比原始字节；配对码/令牌/监听端口在录制期擦除，
+  sync 任务的 `size/sent` 记 `<BYTES>`。夹具新增确定性 mini PDF（2 页）与无源封面的 `.covers` 预置。
+- 事故注记：`ZipFile.Open(path, ZipArchiveMode.Create)` 是 **CreateNew** 语义，路径已存在直接抛
+  IOException（曾因打包前预创建空 tmp 导致离线包全 500）；`JsonArray.Add` 不接受已挂父节点的节点
+  （`ListDevices` 曾因此 500，需 `DeepClone()`）。
+- 差距：`kind=comic` 离线包未实现，交 Host 反代（S6）；PIL 生成封面未移植（无源封面时 `has_cover=false`，
+  探针用预置封面规避）；二维码 `pin`/`ssh` 参数暂为空串（S8）。
 
 ### 已知取舍
 

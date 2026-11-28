@@ -727,7 +727,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -1116,7 +1119,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -1579,7 +1585,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -1889,7 +1898,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -2109,7 +2121,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -2478,7 +2493,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -2774,7 +2792,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -3006,7 +3027,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -3285,7 +3309,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -3538,7 +3565,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       }
     },
     {
@@ -4019,7 +4049,10 @@
             "size": 612,
             "source": "夹具源"
           }
-        ]
+        ],
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
@@ -4405,7 +4438,10 @@
             "size": "<SIZE>",
             "source": "夹具源"
           }
-        ]
+        ],
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
@@ -4825,7 +4861,10 @@
             "size": 340,
             "source": "夹具源"
           }
-        ]
+        ],
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
@@ -4862,7 +4901,7 @@
               {
                 "name": "单文件旧版.epub",
                 "size": 1033,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E5%8D%95%E6%96%87%E4%BB%B6%E6%97%A7%E7%89%88.epub"
               },
               {
                 "name": "另一本[测试源].txt",
@@ -4877,7 +4916,7 @@
               {
                 "name": "无标记.txt",
                 "size": 27,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E6%97%A0%E6%A0%87%E8%AE%B0.txt"
               },
               {
                 "name": "星海[夹具源].txt",
@@ -4887,7 +4926,7 @@
               {
                 "name": "旧版下载.txt",
                 "size": 52,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E6%97%A7%E7%89%88%E4%B8%8B%E8%BD%BD.txt"
               }
             ]
           }
@@ -4901,7 +4940,7 @@
               {
                 "name": "单文件旧版.epub",
                 "size": 1033,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E5%8D%95%E6%96%87%E4%BB%B6%E6%97%A7%E7%89%88.epub"
               },
               {
                 "name": "另一本[测试源].txt",
@@ -4916,7 +4955,7 @@
               {
                 "name": "无标记.txt",
                 "size": 27,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E6%97%A0%E6%A0%87%E8%AE%B0.txt"
               },
               {
                 "name": "星海[夹具源].txt",
@@ -4926,7 +4965,7 @@
               {
                 "name": "旧版下载.txt",
                 "size": 52,
-                "cover_url": ""
+                "cover_url": "/api/book_cover?file=%E6%97%A7%E7%89%88%E4%B8%8B%E8%BD%BD.txt"
               }
             ]
           }
@@ -5130,7 +5169,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
@@ -5138,10 +5180,46 @@
           "kind": "keep"
         },
         {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "binary",
+          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
+          "size": 642
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
           "path": "downloads/novel/.covers/03b3a725588e5f1b22f22717735a9f15.png",
           "kind": "binary",
           "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
           "size": 70
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
         },
         {
           "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
@@ -5686,12 +5764,51 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
           "path": "downloads/comic/.keep",
           "kind": "keep"
+        },
+        {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "binary",
+          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
+          "size": 642
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
         },
         {
           "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
@@ -6313,12 +6430,51 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
           "path": "downloads/comic/.keep",
           "kind": "keep"
+        },
+        {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "binary",
+          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
+          "size": 642
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
         },
         {
           "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
@@ -6782,7 +6938,10 @@
             ]
           }
         },
-        "task_history.json": null
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null
       },
       "artifacts": [
         {
@@ -6790,10 +6949,46 @@
           "kind": "keep"
         },
         {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "binary",
+          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
+          "size": 642
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
           "path": "downloads/novel/.covers/03b3a725588e5f1b22f22717735a9f15.png",
           "kind": "binary",
           "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
           "size": 70
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
         },
         {
           "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
@@ -6912,6 +7107,1848 @@
               "size": 20
             }
           ]
+        },
+        {
+          "path": "downloads/novel/无标记.txt",
+          "kind": "text",
+          "sha256": "aad55bc06838dc3134b62c8053c0cdb0e2778a1eb852877408587f9124d6424c",
+          "size": 27
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].txt",
+          "kind": "text",
+          "sha256": "717d8a0f1b2179defe3b0233af08a6126352ac9f8e1e361c3d5a97d5d01a8fa8",
+          "size": 323
+        },
+        {
+          "path": "downloads/novel/空文件.txt",
+          "kind": "text",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "downloads/旧版下载.txt",
+          "kind": "text",
+          "sha256": "22816605baa2be0b617b7c8ee6f27427599157154901faf979af28c00b0e6edc",
+          "size": 52
+        }
+      ]
+    },
+    {
+      "scenario": "mobile",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[anon]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "LAPTOP-031JC26O",
+            "version": "1.7.12",
+            "api": 1,
+            "auth": "pair",
+            "capabilities": [
+              "library",
+              "novel",
+              "comic",
+              "downloads",
+              "offline",
+              "progress"
+            ],
+            "mobile_build": "4qgMg-ll",
+            "candidates": [
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.220.247:<PORT>"
+            ],
+            "https": false,
+            "pin": "",
+            "lan_access": true,
+            "t": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/start[bad-base]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "base_url 不合法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/start[host-override]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "code": "<SECRET>",
+            "ttl": 300,
+            "expires_at": "<TIME>",
+            "uri": "http://192.168.50.9:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=10.144.79.157:<PORT>,26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "legacy_uri": "http://192.168.50.9:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
+            "api": 1,
+            "pin": "",
+            "ssh": "",
+            "ssh_password": "",
+            "base_url": "http://192.168.50.9:<PORT>",
+            "candidates": [
+              "http://192.168.50.9:<PORT>",
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.220.247:<PORT>"
+            ],
+            "lan_access": true,
+            "lan_auto_enabled": true,
+            "scheme": "http"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/start[default]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "code": "<SECRET>",
+            "ttl": 300,
+            "expires_at": "<TIME>",
+            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "legacy_uri": "http://10.144.79.157:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
+            "api": 1,
+            "pin": "",
+            "ssh": "",
+            "ssh_password": "",
+            "base_url": "http://10.144.79.157:<PORT>",
+            "candidates": [
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.220.247:<PORT>"
+            ],
+            "lan_access": true,
+            "lan_auto_enabled": false,
+            "scheme": "http"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[bad-code]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "配对码格式不正确",
+            "status": 400
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[bad-device]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "设备标识不合法",
+            "status": 400
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[unknown]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[success]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "token": "<SECRET>",
+            "device": {
+              "id": "fixture-device-01",
+              "name": "测试手机",
+              "created": "<TIME>",
+              "last_seen": "<TIME>",
+              "last_ip": "127.0.0.1",
+              "online": true
+            },
+            "api": 1,
+            "server": {
+              "name": "LAPTOP-031JC26O",
+              "version": "1.7.12",
+              "api": 1,
+              "capabilities": [
+                "library",
+                "novel",
+                "comic",
+                "downloads",
+                "offline",
+                "progress"
+              ],
+              "candidates": [
+                "http://10.144.79.157:<PORT>",
+                "http://26.186.140.176:<PORT>",
+                "http://10.9.220.247:<PORT>"
+              ],
+              "https": false,
+              "pin": ""
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[reuse]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[bad-json]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[paired]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "LAPTOP-031JC26O",
+            "version": "1.7.12",
+            "api": 1,
+            "auth": "pair",
+            "capabilities": [
+              "library",
+              "novel",
+              "comic",
+              "downloads",
+              "offline",
+              "progress"
+            ],
+            "mobile_build": "4qgMg-ll",
+            "candidates": [
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.220.247:<PORT>"
+            ],
+            "https": false,
+            "pin": "",
+            "lan_access": true,
+            "t": "<TIME>",
+            "paired": true,
+            "device_id": "fixture-device-01"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[bad-token]",
+          "status": 401,
+          "body": {
+            "error": "配对令牌已失效",
+            "code": "<SECRET>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/devices[after-pair]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "devices": [
+              {
+                "id": "fixture-device-01",
+                "name": "测试手机",
+                "created": "<TIME>",
+                "last_seen": "<TIME>",
+                "last_ip": "127.0.0.1",
+                "online": true
+              }
+            ],
+            "api": 1
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/progress[all]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "records": {
+              "novel:演示书.txt": {
+                "kind": "novel",
+                "title": "演示书",
+                "chapter": "第二章",
+                "ch": 2,
+                "total": 4,
+                "scroll": 0.5,
+                "ts": "<TIME>"
+              },
+              "url:https://example.test/book/3/": {
+                "kind": "url",
+                "title": "在线书",
+                "chapter": "",
+                "ch": 2,
+                "total": 2,
+                "scroll": 1.0,
+                "ts": "<TIME>"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/progress[save]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "record": {
+              "kind": "novel",
+              "title": "星海",
+              "chapter": "第2章 星潮",
+              "ch": 2,
+              "total": 3,
+              "scroll": 0.4,
+              "ts": "<TIME>"
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/progress[star]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "records": {
+              "novel:星海[夹具源].txt": {
+                "kind": "novel",
+                "title": "星海",
+                "chapter": "第2章 星潮",
+                "ch": 2,
+                "total": 3,
+                "scroll": 0.4,
+                "ts": "<TIME>"
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/progress[filter]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "records": {
+              "url:https://example.test/book/3/": {
+                "kind": "url",
+                "title": "在线书",
+                "chapter": "",
+                "ch": 2,
+                "total": 2,
+                "scroll": 1.0,
+                "ts": "<TIME>"
+              }
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/progress[bad-json]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/progress[no-book]",
+          "status": 400,
+          "body": {
+            "error": "缺少 book"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/reading_progress[after-mobile]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "records": {
+              "novel:演示书.txt": {
+                "book": "novel:演示书.txt",
+                "kind": "novel",
+                "title": "演示书",
+                "total": 4,
+                "ch": 2,
+                "chapterTitle": "第二章",
+                "scroll": 0.5,
+                "chapters": {
+                  "1": 1.0,
+                  "2": 0.5
+                },
+                "updated": "<TIME>",
+                "percent": 38
+              },
+              "url:https://example.test/book/3/": {
+                "book": "url:https://example.test/book/3/",
+                "kind": "url",
+                "title": "在线书",
+                "total": 2,
+                "ch": 2,
+                "chapterTitle": "",
+                "scroll": 1.0,
+                "chapters": {
+                  "1": 1.0,
+                  "2": 1.0
+                },
+                "updated": "<TIME>",
+                "percent": 100
+              },
+              "novel:星海[夹具源].txt": {
+                "book": "novel:星海[夹具源].txt",
+                "kind": "novel",
+                "title": "星海",
+                "total": 3,
+                "ch": 2,
+                "chapterTitle": "第2章 星潮",
+                "scroll": 0.4,
+                "chapters": {
+                  "1": 1.0,
+                  "2": 0.4
+                },
+                "updated": "<TIME>",
+                "percent": 47
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/reading_progress[one]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "records": {
+              "novel:演示书.txt": {
+                "book": "novel:演示书.txt",
+                "kind": "novel",
+                "title": "演示书",
+                "total": 4,
+                "ch": 2,
+                "chapterTitle": "第二章",
+                "scroll": 0.5,
+                "chapters": {
+                  "1": 1.0,
+                  "2": 0.5
+                },
+                "updated": "<TIME>",
+                "percent": 38
+              }
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/catalog",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "novels": [
+              {
+                "id": "novel:单文件旧版.epub",
+                "file": "单文件旧版.epub",
+                "kind": "epub",
+                "title": "单文件旧版",
+                "size": "<SIZE>",
+                "mtime": "<TIME>",
+                "chapters": 2,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:另一本[测试源].txt",
+                "file": "另一本[测试源].txt",
+                "kind": "txt",
+                "title": "另一本[测试源]",
+                "size": 19,
+                "mtime": "<TIME>",
+                "chapters": 1,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:封面测试.epub",
+                "file": "封面测试.epub",
+                "kind": "epub",
+                "title": "封面测试",
+                "size": "<SIZE>",
+                "mtime": "<TIME>",
+                "chapters": 4,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:无标记.txt",
+                "file": "无标记.txt",
+                "kind": "txt",
+                "title": "无标记",
+                "size": 27,
+                "mtime": "<TIME>",
+                "chapters": 1,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:星海[夹具源].txt",
+                "file": "星海[夹具源].txt",
+                "kind": "txt",
+                "title": "星海[夹具源]",
+                "size": 323,
+                "mtime": "<TIME>",
+                "chapters": 3,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:空文件.txt",
+                "file": "空文件.txt",
+                "kind": "txt",
+                "title": "空文件",
+                "size": 0,
+                "mtime": "<TIME>",
+                "chapters": 0,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "novel:旧版下载.txt",
+                "file": "旧版下载.txt",
+                "kind": "txt",
+                "title": "旧版下载",
+                "size": 52,
+                "mtime": "<TIME>",
+                "chapters": 1,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              }
+            ],
+            "comics": [
+              {
+                "id": "comic:夹具漫画/第1话.pdf",
+                "file": "第1话.pdf",
+                "title": "夹具漫画",
+                "kind": "comic",
+                "size": 642,
+                "mtime": "<TIME>",
+                "pages": 2,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              }
+            ],
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[txt]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E6%98%9F%E6%B5%B7%5B%E5%A4%B9%E5%85%B7%E6%BA%90%5D-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "chapters/00001.json": "784247f5af5f3fef8c53546b8c95c02ebd5f029d6b4ce16358731258f273f3b2",
+            "chapters/00002.json": "6bc4da16222dd6d6f20ee4b31051febc955c2d5f151819ab6c1f96f5ba00d0ff",
+            "chapters/00003.json": "6fae54f8f424850e3322f706a27b83b23975d17f49f9d54aa04887061502cab1",
+            "manifest.json": "3877bf37080124413f35c1918ad225f2c717def2432e31512f6e34e8064f1a56"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "txt",
+            "id": "novel:星海[夹具源].txt",
+            "title": "星海[夹具源]",
+            "file": "星海[夹具源].txt",
+            "chapters": [
+              {
+                "idx": 1,
+                "title": "初入星海"
+              },
+              {
+                "idx": 2,
+                "title": "星潮"
+              },
+              {
+                "idx": 3,
+                "title": "尾声"
+              }
+            ],
+            "total": 3,
+            "assets": {
+              "d7c74f41e7ba0ded6553ed1d38cddf7b.jpg": "assets/0001.jpg"
+            },
+            "cover": "assets/0001.jpg",
+            "src_size": 323,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[txt-cached]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E6%98%9F%E6%B5%B7%5B%E5%A4%B9%E5%85%B7%E6%BA%90%5D-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "chapters/00001.json": "784247f5af5f3fef8c53546b8c95c02ebd5f029d6b4ce16358731258f273f3b2",
+            "chapters/00002.json": "6bc4da16222dd6d6f20ee4b31051febc955c2d5f151819ab6c1f96f5ba00d0ff",
+            "chapters/00003.json": "6fae54f8f424850e3322f706a27b83b23975d17f49f9d54aa04887061502cab1",
+            "manifest.json": "3877bf37080124413f35c1918ad225f2c717def2432e31512f6e34e8064f1a56"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "txt",
+            "id": "novel:星海[夹具源].txt",
+            "title": "星海[夹具源]",
+            "file": "星海[夹具源].txt",
+            "chapters": [
+              {
+                "idx": 1,
+                "title": "初入星海"
+              },
+              {
+                "idx": 2,
+                "title": "星潮"
+              },
+              {
+                "idx": 3,
+                "title": "尾声"
+              }
+            ],
+            "total": 3,
+            "assets": {
+              "d7c74f41e7ba0ded6553ed1d38cddf7b.jpg": "assets/0001.jpg"
+            },
+            "cover": "assets/0001.jpg",
+            "src_size": 323,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[epub]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E5%B0%81%E9%9D%A2%E6%B5%8B%E8%AF%95-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "assets/0002.mp3": "26459759cc7ec591b7c9bef090219d7c3a4ae350dabad395683d428e0fb9228d",
+            "assets/0003.mp4": "70e175e7efd892085ea3d0ced0604bb17eeba1b4c6b5f4be8284e6e6f6fbd741",
+            "assets/0004.ogg": "1170c340913b5f967a07a2ccfd471ba37c83b12571060f5eb26845a8723b316b",
+            "assets/0005.png": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+            "chapters/00001.json": "bf503676cccdeb3122da4ee4b515df6096019a4fa73fede3991774b5455358cf",
+            "chapters/00002.json": "aa8ff8891955b36f508f3cfa92a37b318311bbc143096a5b0887e1e2bd9079d0",
+            "chapters/00003.json": "fc946790640cc7ce9c31d27a85f3a6130bd40859093ff0307e47f2d9adf0a44e",
+            "chapters/00004.json": "8c357d110f5a42c0f165eec4c1bed8e04977f42387e3ae57bf44ca86f2b7ab78",
+            "manifest.json": "0fcbe0b834204d7de15741bd7137f304e922e5b3f2993986d5506afd5e33967c"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "epub",
+            "id": "novel:封面测试.epub",
+            "title": "封面测试",
+            "file": "封面测试.epub",
+            "chapters": [
+              {
+                "idx": 1,
+                "title": "第一章 初入星海",
+                "volume": "第一卷 启航",
+                "path": "OEBPS/chap1.xhtml"
+              },
+              {
+                "idx": 2,
+                "title": "第二章 星潮",
+                "volume": "第一卷 启航",
+                "path": "OEBPS/chap2.xhtml"
+              },
+              {
+                "idx": 3,
+                "title": "第3章",
+                "volume": "第二卷 尾声",
+                "path": "OEBPS/chap3.xhtml"
+              },
+              {
+                "idx": 4,
+                "title": "第四章 客从远方来",
+                "volume": "第二卷 尾声",
+                "path": "OEBPS/chap4-gbk.xhtml"
+              }
+            ],
+            "total": 4,
+            "assets": {
+              "OEBPS/images/pic.jpg": "assets/0001.jpg",
+              "OEBPS/media/a.mp3": "assets/0002.mp3",
+              "OEBPS/media/v.mp4": "assets/0003.mp4",
+              "OEBPS/media/b.ogg": "assets/0004.ogg",
+              "OEBPS/images/cover.png": "assets/0005.png"
+            },
+            "cover": "assets/0005.png",
+            "src_size": 3851,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[legacy]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E6%97%A7%E7%89%88%E4%B8%8B%E8%BD%BD-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "chapters/00001.json": "7616a46f1b39477e6514ddcd24c237ce24fc4eeb4e24a0f8cfba1ec15b933e5e",
+            "manifest.json": "3ffc6b686b91017ae5e616325ef4b1351df308e9a21b8c8ac742120b2d5f3faf"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "txt",
+            "id": "novel:旧版下载.txt",
+            "title": "旧版下载",
+            "file": "旧版下载.txt",
+            "chapters": [
+              {
+                "idx": 1,
+                "title": "旧版章"
+              }
+            ],
+            "total": 1,
+            "assets": {
+              "9ccf4aa835cc1e2868c688f14b23d48b.jpg": "assets/0001.jpg"
+            },
+            "cover": "assets/0001.jpg",
+            "src_size": 52,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[empty]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E7%A9%BA%E6%96%87%E4%BB%B6-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "manifest.json": "4249ca91f40fe7f6fd4128a097b261ee7f82d0c936a78138217010c63081e44a"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "txt",
+            "id": "novel:空文件.txt",
+            "title": "空文件",
+            "file": "空文件.txt",
+            "chapters": [],
+            "total": 0,
+            "assets": {
+              "77761a0cc350f987da282f53965b4eba.jpg": "assets/0001.jpg"
+            },
+            "cover": "assets/0001.jpg",
+            "src_size": 0,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[weird-kind]",
+          "status": 200,
+          "content_type": "application/zip",
+          "content_disposition": "attachment; filename*=UTF-8''%E6%98%9F%E6%B5%B7%5B%E5%A4%B9%E5%85%B7%E6%BA%90%5D-%E7%A6%BB%E7%BA%BF%E5%8C%85.zip",
+          "entries": {
+            "assets/0001.jpg": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+            "chapters/00001.json": "784247f5af5f3fef8c53546b8c95c02ebd5f029d6b4ce16358731258f273f3b2",
+            "chapters/00002.json": "6bc4da16222dd6d6f20ee4b31051febc955c2d5f151819ab6c1f96f5ba00d0ff",
+            "chapters/00003.json": "6fae54f8f424850e3322f706a27b83b23975d17f49f9d54aa04887061502cab1",
+            "manifest.json": "3877bf37080124413f35c1918ad225f2c717def2432e31512f6e34e8064f1a56"
+          },
+          "manifest": {
+            "bundle_version": 2,
+            "kind": "txt",
+            "id": "novel:星海[夹具源].txt",
+            "title": "星海[夹具源]",
+            "file": "星海[夹具源].txt",
+            "chapters": [
+              {
+                "idx": 1,
+                "title": "初入星海"
+              },
+              {
+                "idx": 2,
+                "title": "星潮"
+              },
+              {
+                "idx": 3,
+                "title": "尾声"
+              }
+            ],
+            "total": 3,
+            "assets": {
+              "d7c74f41e7ba0ded6553ed1d38cddf7b.jpg": "assets/0001.jpg"
+            },
+            "cover": "assets/0001.jpg",
+            "src_size": 323,
+            "src_mtime": "<TIME>",
+            "generated": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[missing]",
+          "status": 404,
+          "content_type": "application/json; charset=utf-8",
+          "content_disposition": "",
+          "body": {
+            "error": "文件不存在"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[traversal]",
+          "status": 400,
+          "content_type": "application/json; charset=utf-8",
+          "content_disposition": "",
+          "body": {
+            "error": "非法文件名"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/bundle[no-file]",
+          "status": 400,
+          "content_type": "application/json; charset=utf-8",
+          "content_disposition": "",
+          "body": {
+            "error": "非法文件名"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sync_status[sid]",
+          "status": 200,
+          "body": {
+            "sid": "probe-sid",
+            "session": {
+              "ip": "127.0.0.1",
+              "ua": "m2-probe/1.0",
+              "first_seen": "<TIME>",
+              "last_seen": "<TIME>",
+              "tasks": [
+                {
+                  "name": "星海[夹具源](离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                },
+                {
+                  "name": "封面测试(离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                },
+                {
+                  "name": "旧版下载(离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sync_status[hello]",
+          "status": 200,
+          "body": {
+            "sid": "probe-sid",
+            "session": {
+              "ip": "127.0.0.1",
+              "ua": "m2-probe/1.0",
+              "first_seen": "<TIME>",
+              "last_seen": "<TIME>",
+              "tasks": [
+                {
+                  "name": "星海[夹具源](离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                },
+                {
+                  "name": "封面测试(离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                },
+                {
+                  "name": "旧版下载(离线包)",
+                  "size": "<BYTES>",
+                  "sent": "<BYTES>",
+                  "status": "done",
+                  "t0": "<TIME>",
+                  "t1": "<TIME>"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sync_status[unknown-sid]",
+          "status": 200,
+          "body": {
+            "sid": "unknown-sid",
+            "session": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sync_status[all]",
+          "status": 200,
+          "body": {
+            "running": false,
+            "sessions": [
+              {
+                "sid": "probe-sid",
+                "ip": "127.0.0.1",
+                "ua": "m2-probe/1.0",
+                "first_seen": "<TIME>",
+                "last_seen": "<TIME>",
+                "online": true,
+                "tasks": [
+                  {
+                    "name": "星海[夹具源](离线包)",
+                    "size": "<BYTES>",
+                    "sent": "<BYTES>",
+                    "status": "done",
+                    "t0": "<TIME>",
+                    "t1": "<TIME>"
+                  },
+                  {
+                    "name": "封面测试(离线包)",
+                    "size": "<BYTES>",
+                    "sent": "<BYTES>",
+                    "status": "done",
+                    "t0": "<TIME>",
+                    "t1": "<TIME>"
+                  },
+                  {
+                    "name": "旧版下载(离线包)",
+                    "size": "<BYTES>",
+                    "sent": "<BYTES>",
+                    "status": "done",
+                    "t0": "<TIME>",
+                    "t1": "<TIME>"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/pending[initial]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": false,
+            "requested_at": 0,
+            "done_at": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/request",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/pending[requested]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/local[empty]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "files": [],
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[first]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "size": 1408
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[again]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "size": 1408
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[discard-source]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "待丢弃.txt",
+            "size": 104
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[bad-name]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "只接受 .txt/.epub 文件"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[empty]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "上传内容为空"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[no-name]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "只接受 .txt/.epub 文件"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/local[staged]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "files": [
+              {
+                "name": "待丢弃.txt",
+                "size": 104,
+                "mtime": "<TIME>"
+              },
+              {
+                "name": "手机书.txt",
+                "size": 1408,
+                "mtime": "<TIME>"
+              }
+            ],
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[first]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "existed": false
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[gone]",
+          "status": 404,
+          "body": {
+            "ok": false,
+            "error": "文件已不在暂存区"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[re-upload]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "size": 1408
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[existed]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "existed": true
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/upload[different]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书.txt",
+            "size": 880
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[renamed]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "手机书（手机）.txt",
+            "existed": false
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/discard[ok]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "error": null
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/discard[gone]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "未找到该文件"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/discard[state]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "未找到该文件"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[bad-body]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/import[missing]",
+          "status": 404,
+          "body": {
+            "ok": false,
+            "error": "文件已不在暂存区"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/local[clean]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "files": [],
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/ack",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": false,
+            "requested_at": "<TIME>",
+            "done_at": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/sync/pending[acked]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": false,
+            "requested_at": "<TIME>",
+            "done_at": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/request[bad-body]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": true,
+            "requested_at": "<TIME>",
+            "done_at": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/sync/ack[again]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "requested": false,
+            "requested_at": "<TIME>",
+            "done_at": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/devices/revoke[one]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "error": null
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/devices[after-revoke]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "devices": [],
+            "api": 1
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[revoked]",
+          "status": 401,
+          "body": {
+            "error": "配对令牌已失效",
+            "code": "<SECRET>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/devices/revoke[missing]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "未找到该设备"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/start[second]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "code": "<SECRET>",
+            "ttl": 300,
+            "expires_at": "<TIME>",
+            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "legacy_uri": "http://10.144.79.157:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
+            "api": 1,
+            "pin": "",
+            "ssh": "",
+            "ssh_password": "",
+            "base_url": "http://10.144.79.157:<PORT>",
+            "candidates": [
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.220.247:<PORT>"
+            ],
+            "lan_access": true,
+            "lan_auto_enabled": false,
+            "scheme": "http"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[second]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "token": "<SECRET>",
+            "device": {
+              "id": "fixture-device-02",
+              "name": "备用机",
+              "created": "<TIME>",
+              "last_seen": "<TIME>",
+              "last_ip": "127.0.0.1",
+              "online": true
+            },
+            "api": 1,
+            "server": {
+              "name": "LAPTOP-031JC26O",
+              "version": "1.7.12",
+              "api": 1,
+              "capabilities": [
+                "library",
+                "novel",
+                "comic",
+                "downloads",
+                "offline",
+                "progress"
+              ],
+              "candidates": [
+                "http://10.144.79.157:<PORT>",
+                "http://26.186.140.176:<PORT>",
+                "http://10.9.220.247:<PORT>"
+              ],
+              "https": false,
+              "pin": ""
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/devices/revoke[all]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "revoked": 1
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[revoked-all]",
+          "status": 401,
+          "body": {
+            "error": "配对令牌已失效",
+            "code": "<SECRET>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-1]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-2]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-3]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-4]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-5]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-6]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-7]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-8]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-9]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-10]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-11]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-12]",
+          "status": 401,
+          "body": {
+            "ok": false,
+            "error": "配对码无效或已过期",
+            "status": 401
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/confirm[rate-13]",
+          "status": 429,
+          "body": {
+            "ok": false,
+            "error": "尝试次数过多，请稍后再试",
+            "status": 429
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "http://127.0.0.1:9",
+            "delay": 0.5,
+            "search_timeout": 12,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": true,
+            "https_enabled": false,
+            "https_only": false,
+            "sshd_enabled": false,
+            "sshd_port": 2222,
+            "sshd_user": "novelist",
+            "sshd_password": "",
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "comic_sources": {},
+            "pdf_quality": "eco",
+            "task_fab_pos": "bl",
+            "task_fab_pos_x": 6,
+            "task_fab_pos_y": 6,
+            "task_fab_mode": "task",
+            "task_fab_auto_collapse": true,
+            "task_fab_finish_hold": 0,
+            "task_notify_success": true,
+            "task_notify_fail": true,
+            "task_panel_max": 77,
+            "task_dl_concurrency": 3,
+            "task_fab_poll_ms": 3000,
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ]
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          },
+          "novel:星海[夹具源].txt": {
+            "book": "novel:星海[夹具源].txt",
+            "kind": "novel",
+            "title": "星海",
+            "total": 3,
+            "ch": 2,
+            "chapterTitle": "第2章 星潮",
+            "scroll": 0.4,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.4
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": {
+          "version": 1,
+          "devices": []
+        },
+        "mobile_progress.json": {
+          "local": {
+            "novel:星海[夹具源].txt": {
+              "kind": "novel",
+              "title": "星海",
+              "chapter": "第2章 星潮",
+              "ch": 2,
+              "total": 3,
+              "scroll": 0.4,
+              "ts": "<TIME>"
+            }
+          }
+        },
+        "mobile_imports/_state.json": {
+          "requested": false,
+          "requested_at": "<TIME>",
+          "done_at": "<TIME>",
+          "sid": ""
+        }
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "binary",
+          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
+          "size": 642
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/03b3a725588e5f1b22f22717735a9f15.png",
+          "kind": "binary",
+          "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+          "size": 70
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/单文件旧版.epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "6eaeab561310da1fb8ca9fda0a5726ad340c84192c95ea01a1c23f2396fb9abd",
+              "size": 249
+            },
+            {
+              "name": "OEBPS/all.xhtml",
+              "sha256": "e687d51341be18297154987dd7a5bab1770d112e75e5e79119aeddf2677f3ef2",
+              "size": 174
+            },
+            {
+              "name": "OEBPS/book.opf",
+              "sha256": "579645dd5cc06081b1784ba7c03f8fc24430dc3f25de482b6b3de4d23bd8e290",
+              "size": 381
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        },
+        {
+          "path": "downloads/novel/另一本[测试源].txt",
+          "kind": "text",
+          "sha256": "f38a73f349394e4083d18d3c8265ff213db41ed1f7c694670d1948982b648b5e",
+          "size": 19
+        },
+        {
+          "path": "downloads/novel/封面测试.epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+              "size": 252
+            },
+            {
+              "name": "OEBPS/chap1.xhtml",
+              "sha256": "7774ba7a69b0116c6d71e59dbb0f8b4af01c3975635d5fa6bb2def989a4930f6",
+              "size": 697
+            },
+            {
+              "name": "OEBPS/chap2.xhtml",
+              "sha256": "da518e96bf6fe97eeb604dd3cb2f4dd9a8212168898392f998856b21db4c6375",
+              "size": 389
+            },
+            {
+              "name": "OEBPS/chap3.xhtml",
+              "sha256": "d591111a3893d928d3fb9dadf0a21114112124ac463d0e5d658fd9f22e2b6a29",
+              "size": 74
+            },
+            {
+              "name": "OEBPS/chap4-gbk.xhtml",
+              "sha256": "39220ec119c05e6ca0c986d65054273606cd458bbfa22f264ebf72fefdfaa820",
+              "size": 93
+            },
+            {
+              "name": "OEBPS/content.opf",
+              "sha256": "1c2e4c9e3869142ce15cbc709d47c91e25fc78a9797e7b0e56498fea8662f2d0",
+              "size": 1030
+            },
+            {
+              "name": "OEBPS/images/cover.png",
+              "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+              "size": 70
+            },
+            {
+              "name": "OEBPS/images/pic.jpg",
+              "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+              "size": 160
+            },
+            {
+              "name": "OEBPS/media/a.mp3",
+              "sha256": "26459759cc7ec591b7c9bef090219d7c3a4ae350dabad395683d428e0fb9228d",
+              "size": 19
+            },
+            {
+              "name": "OEBPS/media/b.ogg",
+              "sha256": "1170c340913b5f967a07a2ccfd471ba37c83b12571060f5eb26845a8723b316b",
+              "size": 15
+            },
+            {
+              "name": "OEBPS/media/v.mp4",
+              "sha256": "70e175e7efd892085ea3d0ced0604bb17eeba1b4c6b5f4be8284e6e6f6fbd741",
+              "size": 21
+            },
+            {
+              "name": "OEBPS/style.css",
+              "sha256": "9412b09bfcc41a52f1b94befe89dd7ee00525c908ff5c295a45970fb6a894c39",
+              "size": 282
+            },
+            {
+              "name": "OEBPS/toc.ncx",
+              "sha256": "a40c6208b404e908a5e601ca20695908fbf38e67f575d0edd3496092c4103e45",
+              "size": 882
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        },
+        {
+          "path": "downloads/novel/手机书.txt",
+          "kind": "text",
+          "sha256": "9df384c08ebfa036e62f094596c25b1f5d2ce1c833b1682c5ec198b9429ece91",
+          "size": 1408
+        },
+        {
+          "path": "downloads/novel/手机书（手机）.txt",
+          "kind": "text",
+          "sha256": "1225cb3ac0605467b47aed101365c20add0927d372749167d43ac04fb3440df5",
+          "size": 880
         },
         {
           "path": "downloads/novel/无标记.txt",

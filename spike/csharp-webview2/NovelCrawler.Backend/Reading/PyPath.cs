@@ -6,14 +6,19 @@ namespace NovelCrawler.Backend.Reading;
 public static class PyPath
 {
     /// <summary>urllib.parse.quote(value)：保留字母数字与 -_.~，'/' 属默认 safe 不转义。</summary>
-    public static string Quote(string value)
+    public static string Quote(string value) => Quote(value, "/");
+
+    /// <summary>urllib.parse.quote(value, safe)：字母数字与 -_.~ 永远保留，其余按 UTF-8 百分号编码。</summary>
+    public static string Quote(string value, string safe)
     {
         var bytes = Encoding.UTF8.GetBytes(value);
         var sb = new StringBuilder(bytes.Length * 3);
         foreach (var b in bytes)
         {
-            if ((b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') ||
-                b == '-' || b == '_' || b == '.' || b == '~' || b == '/')
+            var keep = (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') ||
+                       b == '-' || b == '_' || b == '.' || b == '~' ||
+                       (b < 0x80 && safe.IndexOf((char)b) >= 0);
+            if (keep)
             {
                 sb.Append((char)b);
             }
