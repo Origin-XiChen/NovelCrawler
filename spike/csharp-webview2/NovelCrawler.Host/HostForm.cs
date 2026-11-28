@@ -363,6 +363,9 @@ internal sealed class HostForm : Form
             case "window:drag":
                 BeginDrag();
                 return null;
+            case "window:resize":
+                BeginResize(GetString(args, "edge"));
+                return null;
             case "shell:open-dir":
                 await OpenDirAsync(GetString(args, "name"));
                 return null;
@@ -492,6 +495,28 @@ internal sealed class HostForm : Form
     {
         NativeMethods.ReleaseCapture();
         NativeMethods.SendMessage(Handle, NativeMethods.WM_NCLBUTTONDOWN, NativeMethods.HTCAPTION, 0);
+    }
+
+    private void BeginResize(string? edge)
+    {
+        if (WindowState != FormWindowState.Normal) return;
+        var hit = edge switch
+        {
+            "left" => HTLEFT,
+            "right" => HTRIGHT,
+            "top" => HTTOP,
+            "top-left" => HTTOPLEFT,
+            "top-right" => HTTOPRIGHT,
+            "bottom" => HTBOTTOM,
+            "bottom-left" => HTBOTTOMLEFT,
+            "bottom-right" => HTBOTTOMRIGHT,
+            _ => 0,
+        };
+        if (hit == 0) return;
+        NativeMethods.ReleaseCapture();
+        var cursor = Cursor.Position;
+        var lParam = unchecked((cursor.Y << 16) | (cursor.X & 0xffff));
+        NativeMethods.SendMessage(Handle, NativeMethods.WM_NCLBUTTONDOWN, hit, lParam);
     }
 
     private void LaunchInstaller(string installerPath)

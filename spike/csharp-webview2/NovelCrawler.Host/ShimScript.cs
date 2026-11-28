@@ -77,6 +77,53 @@ internal static class ShimScript
           };
           const interactive = 'button,a,input,textarea,select,option,[role="button"],[contenteditable="true"]';
           let dragStart = null;
+          // WebView2 子窗口铺满客户区，Form 的 WM_NCHITTEST 收不到边缘命中，
+          // 因此用 6px 透明覆盖层把边缘拖动转成宿主的原生 resize。
+          const EDGE = 6;
+          let maximized = false;
+          let edgeLayer = null;
+          const applyMaximized = (value) => {
+            maximized = Boolean(value);
+            if (edgeLayer) edgeLayer.style.display = maximized ? 'none' : 'block';
+          };
+          call('window:is-maximized').then(applyMaximized, () => {});
+          listeners['window:maximized'].add(applyMaximized);
+          const buildEdgeLayer = () => {
+            if (edgeLayer) return;
+            edgeLayer = document.createElement('div');
+            edgeLayer.id = '__novelcrawler_resize__';
+            edgeLayer.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;z-index:2147483647;pointer-events:none;';
+            const corner = EDGE * 2;
+            const zones = [
+              ['top', 'n-resize', 'left:0;right:0;top:0;height:' + EDGE + 'px'],
+              ['bottom', 's-resize', 'left:0;right:0;bottom:0;height:' + EDGE + 'px'],
+              ['left', 'w-resize', 'top:0;bottom:0;left:0;width:' + EDGE + 'px'],
+              ['right', 'e-resize', 'top:0;bottom:0;right:0;width:' + EDGE + 'px'],
+              ['top-left', 'nwse-resize', 'left:0;top:0;width:' + corner + 'px;height:' + corner + 'px'],
+              ['top-right', 'nesw-resize', 'right:0;top:0;width:' + corner + 'px;height:' + corner + 'px'],
+              ['bottom-left', 'nesw-resize', 'left:0;bottom:0;width:' + corner + 'px;height:' + corner + 'px'],
+              ['bottom-right', 'nwse-resize', 'right:0;bottom:0;width:' + corner + 'px;height:' + corner + 'px'],
+            ];
+            for (const [edge, cursor, css] of zones) {
+              const zone = document.createElement('div');
+              zone.style.cssText = 'position:fixed;pointer-events:auto;cursor:' + cursor + ';' + css;
+              zone.addEventListener('mousedown', (event) => {
+                if (event.button !== 0 || maximized) return;
+                event.preventDefault();
+                event.stopPropagation();
+                dragStart = null;
+                call('window:resize', { edge });
+              }, true);
+              edgeLayer.appendChild(zone);
+            }
+            (document.body || document.documentElement).appendChild(edgeLayer);
+            applyMaximized(maximized);
+          };
+          if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', buildEdgeLayer, { once: true });
+          } else {
+            buildEdgeLayer();
+          }
           const hitTitlebar = (event) => {
             const target = event.target instanceof Element ? event.target : null;
             if (!target || !target.closest('.titlebar')) return false;

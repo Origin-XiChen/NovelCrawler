@@ -26,10 +26,11 @@
 - **宿主级异常与崩溃日志**：UI 线程未处理异常 → 写 `host.log`、弹出带日志尾部的错误框并退出；非 UI 线程异常与未观察 Task 异常只记日志；启动失败对话框同样附日志尾部。WebView2 Runtime 版本、导航失败（`WebErrorStatus`）、Browser/Renderer 进程崩溃都落 `host.log`，便于真机排查。
 - **WebView2 Runtime 检测**：初始化前 `GetAvailableBrowserVersionString()` 探测，缺失时弹中文提示并可一键打开微软官方 Evergreen 下载页，随后退出；安装器在非静默安装结束前也读注册表（HKLM 32 位视图 + HKCU）做提示，静默升级不拦截。
 - **行为对齐**：关闭后台节流；`/app` 内导航放行、站外链接交给系统浏览器；下载落 `Downloads` 并自动避让重名；权限只放行 `clipboard-read`。
+- **边缘缩放**：WebView2 子窗口铺满客户区，Form 的 `WM_NCHITTEST` 收不到边缘命中，导致窗口无法拖动改大小。改为 shim 在页面注入 6px 透明覆盖层（四边 + 四角，带对应 resize 光标），`mousedown` 经 `window:resize` 交给宿主 `ReleaseCapture + WM_NCLBUTTONDOWN(HT*)` 进入系统缩放循环；最大化时隐藏覆盖层、宿主侧也拒绝缩放。实测右边缘 1280→1377、上边缘 840→792（含 y 位移）。
 - **冒烟隔离**：`--data-dir` 必须指向临时目录；默认 `%LOCALAPPDATA%\NovelCrawler-Spike`，不碰真实数据。
 - **CI 试运行（独立 workflow）**：`.github/workflows/csharp-host.yml` 仅在 `spike/csharp-webview2` 分支 push 或手动触发时运行——构建 web + mobile 前端、PyInstaller 后端、自包含 C# 宿主与 NSIS 安装包，产物上传为 artifact（保留 7 天）；不创建 release、不改 `release.yml`。首次运行已通过（run 45989406147，7m30s，artifact 164.6 MB）。
 
-## 验证记录（2026-11-27）
+## 验证记录（2026-11-27 ~ 11-28）
 
 | 项 | 结果 |
 | --- | --- |
@@ -58,6 +59,7 @@
 | 宿主诊断日志 | `host.log` 记录 `webview2 runtime=158.0.4370.45`；正常启动/关闭无异常记录，断言 `runtime/cleanup done/host closed` 全为真 |
 | 安装器冒烟（加入 WebView2 检测后） | 静默安装/卸载 exit 0；`NovelCrawler.exe`/`web`/`backend`/`.novelcrawler`/快捷方式/卸载注册项齐全，卸载后目录、快捷方式、注册项全部清理（安装目录在 `%TEMP%`；仓库内目录仍复现已知 exit 2） |
 | CI 首次试运行 | run 45989406147 成功（7m30s）；步骤 `Pack C# host installer` / `Verify artifact` 均通过；artifact `NovelCrawler-CSharpHost-Setup-1`，164.6 MB，含自包含宿主 + web + backend |
+| 边缘缩放（2026-11-28 修复后） | 真实指针拖动右边缘 1280→1377、上边缘 840→792（y 96→144）；4 个方向的 resize 光标由覆盖层提供；最大化状态覆盖层隐藏；关闭链路日志完整、无残留进程 |
 
 ## 未完成（按优先级）
 
