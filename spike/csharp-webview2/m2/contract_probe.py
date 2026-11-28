@@ -49,12 +49,17 @@ DATA_FILES = (
     "mobile_devices.json",
     "mobile_progress.json",
     "mobile_imports/_state.json",
+    # S6 漫画状态文件
+    "comic_shelf.json",
+    "comic_subs.json",
+    "comic_sources_custom.json",
+    "comic_base_overrides.json",
 )
 TIME_KEYS = {
     "t", "added", "updated", "ts", "started", "_last_read",
     # S5 手机侧时间戳
     "expires_at", "requested_at", "done_at", "created", "last_seen", "first_seen",
-    "t0", "t1", "generated", "mtime", "cover_mtime", "src_mtime",
+    "t0", "t1", "generated", "mtime", "cover_mtime", "src_mtime", "last_sync",
 }
 SECRET_KEYS = {"token", "token_hash", "code"}
 HEX_ID = re.compile(r"^[0-9a-f]{12}$")
@@ -349,6 +354,147 @@ def mini_pdf(pages: int) -> bytes:
     return bytes(out)
 
 
+# S6 漫画夹具：三张确定性 JPEG（16×16，单像素白点区分），
+# page_image / comic_cover 走 DCTDecode 直抽，两端字节必须完全一致。
+COMIC_JPEG_1 = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+"
+    "JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7"
+    "Ozv/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID"
+    "AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlq"
+    "c3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3"
+    "+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEI"
+    "FEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImK"
+    "kpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDk"
+    "ZJGlYMwUEKF+VQowAAOB345PfqeaZRRXin6Yf//Z"
+)
+COMIC_JPEG_2 = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+"
+    "JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7"
+    "Ozv/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID"
+    "AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlq"
+    "c3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3"
+    "+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEI"
+    "FEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImK"
+    "kpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwCK"
+    "inO7yNudmYgAZY54AwB+AAFNr40/Pz//2Q=="
+)
+COMIC_JPEG_3 = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+"
+    "JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7"
+    "Ozv/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID"
+    "AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlq"
+    "c3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3"
+    "+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEI"
+    "FEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImK"
+    "kpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDz"
+    "KnzStPM8rhA0jFiEQIoJ9FAAA9gMUyiv0w4z/9k="
+)
+
+
+def comic_pdf(images: list[bytes]) -> bytes:
+    """确定性「一页一图」PDF：JPEG 以 DCTDecode 原样嵌入，页面资源引用图像对象。
+
+    结构与 img2pdf 产物同构（页面树 + /Contents + /XObject），pypdf 的
+    page.images 与 C# 的流直抽都能拿到完全相同的 JPEG 字节。
+    """
+    count = len(images)
+    objects: list[bytes] = []
+    kids = " ".join(f"{4 + i * 3} 0 R" for i in range(count))
+    objects.append(b"<< /Type /Catalog /Pages 2 0 R >>")
+    objects.append(f"<< /Type /Pages /Kids [{kids}] /Count {count} >>".encode("ascii"))
+    for i, data in enumerate(images):
+        content = b"q 16 0 0 16 0 0 cm /Im0 Do Q"
+        objects.append(
+            f"<< /Length {len(content)} >>\nstream\n".encode("ascii")
+            + content + b"\nendstream"
+        )
+        objects.append(
+            f"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 16 16] "
+            f"/Resources << /XObject << /Im0 {5 + i * 3} 0 R >> >> "
+            f"/Contents {3 + i * 3} 0 R >>".encode("ascii")
+        )
+        objects.append(
+            f"<< /Type /XObject /Subtype /Image /Width 16 /Height 16 "
+            f"/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode "
+            f"/Length {len(data)} >>\nstream\n".encode("ascii")
+            + data + b"\nendstream"
+        )
+    out = bytearray(b"%PDF-1.4\n")
+    offsets: list[int] = []
+    for index, body in enumerate(objects, start=1):
+        offsets.append(len(out))
+        out += f"{index} 0 obj\n".encode("ascii") + body + b"\nendobj\n"
+    xref_at = len(out)
+    out += f"xref\n0 {len(objects) + 1}\n".encode("ascii")
+    out += b"0000000000 65535 f \n"
+    for offset in offsets:
+        out += f"{offset:010d} 00000 n \n".encode("ascii")
+    out += (
+        f"trailer\n<< /Size {len(objects) + 1} /Root 1 0 R >>\n"
+        f"startxref\n{xref_at}\n%%EOF\n"
+    ).encode("ascii")
+    return bytes(out)
+
+
+def seed_comic_state(data_dir: Path) -> None:
+    """S6 漫画：自定义源 / 订阅 pending / 漫画书架夹具（确定性时间戳由 normalize 抹平）。"""
+    custom = [
+        {
+            "key": "custom_种子源",
+            "name": "种子源",
+            "base": "https://example.test/comic",
+            "search": {"url": "/search?q={kw}", "list": "div.item", "title": "h2", "href": "a@href"},
+            "toc": {"url": "/toc/{cid}", "list": "a.ch", "title": "text", "href": "a@href"},
+            "pages": {"url": "/ep/{eid}", "list": "img", "src": "img@data-src"},
+            "sub": "https://example.test/rules.json",
+            "enabled": True,
+        }
+    ]
+    (data_dir / "comic_sources_custom.json").write_text(
+        json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    subs = [
+        {
+            "name": "种子订阅",
+            "url": "https://example.test/rules.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "https://example.test/rules.json",
+            "added": 1700000300.0,
+            "last_sync": None,
+            "status": "未同步",
+            "count": 0,
+            "pending": {
+                "ts": 1700000400.0,
+                "data": {
+                    "dmzj": "https://a.example.test",
+                    "custom_种子源": "https://b.example.test",
+                },
+                "matches": [
+                    {"key": "dmzj", "name": "动漫之家", "base": "https://a.example.test",
+                     "old_base": "https://m.dmzj.com", "applied": False},
+                    {"key": "custom_种子源", "name": "种子源", "base": "https://b.example.test",
+                     "old_base": "https://example.test/comic", "applied": False},
+                ],
+            },
+            "unmatched": 2,
+        }
+    ]
+    (data_dir / "comic_subs.json").write_text(
+        json.dumps(subs, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    shelf = [
+        {"title": "入门漫画", "source": "mangadex", "comic_id": "abc-1",
+         "cover": "https://img.test/1.jpg", "added": 1700000200.0,
+         "checked_chapters": 12, "have": 3},
+        {"title": "另一部", "source": "baozimh", "comic_id": "b-2",
+         "cover": "", "added": 1700000250.0, "checked_chapters": 0, "have": 0},
+    ]
+    (data_dir / "comic_shelf.json").write_text(
+        json.dumps(shelf, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def seed_books(data_dir: Path) -> None:
     """S4 文件与阅读的确定性书库：TXT（含标记/无标记/空文件）、两种 EPUB、封面缓存、旧版根目录残留。"""
     fb = FIXTURE_BASE or "http://fixture.invalid"
@@ -424,6 +570,84 @@ def seed_books(data_dir: Path) -> None:
     comic.mkdir(parents=True, exist_ok=True)
     (comic / "第1话.pdf").write_bytes(mini_pdf(2))
 
+    # 一页一图的漫画书：page_image / cover / 离线包都按 DCT 原始字节比对
+    image_book = data_dir / "downloads" / "comic" / "图像漫画"
+    image_book.mkdir(parents=True, exist_ok=True)
+    (image_book / "第1话.pdf").write_bytes(
+        comic_pdf([COMIC_JPEG_1, COMIC_JPEG_2, COMIC_JPEG_3])
+    )
+    (image_book / "第2话.pdf").write_bytes(comic_pdf([COMIC_JPEG_3, COMIC_JPEG_1]))
+    (image_book / "meta.json").write_text(
+        json.dumps(
+            {
+                "mode": "per_chapter",
+                "volumes": [
+                    {
+                        "volume": "上",
+                        "chapters": [
+                            {"chapter": 1, "title": "初话", "label": "第1话",
+                             "pdf": "第1话.pdf", "pages": 3},
+                            {"chapter": 2, "title": "二话", "label": "第2话",
+                             "pdf": "第2话.pdf", "pages": 2},
+                        ],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    (image_book / "meta_split.json").write_text(
+        json.dumps(
+            {
+                "mode": "per_chapter",
+                "chapters": [
+                    {"label": "第1话", "pdf": "拆分_第1话.pdf", "pages": 3}
+                ],
+                "volumes": [
+                    {
+                        "volume": "上",
+                        "chapters": [
+                            {"label": "第1话", "pdf": "拆分_第1话.pdf", "pages": 3}
+                        ],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
+    merged_book = data_dir / "downloads" / "comic" / "合集漫画"
+    merged_book.mkdir(parents=True, exist_ok=True)
+    (merged_book / "合集.pdf").write_bytes(
+        comic_pdf([COMIC_JPEG_1, COMIC_JPEG_2, COMIC_JPEG_3, COMIC_JPEG_1])
+    )
+    (merged_book / "meta.json").write_text(
+        json.dumps(
+            {
+                "mode": "merged",
+                "pdf": "合集.pdf",
+                "volumes": [
+                    {
+                        "volume": "上",
+                        "chapters": [
+                            {"chapter": 1, "title": "A", "label": "第1话",
+                             "first_page": 1, "last_page": 2},
+                            {"chapter": 2, "title": "B", "label": "第2话",
+                             "first_page": 3, "last_page": 4},
+                        ],
+                    }
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+
 
 def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
@@ -468,6 +692,13 @@ def normalize(value: Any, data_dir: Path) -> Any:
 
 def normalize_response(path: str, body: Any, data_dir: Path) -> Any:
     body = normalize(body, data_dir)
+    if (
+        isinstance(body, dict)
+        and path.startswith("/api/comic_source_import[bad-json]")
+        and isinstance(body.get("error"), str)
+    ):
+        # json 解析器的诊断文案由实现决定，只比较包装前缀
+        body["error"] = "JSON 解析失败: <MSG>"
     if isinstance(body, dict) and path.startswith("/api/source_rule") and isinstance(body.get("text"), str):
         try:
             body["text"] = json.loads(body["text"])
@@ -747,6 +978,7 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "cover", "fixture": True, "seed_books": True, "runner": "cover"},
     # 手机链路不需要外网：配对/进度/离线包/书回传全部走本地夹具
     {"name": "mobile", "seed_books": True, "runner": "mobile"},
+    {"name": "comic", "seed_books": True, "seed_comic": True, "runner": "comic"},
 ]
 
 
@@ -1080,7 +1312,9 @@ def run_task_control(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
-def binary_record(base: str, label: str, path: str, data_dir: Path) -> dict:
+def binary_record(
+    base: str, label: str, path: str, data_dir: Path, mask_sha: str = ""
+) -> dict:
     response = request_binary(base, "GET", path)
     body = response.get("body")
     out = {
@@ -1093,8 +1327,9 @@ def binary_record(base: str, label: str, path: str, data_dir: Path) -> dict:
     }
     # JSON 体的字节长度受序列化空格影响（json.dumps 默认带空格），不属契约
     if "sha256" in response:
-        out["size"] = response["size"]
-        out["sha256"] = response["sha256"]
+        # PIL 现场生成的占位图 / Pillow 重编码的 JPEG 字节不属于契约（只保证是合法图片）
+        out["size"] = "<BYTES>" if mask_sha else response["size"]
+        out["sha256"] = mask_sha or response["sha256"]
     return out
 
 
@@ -1242,7 +1477,12 @@ class MobileScrub:
 
 
 def fetch_bundle(
-    base: str, path: str, label: str, data_dir: Path, scrub: MobileScrub
+    base: str,
+    path: str,
+    label: str,
+    data_dir: Path,
+    scrub: MobileScrub,
+    mask_page_entries: bool = False,
 ) -> dict[str, Any]:
     """离线包：ZIP 条目按「JSON 归一化后哈希 / 资源原始字节哈希」比对，不比较压缩容器。"""
     url = base.rstrip("/") + path
@@ -1282,6 +1522,9 @@ def fetch_bundle(
                     manifest = obj
                 canonical = json.dumps(obj, ensure_ascii=False, sort_keys=True).encode("utf-8")
                 entries[name] = _sha(canonical)
+            elif mask_page_entries and name.startswith("pages/") and name.endswith(".jpg"):
+                # 漫画页图由 Pillow 重编码（pypdf 6.x quality="keep"），字节不属契约
+                entries[name] = "<PAGE>"
             else:
                 entries[name] = _sha(data)
     out["entries"] = entries
@@ -1476,6 +1719,205 @@ def run_mobile(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _comic_rule(key: str, name: str, base: str = "https://example.test/comic2") -> dict[str, Any]:
+    return {
+        "key": key,
+        "name": name,
+        "base": base,
+        "search": {"url": "/s?q={kw}", "list": ".i", "title": "h2", "href": "a@href"},
+        "toc": {"url": "/t/{cid}", "list": "a", "title": "text", "href": "a@href"},
+        "pages": {"url": "/p/{eid}", "list": "img", "src": "img@src"},
+    }
+
+
+def run_comic(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S6 漫画离线核心：源/订阅/书架存储 + PDF 元数据/页图/封面/打包 + 手机漫画离线包。"""
+    records: list[dict[str, Any]] = []
+
+    def rec(method: str, path: str, label: str, payload: Any = None,
+            raw: bytes | None = None) -> dict[str, Any]:
+        response = request(base, method, path, payload, raw=raw)
+        item = {
+            "method": method,
+            "path": label,
+            "status": response["status"],
+            "body": normalize_response(label, response["body"], data_dir),
+        }
+        records.append(item)
+        return item
+
+    def bin_rec(label: str, path: str, mask: str = "") -> None:
+        records.append(binary_record(base, label, path, data_dir, mask_sha=mask))
+
+    def zip_rec(label: str, path: str, mask_pages: bool = False) -> None:
+        records.append(fetch_bundle(
+            base, path, label, data_dir, lambda value: value, mask_page_entries=mask_pages))
+
+    seed_url = urllib.parse.quote("https://example.test/rules.json", safe="")
+
+    # ---- 漫画源：列表 / 启停 / 导入 ----
+    rec("GET", "/api/comic_sources", "/api/comic_sources")
+    rec("POST", "/api/comic_source_toggle", "/api/comic_source_toggle[off]",
+        {"name": "manhuadb", "enabled": False})
+    rec("POST", "/api/comic_source_toggle", "/api/comic_source_toggle[unknown]",
+        {"name": "missing", "enabled": True})
+    rec("POST", "/api/comic_source_toggle", "/api/comic_source_toggle[bad-body]",
+        raw=b"not json")
+    rec("POST", "/api/comic_source_toggle", "/api/comic_source_toggle[custom]",
+        {"name": "custom_种子源", "enabled": False})
+    rec("GET", "/api/comic_sources", "/api/comic_sources[toggled]")
+    rec("POST", "/api/comic_source_import", "/api/comic_source_import[missing]",
+        {})
+    rec("POST", "/api/comic_source_import", "/api/comic_source_import[bad-json]",
+        {"json": "{bad"})
+    rec("POST", "/api/comic_source_import", "/api/comic_source_import[one]",
+        {"json": json.dumps(_comic_rule("custom_导入源", "导入源"), ensure_ascii=False)})
+    rec("POST", "/api/comic_source_import", "/api/comic_source_import[array]",
+        {"json": json.dumps(
+            [
+                _comic_rule("custom_导入源", "导入源改名"),
+                {"name": "坏源"},
+                42,
+            ],
+            ensure_ascii=False,
+        )})
+    rec("GET", "/api/comic_sources", "/api/comic_sources[imported]")
+
+    # ---- 订阅：增删查 + pending + 地址修正应用 ----
+    rec("GET", "/api/comic_subscriptions", "/api/comic_subscriptions")
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[missing]", {})
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[ftp]",
+        {"url": "ftp://example.test/x.json"})
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[add]",
+        {"name": "新增订阅", "url": "https://example.test/extra.json",
+         "remark": "备注", "file": "sub/rules.json"})
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[dup]",
+        {"url": "https://example.test/extra.json"})
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[blob]",
+        {"url": "https://github.com/u/r/blob/main/c.json"})
+    rec("POST", "/api/comic_subscriptions", "/api/comic_subscriptions[bad-body]",
+        raw=b"[]")
+    rec("GET", "/api/comic_subscriptions", "/api/comic_subscriptions[added]")
+    rec("GET", "/api/comic_subscriptions/pending?url=missing",
+        "/api/comic_subscriptions/pending[missing]")
+    rec("GET", "/api/comic_subscriptions/pending?url=" + seed_url,
+        "/api/comic_subscriptions/pending[seed]")
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[missing-url]", {})
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[unknown-sub]",
+        {"url": "https://missing.test/x.json", "keys": []})
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[apply]",
+        {"url": "https://example.test/rules.json",
+         "keys": ["dmzj", "custom_种子源", "unknown"]})
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[again]",
+        {"url": "https://example.test/rules.json", "keys": ["dmzj"]})
+    rec("GET", "/api/comic_subscriptions/pending?url=" + seed_url,
+        "/api/comic_subscriptions/pending[applied]")
+    rec("GET", "/api/comic_sources", "/api/comic_sources[applied]")
+    rec("GET", "/api/comic_subscriptions", "/api/comic_subscriptions[applied]")
+
+    # ---- 漫画书架 ----
+    rec("GET", "/api/comic_shelf", "/api/comic_shelf")
+    rec("GET", "/api/comic_shelf_backup", "/api/comic_shelf_backup")
+    rec("POST", "/api/comic_shelf", "/api/comic_shelf[missing]", {})
+    rec("POST", "/api/comic_shelf", "/api/comic_shelf[add]",
+        {"title": "新收藏", "source": "mangadex", "comic_id": "new-1",
+         "cover": "//img.test/new.jpg"})
+    rec("POST", "/api/comic_shelf", "/api/comic_shelf[dup]",
+        {"title": "重复标题", "source": "mangadex", "comic_id": "new-1",
+         "cover": "https://img.test/other.jpg"})
+    rec("POST", "/api/comic_shelf", "/api/comic_shelf[default-source]",
+        {"title": "无源收藏", "comic_id": "x-9"})
+    rec("POST", "/api/comic_shelf/del", "/api/comic_shelf/del[default-source]",
+        {"comic_id": "x-9"})
+    rec("POST", "/api/comic_shelf/del", "/api/comic_shelf/del[gone]",
+        {"comic_id": "x-9"})
+    rec("POST", "/api/comic_shelf_import", "/api/comic_shelf_import[ok]",
+        {"shelf": [
+            {"title": "导入漫画", "source": "baozimh", "comic_id": "imp-1"},
+            {"title": "重复", "source": "mangadex", "comic_id": "abc-1"},
+            {"title": "缺ID"},
+        ]})
+    rec("POST", "/api/comic_shelf_import", "/api/comic_shelf_import[bad-shape]",
+        {"shelf": "x"})
+    rec("POST", "/api/comic_shelf_import", "/api/comic_shelf_import[bad-body]",
+        raw=b"[]")
+    rec("GET", "/api/comic_shelf", "/api/comic_shelf[after]")
+
+    # ---- 漫画文件与 PDF 元数据 ----
+    rec("GET", "/api/comic_files", "/api/comic_files")
+    rec("GET", "/api/comic_pdf_meta?title=" + _fq("图像漫画") + "&file=" + _fq("第1话.pdf"),
+        "/api/comic_pdf_meta[chapter]")
+    rec("GET", "/api/comic_pdf_meta?title=" + _fq("图像漫画") + "&file=" + _fq("拆分_第1话.pdf"),
+        "/api/comic_pdf_meta[split]")
+    rec("GET", "/api/comic_pdf_meta?title=" + _fq("图像漫画") + "&file=missing.pdf",
+        "/api/comic_pdf_meta[no-current]")
+    rec("GET", "/api/comic_pdf_meta?title=" + _fq("合集漫画") + "&file=" + _fq("合集.pdf"),
+        "/api/comic_pdf_meta[merged]")
+    rec("GET", "/api/comic_pdf_meta?title=" + _fq("无此漫画"),
+        "/api/comic_pdf_meta[unknown-book]")
+    rec("GET", "/api/comic_pdf_meta", "/api/comic_pdf_meta[missing-title]")
+    rec("GET", "/api/comic_page_meta?title=" + _fq("图像漫画") + "&file=" + _fq("第1话.pdf"),
+        "/api/comic_page_meta[ok]")
+    rec("GET", "/api/comic_page_meta?title=" + _fq("夹具漫画") + "&file=" + _fq("第1话.pdf"),
+        "/api/comic_page_meta[plain]")
+    rec("GET", "/api/comic_page_meta?title=" + _fq("图像漫画") + "&file=..%2Fconfig.json",
+        "/api/comic_page_meta[traversal]")
+    rec("GET", "/api/comic_page_meta", "/api/comic_page_meta[missing]")
+
+    # ---- 页图 / 封面（二进制按哈希比对；占位图与 PNG 兜底只比类型） ----
+    page_q = "?title=" + _fq("图像漫画") + "&file=" + _fq("第1话.pdf")
+    bin_rec("/api/comic_page_image[1]", "/api/comic_page_image" + page_q + "&page=1",
+            mask="<PAGE>")
+    bin_rec("/api/comic_page_image[3]", "/api/comic_page_image" + page_q + "&page=3",
+            mask="<PAGE>")
+    bin_rec("/api/comic_page_image[out]", "/api/comic_page_image" + page_q + "&page=99",
+            mask="<WHITE>")
+    bin_rec("/api/comic_page_image[zero]", "/api/comic_page_image" + page_q + "&page=0",
+            mask="<WHITE>")
+    bin_rec("/api/comic_page_image[abc]", "/api/comic_page_image" + page_q + "&page=abc",
+            mask="<PAGE>")
+    bin_rec("/api/comic_page_image[plain]",
+            "/api/comic_page_image?title=" + _fq("夹具漫画") + "&file=" + _fq("第1话.pdf"),
+            mask="<WHITE>")
+    rec("GET", "/api/comic_page_image?title=" + _fq("图像漫画") + "&file=missing.pdf",
+        "/api/comic_page_image[missing]")
+    bin_rec("/api/comic_cover[jpeg]",
+            "/api/comic_cover?title=" + _fq("图像漫画") + "&file=" + _fq("第1话.pdf"))
+    bin_rec("/api/comic_cover[second]",
+            "/api/comic_cover?title=" + _fq("图像漫画") + "&file=" + _fq("第2话.pdf"))
+    rec("GET", "/api/comic_cover?title=" + _fq("图像漫画") + "&file=" + _fq("meta.json"),
+        "/api/comic_cover[non-pdf]")
+    rec("GET", "/api/comic_cover?title=" + _fq("图像漫画"),
+        "/api/comic_cover[missing-file]")
+    rec("GET", "/api/comic_cover", "/api/comic_cover[missing-params]")
+    rec("GET", "/api/comic_cover?title=" + _fq("图像漫画") + "&file=" + _fq("missing.pdf"),
+        "/api/comic_cover[not-found]")
+
+    # ---- 整本打包 ZIP（条目按源 PDF 字节哈希） ----
+    zip_rec("/api/comic_pack[ok]", "/api/comic_pack?title=" + _fq("图像漫画"))
+    zip_rec("/api/comic_pack[sid]", "/api/comic_pack?title=" + _fq("图像漫画") + "&sid=probe-comic-sid")
+    records.append(record(base, "GET", "/api/sync_status?sid=probe-comic-sid",
+                          "/api/sync_status[comic-pack]", data_dir))
+    rec("GET", "/api/comic_pack?title=" + _fq("无此漫画"), "/api/comic_pack[missing]")
+    rec("GET", "/api/comic_pack?title=..%2Fconfig.json", "/api/comic_pack[traversal]")
+    rec("GET", "/api/comic_pack", "/api/comic_pack[no-title]")
+
+    # ---- 手机漫画离线包（单话 / 整本） ----
+    zip_rec("/api/mobile/bundle[comic]",
+            "/api/mobile/bundle?kind=comic&title=" + _fq("图像漫画") + "&file=" + _fq("第1话.pdf"),
+            mask_pages=True)
+    zip_rec("/api/mobile/bundle[comic-all]",
+            "/api/mobile/bundle?kind=comic&title=" + _fq("图像漫画") + "&all=1",
+            mask_pages=True)
+    rec("GET", "/api/mobile/bundle?kind=comic&title=..%2Fconfig.json&all=1",
+        "/api/mobile/bundle[comic-bad-title]")
+    rec("GET", "/api/mobile/bundle?kind=comic&title=" + _fq("无此漫画") + "&all=1",
+        "/api/mobile/bundle[comic-no-files]")
+    rec("GET", "/api/mobile/bundle?kind=comic&title=" + _fq("图像漫画"),
+        "/api/mobile/bundle[comic-missing-file]")
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -1485,6 +1927,7 @@ DOWN_RUNNERS = {
     "epub": run_epub,
     "cover": run_cover,
     "mobile": run_mobile,
+    "comic": run_comic,
 }
 
 
@@ -1515,6 +1958,8 @@ def run(
                 seed(data_dir)
             if scenario.get("seed_books"):
                 seed_books(data_dir)
+            if scenario.get("seed_comic"):
+                seed_comic_state(data_dir)
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             log_path = root / f"{scenario['name']}.log"

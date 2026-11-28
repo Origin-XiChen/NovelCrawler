@@ -37,7 +37,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 已完成（2026-11-28，book/online_read/download_txt/download_epub/task_control 契约 MATCH） |
 | S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 已完成（2026-11-28，files/read/epub/cover 契约 MATCH；`epub_online*` 暂缓，随 S7 评估） |
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
-| S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | 待评估（PDF 依赖） |
+| S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | S6a 已完成（2026-11-28，comic 契约 MATCH）；S6b 网络漫画接口待做 |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |
 | S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
@@ -108,6 +108,26 @@ source_candidates.json
   （`ListDevices` 曾因此 500，需 `DeepClone()`）。
 - 差距：`kind=comic` 离线包未实现，交 Host 反代（S6）；PIL 生成封面未移植（无源封面时 `has_cover=false`，
   探针用预置封面规避）；二维码 `pin`/`ssh` 参数暂为空串（S8）。
+
+### S6 实现注记（2026-11-28）
+
+- 路由（S6a 离线核心，18 条）：`/api/comic_sources`、`/api/comic_source_toggle`、`/api/comic_source_import`、
+  `/api/comic_subscriptions`（GET/POST）、`/api/comic_subscriptions/pending`（GET/POST，url 走 query）、
+  `/api/comic_base_apply`、`/api/comic_shelf`（GET/POST）、`/api/comic_shelf/del`、`/api/comic_shelf_import`、
+  `/api/comic_shelf_backup`、`/api/comic_files`、`/api/comic_pdf_meta`、`/api/comic_page_meta`、
+  `/api/comic_page_image`、`/api/comic_cover`、`/api/comic_pack`，以及 `/api/mobile/bundle?kind=comic`（单话 + `all=1`）。
+- 代码：`Comic/ComicSources.cs`（10 个内置源、启停状态、自定义规则导入与键名清洗）、`Comic/ComicSubs.cs`
+  （4 条默认订阅、GitHub `/blob/` 直链改写、地址修正应用）、`Comic/ComicShelf.cs`（added 倒序、
+  source+comic_id 去重）、`Comic/PdfImages.cs`（PDF 对象扫描 + `/Kids` 页序 + DCT 直通，非 JPEG 页/越界回退
+  内置白页 JPEG）、`Comic/ComicBundles.cs`（离线包 manifest 对齐 `novel/mobile_bundle.py`，页图 ZIP_STORED）、
+  `ComicApi.cs`（路由处理器）。
+- 封面：`PdfImages.ExtractFirstImage` 移植 `novel/pdfcover.py`（Flate + PNG/TIFF 预测器、CMYK/灰度转 RGB、
+  纯托管 PNG 重建），封面二进制按哈希比对一致。
+- 契约：comic 场景 75 请求——源启停/导入、订阅增删查与地址修正、书架 CRUD/导入、PDF 元数据与页数、
+  页图/封面二进制、整本 ZIP（条目按源 PDF 字节哈希）、手机漫画离线包（manifest 归一化哈希 + 页图掩码），MATCH。
+- 取舍：S6b（漫画搜索/目录/图片代理/下载/进度/刷新/测源、书源仓库探测）依赖公网站点，留到网络漫画切片；
+  PDF 解析仅覆盖经典 xref + 明文对象（本项目 img2pdf 产物即此形态），对象流/加密 PDF 不支持；整文件读入内存，
+  超大 PDF 需后续流式化；非 JPEG 页图用内置白页 JPEG 占位（Python 走 PIL 重编码，探针已掩码）。
 
 ### 已知取舍
 

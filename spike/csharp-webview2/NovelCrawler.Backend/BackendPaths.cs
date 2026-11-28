@@ -5,20 +5,30 @@ public sealed class BackendPaths
     public string DataDir { get; }
     public string DefaultOut { get; }
     public string NovelOutDir { get; }
+    public string ComicOutDir { get; }
     public string ConfigPath { get; }
     public string ShelfPath { get; }
     public string ProgressPath { get; }
     public string NotesPath { get; }
+    public string ComicShelfPath { get; }
+    public string ComicSubsPath { get; }
+    public string ComicCustomSourcesPath { get; }
+    public string ComicBaseOverridesPath { get; }
 
     public BackendPaths(string dataDir)
     {
         DataDir = Path.GetFullPath(dataDir);
         DefaultOut = Path.Combine(DataDir, "downloads");
         NovelOutDir = Path.Combine(DefaultOut, "novel");
+        ComicOutDir = Path.Combine(DefaultOut, "comic");
         ConfigPath = Path.Combine(DataDir, "config.json");
         ShelfPath = Path.Combine(DataDir, "bookshelf.json");
         ProgressPath = Path.Combine(DataDir, "reading_progress.json");
         NotesPath = Path.Combine(DataDir, "notes.json");
+        ComicShelfPath = Path.Combine(DataDir, "comic_shelf.json");
+        ComicSubsPath = Path.Combine(DataDir, "comic_subs.json");
+        ComicCustomSourcesPath = Path.Combine(DataDir, "comic_sources_custom.json");
+        ComicBaseOverridesPath = Path.Combine(DataDir, "comic_base_overrides.json");
         Directory.CreateDirectory(DataDir);
     }
 }

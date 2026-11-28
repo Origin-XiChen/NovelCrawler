@@ -8,6 +8,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Http;
+using NovelCrawler.Backend.Comic;
 using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Mobile;
 using NovelCrawler.Backend.Reading;
@@ -15,7 +16,7 @@ using NovelCrawler.Backend.Search;
 
 namespace NovelCrawler.Backend;
 
-public sealed class ApiRouter
+public sealed partial class ApiRouter
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -61,6 +62,9 @@ public sealed class ApiRouter
     private readonly MobileProgressStore _mobileProgress;
     private readonly MobileSync _mobileSync;
     private readonly MobileBundle _mobileBundle;
+    private readonly ComicSources _comicSources;
+    private readonly ComicSubs _comicSubs;
+    private readonly ComicShelf _comicShelf;
     private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
     private readonly object _tocGate = new();
@@ -89,6 +93,9 @@ public sealed class ApiRouter
         _mobileProgress = new MobileProgressStore(paths);
         _mobileSync = new MobileSync(paths, _files);
         _mobileBundle = new MobileBundle(_covers);
+        _comicSources = new ComicSources(paths, _config);
+        _comicSubs = new ComicSubs(paths, _comicSources);
+        _comicShelf = new ComicShelf(paths);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -163,6 +170,25 @@ public sealed class ApiRouter
                 "/api/mobile/sync/ack" when method == "POST" => await MobileSyncAckAsync(context),
                 "/api/mobile/sync/import" when method == "POST" => await MobileSyncImportAsync(context),
                 "/api/mobile/sync/discard" when method == "POST" => await MobileSyncDiscardAsync(context),
+                "/api/comic_sources" when method == "GET" => await ComicSourcesAsync(context),
+                "/api/comic_source_toggle" when method == "POST" => await ComicToggleAsync(context),
+                "/api/comic_source_import" when method == "POST" => await ComicImportAsync(context),
+                "/api/comic_subscriptions" when method == "GET" => await ComicSubsListAsync(context),
+                "/api/comic_subscriptions" when method == "POST" => await ComicSubsAddAsync(context),
+                "/api/comic_subscriptions/pending" when method == "GET" => await ComicSubsPendingAsync(context),
+                "/api/comic_subscriptions/pending" when method == "POST" => await ComicSubsPendingAsync(context),
+                "/api/comic_base_apply" when method == "POST" => await ComicBaseApplyAsync(context),
+                "/api/comic_shelf" when method == "GET" => await ComicShelfGetAsync(context),
+                "/api/comic_shelf" when method == "POST" => await ComicShelfAddAsync(context),
+                "/api/comic_shelf/del" when method == "POST" => await ComicShelfDelAsync(context),
+                "/api/comic_shelf_import" when method == "POST" => await ComicShelfImportAsync(context),
+                "/api/comic_shelf_backup" when method == "GET" => await ComicShelfBackupAsync(context),
+                "/api/comic_files" when method == "GET" => await ComicFilesAsync(context),
+                "/api/comic_pdf_meta" when method == "GET" => await ComicPdfMetaAsync(context),
+                "/api/comic_page_meta" when method == "GET" => await ComicPageMetaAsync(context),
+                "/api/comic_page_image" when method == "GET" => await ComicPageImageAsync(context),
+                "/api/comic_cover" when method == "GET" => await ComicCoverAsync(context),
+                "/api/comic_pack" when method == "GET" => await ComicPackAsync(context),
                 _ => false,
             };
             return handled;
@@ -1918,8 +1944,8 @@ public sealed class ApiRouter
     {
         var kind = FirstQuery(context, "kind").Trim().ToLowerInvariant();
         if (kind.Length == 0) kind = "novel";
-        // 漫画离线包（PDF 逐页出图）随 S6 迁移，暂交 Host 层代理
-        if (kind == "comic") return false;
+        // 漫画离线包（PDF 逐页出图）
+        if (kind == "comic") return await ComicMobileBundleAsync(context);
         var sid = FirstQuery(context, "sid").Trim();
         if (sid.Length > 64) sid = sid[..64];
         var rules = _config.LoadSettings()["clean_rules"] as JsonArray ?? new JsonArray();

@@ -65,6 +65,7 @@
 | M2 S3 下载/导出契约（2026-11-28） | 夹具书页（详情/h1/og:image/简介/全部章节）+ 三章正文 + 封面，覆盖 `/api/book`（缓存命中）、`/api/online_read`（章节范围/非数字 ch）、TXT 下载（断点续传第二次补齐、任务面板/历史/书架）、EPUB 并发 2、TXT→EPUB 转换、任务控制（pause/resume/stop/switch_local/坏参数/缺任务），13 场景全部 **MATCH**。过程中修掉：TXT 写出须 CRLF（对齐 Python 文本模式）；转换器读 TXT 需通用换行归一（段尾残留 `\r` 进 EPUB）；EPUB `content.opf` 的 uuid 与 `dcterms:modified` 是运行时值，探针掩码后比对（章节 xhtml 按归一化文本哈希）。 |
 | M2 S4 文件与阅读契约（2026-11-28） | 夹具书库：有标记/无标记/空 TXT、旧版根目录残留、缓存封面、两种 EPUB（NCX 两级分卷 + EPUB3 cover-image + 外部样式表 @import/字体/url + img/audio/video/source/svg/跨章链接/事件属性/`javascript:` href + GBK 章节；单文件旧版按 `<h2 id="cN">` 拆章）。覆盖 `/api/files`（旧目录合并/封面探测）、`/api/read_meta`、`/api/read`（越界/非数字 ch/清洗规则）、`/api/epub_meta`（分卷/路径）、`/api/epub_read`（越界 500 文案/GBK 回退）、`/api/epub_asset`（图片/字体/css/octet-stream/缺失 404/穿越 500/二进制头）、`/api/cover`（非 http、非白名单 scheme、缺主机、回环、localhost、无法解析、夹具回环全部 400）、`/api/book_cover`（缓存/EPUB 内嵌/404），17 场景全量 **MATCH**。探针新增二进制录制（状态/类型/缓存策略/哈希，JSON 体不比字节长度）。已知差距：`/api/cover` 的 401/403 验证中心 cookie 兜底未迁移（`novel.verify` 随 S7）；PIL 生成封面仍未移植；`epub_online*` 暂缓。 |
 | M2 S5 手机契约（2026-11-28） | 手机全链路 83 请求：配对（bad-base/主机覆盖/默认/坏码/坏设备/未知码/成功后重放/坏 JSON）、Bearer 心跳与坏令牌、设备列表、mobile progress 合并与按书过滤、catalog（TXT/EPUB 章节数 + 漫画页数）、离线包（txt 两次命中缓存/epub/旧版根目录/空文件/未知 kind/404/穿越/缺参；ZIP 按条目哈希 + manifest 结构比对）、书回传（上传/覆盖/同内容 existed/改名「（手机）」/丢弃/坏名/空体/坏 JSON/404）、sync 会话与任务、设备撤销（单台/缺失/全部）+ 12×401→429 限流，18 场景全量 **MATCH**。修复两处 C# 崩溃：`ListDevices` 把已挂父节点的 `JsonObject` 再 Add（`node already has a parent`）、打包前预创建空 tmp 触发 `ZipFile.Open(Create)` 的 CreateNew 拒绝；夹具 mini PDF 对象编号错位导致 pypdf 记 0 页。已知差距：`kind=comic` 离线包交 Host 反代（S6）；PIL 生成封面未移植（探针预置 `.covers` 规避）；`pin`/`ssh` 参数暂为空（S8）。 |
+| M2 S6a 漫画契约（2026-11-28） | 漫画离线核心 75 请求：源列表/启停/导入（单条/数组/坏 JSON/非对象条目）、订阅增删查与待应用地址、地址修正应用（内置源写 overrides、自定义规则改 base）、书架 CRUD/导入/备份、`comic_files`（PDF 大小/封面 URL）、`comic_pdf_meta`（分话/拆分/合并/无 current/未知书）、`comic_page_meta`（页数/穿越/缺失）、`comic_page_image`（第 1/3 页、越界/0/非数字、无图白页）、`comic_cover`（JPEG 直嵌哈希/非 PDF/缺失）、`comic_pack`（条目按源 PDF 字节哈希、sid 任务）、手机漫画离线包（单话/整本 manifest 归一化哈希 + 页图掩码），19 场景全量 **MATCH**。过程中修掉：`/api/comic_shelf/del` 误挂到 `/api/comic_shelf` DELETE 导致删除失效；`comic_pack` 用系统临时目录被本机安全策略拒绝（改落数据目录）；`ResolveComicPdf` 静态辅助误用不存在路径属性。已知差距：网络漫画接口（搜索/目录/图片代理/下载/刷新/测源、仓库探测）留 S6b；PDF 仅解析经典 xref + 明文对象；非 JPEG 页图用内置白页 JPEG 占位。 |
 
 ## 未完成（按优先级）
 
@@ -75,14 +76,15 @@
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
-1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有十八场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
+1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有十九场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile/comic）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
 2. ~~第一刀（S0+S1，存储层）~~（已完成，2026-11-28）：`NovelCrawler.Backend` 实现 ping/settings(GET/POST)/sources CRUD/source_toggle/source_rule/shelf CRUD/import/backup/reading_progress/notes，C# 侧六个契约场景与 Python 基线 **完全 MATCH**（含错误文案、字段顺序、落盘文件结构）。
 3. ~~第二刀（S2，搜索）~~（已完成，2026-11-28）：`/api/search*` 五条路由已实现（HttpFetcher/Fuzzy/TitleClean/HtmlSearchParser/JsonPathLite/SearchService/SearchTasks）。夹具覆盖 GBK、POST、链接回退、空结果、拒连；sync + async 两场景与 Python 基线 **MATCH**。拼音反查（pypinyin 可选依赖）暂未移植。
 4. ~~第三刀（S3，下载/导出）~~（已完成，2026-11-28）：实现 `Download/`（Downloader/DownloadTasks/Converter/BookDetail/BookFiles/Covers/EpubWriter/HtmlBookParser/TaskLog），接管 `/api/book`、`/api/online_read`、`/api/download`、`/api/status`、`/api/tasks_active`、`/api/tasks_all`、`/api/task_control`、`/api/task_history`、`/api/convert`；五场景与 Python 基线 **MATCH**。已知差距：PIL 本地封面生成未移植（无外链封面时不出图）；书源 `render`（Playwright）目录抓取按静态回退。
 5. Kestrel 内部路由 + 未迁移路由继续反代 Python；全部迁完再拆 Python。Host 集成时 **`POST /api/settings` 暂不接管**（Python 侧带 TLS/隧道副作用，S8 再迁）。
 6. ~~第四刀（S4，文件与阅读）~~（已完成，2026-11-28）：实现 `Reading/`（PyPath/PyQuote、TxtBookReader、EpubReader、HtmlExtract）并扩展 `CoverStore`（has_cover/内嵌封面/content_type），接管 `/api/files`、`/api/read_meta`、`/api/read`、`/api/epub_meta`、`/api/epub_read`、`/api/epub_asset`、`/api/cover`、`/api/book_cover`；四场景与 Python 基线 **MATCH**（全量十七场景回归 MATCH）。已知差距：`/api/cover` 验证中心 cookie 兜底未迁移；PIL 生成封面未移植；`epub_online*` 暂缓（依赖公网直链与临时缓存，随 S7 评估）。
-7. ~~第五刀（S5，手机侧）~~（已完成，2026-11-28）：实现 `Mobile/`（MobileAuth 配对/令牌、MobileSync 暂存与导入、MobileBundle 离线包 v2、SyncSessions 会话任务、NetInfo 网卡、PdfPageCounter）并接管 `/api/mobile/*` 全部已迁路由与 `/api/sync_status`；mobile 场景（83 请求）与 Python 基线 **MATCH**（全量十八场景回归 MATCH）。已知差距：`kind=comic` 离线包交 Host 反代（S6）；PIL 生成封面未移植（探针预置 `.covers` 规避）；二维码 `pin`/`ssh` 暂为空（S8）。下一步：S6 漫画（搜索/目录/页图/PDF/离线包）评估。
-8. 高难点单独评估：Playwright 验证中心、漫画/PDF、OPDS、TLS/sshd/隧道/WebRTC。
+7. ~~第五刀（S5，手机侧）~~（已完成，2026-11-28）：实现 `Mobile/`（MobileAuth 配对/令牌、MobileSync 暂存与导入、MobileBundle 离线包 v2、SyncSessions 会话任务、NetInfo 网卡、PdfPageCounter）并接管 `/api/mobile/*` 全部已迁路由与 `/api/sync_status`；mobile 场景（83 请求）与 Python 基线 **MATCH**（全量十八场景回归 MATCH）。已知差距：`kind=comic` 离线包交 Host 反代（S6）；PIL 生成封面未移植（探针预置 `.covers` 规避）；二维码 `pin`/`ssh` 暂为空（S8）。
+8. ~~第六刀（S6a，漫画离线核心）~~（已完成，2026-11-28）：实现 `Comic/`（ComicSources 源与自定义规则、ComicSubs 订阅与地址修正、ComicShelf 书架、PdfImages PDF 页图/封面提取、ComicBundles 离线包）与 `ComicApi.cs`，接管 18 条漫画路由与 `/api/mobile/bundle?kind=comic`；comic 场景（75 请求）与 Python 基线 **MATCH**（全量十九场景回归 MATCH）。已知差距：S6b 网络漫画接口（搜索/目录/图片代理/下载/刷新/测源、仓库探测）待做；PDF 仅支持经典 xref + 明文对象；非 JPEG 页图用内置白页 JPEG 占位。
+9. 高难点单独评估：Playwright 验证中心、漫画网络接口（S6b）、OPDS、TLS/sshd/隧道/WebRTC。
 
 ## 运行
 
@@ -139,7 +141,8 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
 - `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
 - `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
-- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（ping/settings/sources/shelf/progress/notes + search 五条）。
+- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S5 全部 + S6a 漫画离线核心）。
+- `NovelCrawler.Backend/Comic/`：漫画切片——`ComicSources`（源注册与自定义规则导入）、`ComicSubs`（订阅与地址修正）、`ComicShelf`（书架存储）、`PdfImages`（零依赖 PDF 页图/封面提取）、`ComicBundles`（离线包 manifest）。
 - `NovelCrawler.Backend/{ConfigStore,ShelfStore,ReadingProgressStore,NotesStore}.cs`：数据层，语义逐项对齐 `novel/*.py`。
 - `NovelCrawler.Backend/Search/`：搜索切片——`HttpFetcher`（UA/冷却/限速/退避/编码）、`Fuzzy`/`TitleClean`（候选词与书名清洗）、`HtmlSearchParser`（AngleSharp）、`JsonPathLite`（api_rules 书源）、`SearchService`（search_source/search_all）、`SearchTasks`（异步任务表）。
 - `NovelCrawler.Backend/JsonUtil.cs`：Python 风格 truthiness/取整；CLR 数值走 JSON 字面量兜底。

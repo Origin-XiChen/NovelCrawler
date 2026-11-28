@@ -212,6 +212,27 @@ public sealed class ConfigStore
         }
     }
 
+    public void SetComicSourceState(string name, bool enabled)
+    {
+        lock (Gate)
+        {
+            var cfg = JsonFiles.ReadObject(_paths.ConfigPath);
+            var merged = Defaults.Settings;
+            if (cfg["settings"] is JsonObject stored)
+            {
+                foreach (var (key, value) in stored)
+                {
+                    merged[key] = value?.DeepClone();
+                }
+            }
+            var states = merged["comic_sources"] as JsonObject ?? new JsonObject();
+            states[name] = enabled;
+            merged["comic_sources"] = states;
+            cfg["settings"] = merged;
+            JsonFiles.Write(_paths.ConfigPath, cfg);
+        }
+    }
+
     public static JsonObject ExportSourceRule(JsonObject source)
     {
         var toc = new JsonObject
