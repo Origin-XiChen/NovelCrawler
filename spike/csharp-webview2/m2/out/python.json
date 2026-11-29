@@ -17296,6 +17296,800 @@
           "kind": "keep"
         }
       ]
+    },
+    {
+      "scenario": "network",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/network[initial]",
+          "status": 200,
+          "body": {
+            "lan_access": false,
+            "ips": [
+              "10.144.79.157",
+              "10.9.251.116",
+              "26.186.140.176"
+            ],
+            "port": "<PORT>",
+            "primary_ip": "10.144.79.157",
+            "app_url": "http://10.144.79.157::<PORT>/m",
+            "adapters": [
+              {
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "rank": 1,
+                "recommended": true
+              },
+              {
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "rank": 3,
+                "recommended": false
+              },
+              {
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "rank": 1,
+                "recommended": false
+              }
+            ],
+            "candidates": [
+              {
+                "url": "http://10.144.79.157::<PORT>",
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "recommended": true
+              },
+              {
+                "url": "http://10.9.251.116::<PORT>",
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "recommended": false
+              },
+              {
+                "url": "http://26.186.140.176::<PORT>",
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "recommended": false
+              }
+            ],
+            "scheme": "http",
+            "https_enabled": false,
+            "https_port": "<PORT>",
+            "qr_b64": "<QR>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/net_probe",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "version": "1.7.12",
+            "listen": {
+              "host": "127.0.0.1",
+              "port": "<PORT>",
+              "wildcard": false
+            },
+            "lan_access": true,
+            "adapters": [
+              {
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网"
+              },
+              {
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网"
+              },
+              {
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网"
+              }
+            ],
+            "self_connect": {
+              "10.144.79.157": "TimeoutError",
+              "26.186.140.176": "TimeoutError",
+              "10.9.251.116": "TimeoutError"
+            },
+            "firewall": {
+              "known": true,
+              "allow": true,
+              "detail": "已放行 novelcrawlerbackend.exe(配置档 Public);未匹配到当前可执行文件,若仍连不上请重新放行",
+              "profiles": [
+                "Public"
+              ],
+              "exact": false
+            },
+            "hotspot": {
+              "on": false,
+              "ips": [],
+              "gw": "192.168.137.1",
+              "ssid": ""
+            },
+            "candidates": [
+              "http://10.144.79.157::<PORT>",
+              "http://26.186.140.176::<PORT>",
+              "http://10.9.251.116::<PORT>"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/doctor[http]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "port": "<PORT>",
+            "lan_access": false,
+            "bind_host": "127.0.0.1",
+            "scheme": "http",
+            "secure": false,
+            "https_only": false,
+            "checks": [
+              {
+                "key": "bind",
+                "label": "服务器绑定地址",
+                "status": "fail",
+                "detail": "当前监听 127.0.0.1::<PORT>(仅本机)",
+                "hint": "关闭再开启一次局域网访问,让进程以 0.0.0.0 重新绑定"
+              },
+              {
+                "key": "firewall",
+                "label": "防火墙入站规则",
+                "status": "ok",
+                "detail": "已放行 novelcrawlerbackend.exe(配置档 Public);未匹配到当前可执行文件,若仍连不上请重新放行",
+                "hint": ""
+              },
+              {
+                "key": "lan_access",
+                "label": "局域网访问开关",
+                "status": "fail",
+                "detail": "已关闭,服务器只监听 127.0.0.1,手机无法连入",
+                "hint": "打开「局域网访问」开关后重启应用"
+              },
+              {
+                "key": "loopback",
+                "label": "本机回环连通",
+                "status": "ok",
+                "detail": "127.0.0.1::<PORT> 可连接",
+                "hint": ""
+              },
+              {
+                "key": "nic:10.144.79.157",
+                "label": "虚拟组网 10.144.79.157",
+                "status": "fail",
+                "detail": "http://10.144.79.157::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": true
+              },
+              {
+                "key": "nic:10.9.251.116",
+                "label": "无线局域网 10.9.251.116",
+                "status": "fail",
+                "detail": "http://10.9.251.116::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": false
+              },
+              {
+                "key": "nic:26.186.140.176",
+                "label": "虚拟组网 26.186.140.176",
+                "status": "fail",
+                "detail": "http://26.186.140.176::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": false
+              },
+              {
+                "key": "sshd",
+                "label": "SSH 服务端(加密通道用)",
+                "status": "ok",
+                "detail": "运行中,监听 22",
+                "hint": ""
+              }
+            ],
+            "candidates": [
+              {
+                "url": "http://10.144.79.157::<PORT>",
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "recommended": true
+              },
+              {
+                "url": "http://10.9.251.116::<PORT>",
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "recommended": false
+              },
+              {
+                "url": "http://26.186.140.176::<PORT>",
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "recommended": false
+              }
+            ],
+            "ssh": {
+              "platform": "windows",
+              "running": true,
+              "port": "<PORT>",
+              "listening": true,
+              "password_auth": false,
+              "authorized_keys": true,
+              "detail": ""
+            },
+            "ssh_command": "ssh -N -L :<PORT>:127.0.0.1::<PORT> XiChen@10.144.79.157",
+            "ssh_host": "10.144.79.157",
+            "http_port": "<PORT>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tls[initial]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": false,
+            "only": false,
+            "listening": false,
+            "scheme": "http",
+            "port": "<PORT>",
+            "http_port": "<PORT>",
+            "https_port": "<PORT>",
+            "ca_url": "/tls/ca.crt",
+            "available": true,
+            "provider": "builtin",
+            "ca_exists": false,
+            "cert_exists": false,
+            "fingerprint": "",
+            "ca_fingerprint": "",
+            "pin": "",
+            "hosts": [],
+            "not_after": "<TIME>",
+            "dir": "<DATA_DIR>/tls"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/tls/ca.crt[missing]",
+          "status": 404,
+          "body": {
+            "content_type": "application/json; charset=utf-8",
+            "content_disposition": "",
+            "cache_control": "no-store",
+            "pem": false,
+            "body": {
+              "error": "证书尚未生成,请先开启 HTTPS"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tls[enable]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "error": null,
+            "enabled": true,
+            "only": false,
+            "listening": true,
+            "fingerprint": "<FP>",
+            "ca_fingerprint": "<FP>",
+            "scheme": "https",
+            "port": "<PORT>",
+            "restart_required": false
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tls[enabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": true,
+            "only": false,
+            "listening": true,
+            "scheme": "https",
+            "port": "<PORT>",
+            "http_port": "<PORT>",
+            "https_port": "<PORT>",
+            "ca_url": "/tls/ca.crt",
+            "available": true,
+            "provider": "builtin",
+            "ca_exists": true,
+            "cert_exists": true,
+            "fingerprint": "<FP>",
+            "ca_fingerprint": "<FP>",
+            "pin": "<PIN>",
+            "hosts": [
+              "10.144.79.157",
+              "10.9.251.116",
+              "26.186.140.176"
+            ],
+            "not_after": "<TIME>",
+            "dir": "<DATA_DIR>/tls"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[enabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "LAPTOP-031JC26O",
+            "version": "1.7.12",
+            "api": 1,
+            "auth": "pair",
+            "capabilities": [
+              "library",
+              "novel",
+              "comic",
+              "downloads",
+              "offline",
+              "progress"
+            ],
+            "mobile_build": "4qgMg-ll",
+            "candidates": [
+              "https://10.144.79.157::<PORT>",
+              "https://26.186.140.176::<PORT>",
+              "https://10.9.251.116::<PORT>"
+            ],
+            "https": true,
+            "pin": "<PIN>",
+            "lan_access": true,
+            "t": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/tls/ca.crt[present]",
+          "status": 200,
+          "body": {
+            "content_type": "application/x-x509-ca-cert",
+            "content_disposition": "attachment; filename=\"novelist-ca.crt\"",
+            "cache_control": "no-store",
+            "pem": true
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/network[enabled]",
+          "status": 200,
+          "body": {
+            "lan_access": false,
+            "ips": [
+              "10.144.79.157",
+              "10.9.251.116",
+              "26.186.140.176"
+            ],
+            "port": "<PORT>",
+            "primary_ip": "10.144.79.157",
+            "app_url": "https://10.144.79.157::<PORT>/m",
+            "adapters": [
+              {
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "rank": 1,
+                "recommended": true
+              },
+              {
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "rank": 3,
+                "recommended": false
+              },
+              {
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "rank": 1,
+                "recommended": false
+              }
+            ],
+            "candidates": [
+              {
+                "url": "https://10.144.79.157::<PORT>",
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "recommended": true
+              },
+              {
+                "url": "https://10.9.251.116::<PORT>",
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "recommended": false
+              },
+              {
+                "url": "https://26.186.140.176::<PORT>",
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "recommended": false
+              }
+            ],
+            "scheme": "https",
+            "https_enabled": true,
+            "https_port": "<PORT>",
+            "qr_b64": "<QR>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/doctor[https]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "port": "<PORT>",
+            "lan_access": false,
+            "bind_host": "127.0.0.1",
+            "scheme": "https",
+            "secure": true,
+            "https_only": false,
+            "checks": [
+              {
+                "key": "bind",
+                "label": "服务器绑定地址",
+                "status": "fail",
+                "detail": "当前监听 127.0.0.1::<PORT>(仅本机)",
+                "hint": "关闭再开启一次局域网访问,让进程以 0.0.0.0 重新绑定"
+              },
+              {
+                "key": "firewall",
+                "label": "防火墙入站规则",
+                "status": "ok",
+                "detail": "已放行 novelcrawlerbackend.exe(配置档 Public);未匹配到当前可执行文件,若仍连不上请重新放行",
+                "hint": ""
+              },
+              {
+                "key": "lan_access",
+                "label": "局域网访问开关",
+                "status": "fail",
+                "detail": "已关闭,服务器只监听 127.0.0.1,手机无法连入",
+                "hint": "打开「局域网访问」开关后重启应用"
+              },
+              {
+                "key": "loopback",
+                "label": "本机回环连通",
+                "status": "ok",
+                "detail": "127.0.0.1::<PORT> 可连接",
+                "hint": ""
+              },
+              {
+                "key": "nic:10.144.79.157",
+                "label": "虚拟组网 10.144.79.157",
+                "status": "fail",
+                "detail": "https://10.144.79.157::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": true
+              },
+              {
+                "key": "nic:10.9.251.116",
+                "label": "无线局域网 10.9.251.116",
+                "status": "fail",
+                "detail": "https://10.9.251.116::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": false
+              },
+              {
+                "key": "nic:26.186.140.176",
+                "label": "虚拟组网 26.186.140.176",
+                "status": "fail",
+                "detail": "https://26.186.140.176::<PORT> <ERR>",
+                "hint": "该网卡未绑定(检查局域网开关)或被防火墙拦截",
+                "recommended": false
+              },
+              {
+                "key": "sshd",
+                "label": "SSH 服务端(加密通道用)",
+                "status": "ok",
+                "detail": "运行中,监听 22",
+                "hint": ""
+              },
+              {
+                "key": "tls_cert",
+                "label": "自签证书覆盖范围",
+                "status": "ok",
+                "detail": "已覆盖 3 个地址,指纹 <FP>…",
+                "hint": ""
+              }
+            ],
+            "candidates": [
+              {
+                "url": "https://10.144.79.157::<PORT>",
+                "ip": "10.144.79.157",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "ZeroTier One [0cccb752f7442a69]",
+                "recommended": true
+              },
+              {
+                "url": "https://10.9.251.116::<PORT>",
+                "ip": "10.9.251.116",
+                "kind": "wifi",
+                "label": "无线局域网",
+                "name": "WLAN",
+                "recommended": false
+              },
+              {
+                "url": "https://26.186.140.176::<PORT>",
+                "ip": "26.186.140.176",
+                "kind": "virtual",
+                "label": "虚拟组网",
+                "name": "Radmin VPN",
+                "recommended": false
+              }
+            ],
+            "ssh": {
+              "platform": "windows",
+              "running": true,
+              "port": "<PORT>",
+              "listening": true,
+              "password_auth": false,
+              "authorized_keys": true,
+              "detail": ""
+            },
+            "ssh_command": "ssh -N -L :<PORT>:127.0.0.1::<PORT> XiChen@10.144.79.157",
+            "ssh_host": "10.144.79.157",
+            "http_port": "<PORT>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/tls[disable]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "error": null,
+            "enabled": false,
+            "only": false,
+            "listening": false,
+            "fingerprint": "",
+            "ca_fingerprint": "",
+            "scheme": "http",
+            "port": "<PORT>",
+            "restart_required": false
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tls[disabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": false,
+            "only": false,
+            "listening": false,
+            "scheme": "http",
+            "port": "<PORT>",
+            "http_port": "<PORT>",
+            "https_port": "<PORT>",
+            "ca_url": "/tls/ca.crt",
+            "available": true,
+            "provider": "builtin",
+            "ca_exists": true,
+            "cert_exists": true,
+            "fingerprint": "<FP>",
+            "ca_fingerprint": "<FP>",
+            "pin": "<PIN>",
+            "hosts": [
+              "10.144.79.157",
+              "10.9.251.116",
+              "26.186.140.176"
+            ],
+            "not_after": "<TIME>",
+            "dir": "<DATA_DIR>/tls"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/mobile/ping[disabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "name": "LAPTOP-031JC26O",
+            "version": "1.7.12",
+            "api": 1,
+            "auth": "pair",
+            "capabilities": [
+              "library",
+              "novel",
+              "comic",
+              "downloads",
+              "offline",
+              "progress"
+            ],
+            "mobile_build": "4qgMg-ll",
+            "candidates": [
+              "http://10.144.79.157::<PORT>",
+              "http://26.186.140.176::<PORT>",
+              "http://10.9.251.116::<PORT>"
+            ],
+            "https": false,
+            "pin": "",
+            "lan_access": true,
+            "t": "<TIME>"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "http://127.0.0.1:9",
+            "delay": 0.5,
+            "search_timeout": 12,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "sshd_enabled": false,
+            "sshd_port": 2222,
+            "sshd_user": "novelist",
+            "sshd_password": "",
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "comic_sources": {},
+            "pdf_quality": "eco",
+            "task_fab_pos": "bl",
+            "task_fab_pos_x": 6,
+            "task_fab_pos_y": 6,
+            "task_fab_mode": "task",
+            "task_fab_auto_collapse": true,
+            "task_fab_finish_hold": 0,
+            "task_notify_success": true,
+            "task_notify_fail": true,
+            "task_panel_max": 77,
+            "task_dl_concurrency": 3,
+            "task_fab_poll_ms": 3000,
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ]
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": null,
+        "comic_subs.json": null,
+        "comic_sources_custom.json": null,
+        "comic_base_overrides.json": null,
+        "verify_cookies.json": null,
+        "verify_pending.json": null,
+        "opds_cookies.json": null
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        }
+      ]
     }
   ]
 }

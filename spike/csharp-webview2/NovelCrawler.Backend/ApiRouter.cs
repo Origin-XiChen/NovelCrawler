@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
@@ -11,10 +12,13 @@ using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Comic;
 using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Mobile;
+using NovelCrawler.Backend.Network;
 using NovelCrawler.Backend.Opds;
 using NovelCrawler.Backend.Reading;
+using NovelCrawler.Backend.Runtime;
 using NovelCrawler.Backend.Search;
 using NovelCrawler.Backend.Verify;
+using QRCoder;
 
 namespace NovelCrawler.Backend;
 
@@ -74,14 +78,17 @@ public sealed partial class ApiRouter
     private readonly BrowserService _browser;
     private readonly OpdsTasks _opdsTasks;
     private readonly SourceHealth _health;
+    private readonly BackendRuntime _runtime;
     private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
     private readonly object _tocGate = new();
     private readonly bool _loopbackOnly;
 
-    public ApiRouter(BackendPaths paths, bool loopbackOnly = true, BackendInfo? info = null)
+    public ApiRouter(BackendPaths paths, BackendRuntime runtime, bool loopbackOnly = true,
+        BackendInfo? info = null)
     {
         _paths = paths;
+        _runtime = runtime;
         _loopbackOnly = loopbackOnly;
         _info = info ?? new BackendInfo();
         _config = new ConfigStore(paths);
@@ -121,6 +128,10 @@ public sealed partial class ApiRouter
         {
             return false;
         }
+
+        if (TryHttpsRedirect(context)) return true;
+
+        if (!await GuardAsync(context)) return true;
 
         var method = context.Request.Method.ToUpperInvariant();
         var path = context.Request.Path.Value ?? "";
@@ -235,6 +246,16 @@ public sealed partial class ApiRouter
                 "/api/source_health" when method == "POST" => await SourceHealthStartAsync(context),
                 "/api/source_health" when method == "GET" => await SourceHealthStartAsync(context),
                 "/api/source_health_status" when method == "GET" => await SourceHealthStatusAsync(context),
+                "/api/network" when method == "GET" => await NetworkAsync(context),
+                "/api/doctor" when method == "GET" => await DoctorAsync(context),
+                "/api/net_probe" when method == "GET" => await NetProbeAsync(context),
+                "/api/tls" when method == "GET" => await TlsInfoAsync(context),
+                "/api/tls" when method == "POST" => await TlsToggleAsync(context),
+                "/tls/ca.crt" when method == "GET" => await TlsCaAsync(context),
+                "/api/hotspot" when method == "GET" => await HotspotAsync(context),
+                "/api/hotspot/open" when method == "POST" => await HotspotOpenAsync(context),
+                "/api/qr" when method == "GET" => await QrAsync(context),
+                "/api/firewall_allow" when method == "POST" => await FirewallAllowAsync(context),
                 _ => false,
             };
             return handled;
@@ -423,11 +444,24 @@ public sealed partial class ApiRouter
             ["task_fab_poll_ms"] = TaskNum("task_fab_poll_ms", 3000, 1000, 10000),
         };
         _config.SaveSettings(incoming);
+        if (newHttps)
+        {
+            try
+            {
+                _runtime.Tls.Ensure(NetInfo.LocalIps());
+            }
+            catch (Exception)
+            {
+                // 与 Python 一致：证书重签失败不阻断保存
+            }
+        }
+        await _runtime.ApplyTlsRuntimeAsync();
+        _runtime.InvalidateLanCache();
         await WriteJsonAsync(context, 200, new JsonObject
         {
             ["ok"] = true,
             ["restart_required"] = oldLan != newLan,
-            ["https_listening"] = false,
+            ["https_listening"] = _runtime.HttpsListening,
         });
         return true;
     }
@@ -1493,6 +1527,38 @@ public sealed partial class ApiRouter
         return true;
     }
 
+    /// <summary>
+    /// 与 Python _guard 一致：局域网开关关掉时非本机请求一律 403；
+    /// /api/ 与 /downloads/ 之外放行静态资源；其余要求 Bearer 配对令牌。
+    /// </summary>
+    private async Task<bool> GuardAsync(HttpContext context)
+    {
+        var path = context.Request.Path.Value ?? "";
+        if (path is "/api/ping" or "/api/mobile/ping" or "/api/mobile/pair/confirm") return true;
+        if (!LanAllowed(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["error"] = "电脑未开启「局域网访问」,请在电脑端打开后重试",
+                ["code"] = "lan_disabled",
+            });
+            return false;
+        }
+        if (IsTrustedLocal(context)) return true;
+        if (!path.StartsWith("/api/", StringComparison.Ordinal) &&
+            !path.StartsWith("/downloads/", StringComparison.Ordinal))
+        {
+            return true;
+        }
+        var token = RequestToken(context);
+        var device = token.Length == 0
+            ? null
+            : _auth.VerifyToken(token, ClientIp(context), context.Request.Headers.UserAgent.ToString());
+        if (device is not null) return true;
+        await WriteJsonAsync(context, 401, Unauthorized());
+        return false;
+    }
+
     private static string RequestToken(HttpContext context)
     {
         var auth = context.Request.Headers.Authorization.ToString().Trim();
@@ -1546,13 +1612,19 @@ public sealed partial class ApiRouter
     private (string Scheme, int Port) MobileBaseScheme(HttpContext context)
     {
         var https = JsonUtil.Truthy(_config.LoadSettings()["https_enabled"]);
-        var port = context.Connection.LocalPort;
+        var port = _runtime.BasePort;
         return https ? ("https", port + 1) : ("http", port);
     }
 
     private bool LanAllowed(HttpContext context)
     {
-        if (IsLoopback(context.Connection.RemoteIpAddress)) return true;
+        // HTTPS 反代进来的请求 peer 恒为回环；带了 XFF 才代表真实客户端在局域网
+        var loopback = IsLoopback(context.Connection.RemoteIpAddress);
+        if (loopback && (!BackendRuntime.IsTlsForwarded(context) ||
+                         context.Request.Headers["X-Forwarded-For"].ToString().Length == 0))
+        {
+            return true;
+        }
         try
         {
             return JsonUtil.Truthy(_config.LoadSettings()["lan_access"]);
@@ -1655,7 +1727,7 @@ public sealed partial class ApiRouter
             ["mobile_build"] = MobileBuildId(),
             ["candidates"] = ToJsonArray(MobileCandidates(context)),
             ["https"] = scheme == "https",
-            ["pin"] = "",
+            ["pin"] = _runtime.TlsPin(),
             ["lan_access"] = LanAllowed(context),
             ["t"] = JsonUtil.NowSeconds(),
         };
@@ -1734,7 +1806,7 @@ public sealed partial class ApiRouter
                 // 与 Python 一致：写配置失败不影响生成配对码
             }
         }
-        var result = _auth.StartPair(ServerName(), baseUrl, ordered.Take(5).ToList());
+        var result = _auth.StartPair(ServerName(), baseUrl, ordered.Take(5).ToList(), pin: _runtime.TlsPin());
         result["base_url"] = baseUrl;
         result["candidates"] = ToJsonArray(ordered.Take(5));
         result["lan_access"] = lan;
@@ -1776,10 +1848,465 @@ public sealed partial class ApiRouter
                 ["capabilities"] = CapabilitiesArray(),
                 ["candidates"] = ToJsonArray(MobileCandidates(context)),
                 ["https"] = MobileBaseScheme(context).Scheme == "https",
-                ["pin"] = "",
+                ["pin"] = _runtime.TlsPin(),
             };
         }
         await WriteJsonAsync(context, status, result);
+        return true;
+    }
+
+    // ---------------- 远程连接：网络 / 诊断 / TLS ----------------
+
+    private bool TryHttpsRedirect(HttpContext context)
+    {
+        if (BackendRuntime.IsTlsForwarded(context)) return false;
+        if (!_runtime.HttpsEnabled || !_runtime.HttpsOnly) return false;
+        if (IsLoopback(context.Connection.RemoteIpAddress)) return false;
+        var host = context.Request.Host.Host;
+        if (host.Length == 0) return false;
+        var location = $"https://{host}:{_runtime.BasePort + 1}{context.Request.Path}{context.Request.QueryString}";
+        context.Response.StatusCode = StatusCodes.Status301MovedPermanently;
+        context.Response.Headers.Location = location;
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.ContentLength = 0;
+        return true;
+    }
+
+    private static bool QueryFlag(HttpContext context, string name)
+    {
+        var value = FirstQuery(context, name).Trim();
+        return value is "1" or "true" or "yes";
+    }
+
+    private static string QrPngBase64(string text, int pixelsPerModule = 4)
+    {
+        using var data = QRCodeGenerator.GenerateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        var png = new PngByteQRCode(data).GetGraphic(pixelsPerModule,
+            new byte[] { 0x1d, 0x1d, 0x1f }, new byte[] { 0xff, 0xff, 0xff });
+        return Convert.ToBase64String(png);
+    }
+
+    private async Task<bool> NetworkAsync(HttpContext context)
+    {
+        var force = QueryFlag(context, "force");
+        var now = JsonUtil.NowSeconds();
+        if (!force && _runtime.TryGetLanCache(now, out var cached))
+        {
+            await WriteJsonAsync(context, 200, cached);
+            return true;
+        }
+
+        var lan = JsonUtil.Truthy(_config.LoadSettings()["lan_access"]);
+        var (scheme, mobilePort) = MobileBaseScheme(context);
+        var portText = mobilePort.ToString();
+        var hotspot = Hotspot.Detect(force);
+        var adapters = hotspot["adapters"] as JsonArray ?? new JsonArray();
+        var ips = adapters.OfType<JsonObject>()
+            .Select(item => JsonUtil.Str(item["ip"]))
+            .Where(ip => ip.Length > 0)
+            .ToList();
+        if (ips.Count == 0)
+        {
+            ips = (hotspot["ips"] as JsonArray)?.Select(JsonUtil.Str).Where(ip => ip.Length > 0).ToList()
+                  ?? new List<string>();
+        }
+        if (ips.Count == 0)
+        {
+            try
+            {
+                using var socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+                socket.ReceiveTimeout = 500;
+                socket.Connect(new IPEndPoint(IPAddress.Parse("8.8.8.8"), 80));
+                ips.Add(((IPEndPoint)socket.LocalEndPoint!).Address.ToString());
+            }
+            catch (SocketException)
+            {
+            }
+        }
+
+        var candidates = new JsonArray();
+        foreach (var node in adapters)
+        {
+            if (node is not JsonObject item) continue;
+            var ip = JsonUtil.Str(item["ip"]);
+            candidates.Add(new JsonObject
+            {
+                ["url"] = $"{scheme}://{ip}:{portText}",
+                ["ip"] = ip,
+                ["kind"] = JsonUtil.Str(item["kind"]),
+                ["label"] = JsonUtil.Str(item["label"]),
+                ["name"] = JsonUtil.Str(item["name"]),
+                ["recommended"] = JsonUtil.Truthy(item["recommended"]),
+            });
+        }
+
+        var primaryIp = "";
+        var qrBase64 = "";
+        try
+        {
+            primaryIp = Hotspot.BestLanIp();
+            if (primaryIp.Length == 0) primaryIp = ips.Count > 0 ? ips[0] : "127.0.0.1";
+            qrBase64 = QrPngBase64($"{scheme}://{primaryIp}:{portText}/m");
+        }
+        catch (Exception)
+        {
+        }
+
+        var shownIps = new JsonArray();
+        foreach (var ip in ips.Take(8)) shownIps.Add(ip);
+        var data = new JsonObject
+        {
+            ["lan_access"] = lan,
+            ["ips"] = shownIps,
+            ["port"] = portText,
+            ["primary_ip"] = primaryIp.Length > 0 ? primaryIp : (ips.Count > 0 ? ips[0] : ""),
+            ["app_url"] = primaryIp.Length > 0 && portText.Length > 0
+                ? $"{scheme}://{primaryIp}:{portText}/m"
+                : "",
+            ["adapters"] = adapters.DeepClone(),
+            ["candidates"] = candidates,
+            ["scheme"] = scheme,
+            ["https_enabled"] = scheme == "https",
+            ["https_port"] = _runtime.BasePort + 1,
+            ["qr_b64"] = qrBase64,
+        };
+        _runtime.SetLanCache(data, now);
+        await WriteJsonAsync(context, 200, data);
+        return true;
+    }
+
+    private async Task<bool> DoctorAsync(HttpContext context)
+    {
+        var lan = JsonUtil.Truthy(_config.LoadSettings()["lan_access"]);
+        var (scheme, mobilePort) = MobileBaseScheme(context);
+        var only = _runtime.HttpsOnly;
+        JsonObject data;
+        try
+        {
+            data = Diagnostics.Diagnose(_runtime.Tls, mobilePort, lan, _runtime.HttpBindHost, scheme, only);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = $"体检失败: {ex.Message}",
+            });
+            return true;
+        }
+        data["http_port"] = _runtime.BasePort;
+        await WriteJsonAsync(context, 200, data);
+        return true;
+    }
+
+    private async Task<bool> NetProbeAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机",
+            });
+            return true;
+        }
+        var listenHost = _runtime.HttpBindHost;
+        var listenPort = _runtime.BasePort;
+        var probes = new JsonObject();
+        var snapshot = NetInfo.Adapters(force: true);
+        foreach (var item in snapshot)
+        {
+            if (item.Ip.Length == 0) continue;
+            probes[item.Ip] = ProbeSelf(item.Ip, listenPort, item.Kind);
+        }
+        var hotspot = Hotspot.Detect(force: true);
+        var adapters = new JsonArray();
+        foreach (var item in NetInfo.Adapters(force: true))
+        {
+            adapters.Add(new JsonObject
+            {
+                ["ip"] = item.Ip,
+                ["kind"] = item.Kind,
+                ["label"] = item.Label,
+            });
+        }
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["version"] = _info.AppVersion,
+            ["listen"] = new JsonObject
+            {
+                ["host"] = listenHost,
+                ["port"] = listenPort,
+                ["wildcard"] = listenHost is "0.0.0.0" or "::" or "",
+            },
+            ["lan_access"] = LanAllowed(context),
+            ["adapters"] = adapters,
+            ["self_connect"] = probes,
+            ["firewall"] = Diagnostics.FirewallRule(),
+            ["hotspot"] = new JsonObject
+            {
+                ["on"] = hotspot["hotspot_on"]?.DeepClone(),
+                ["ips"] = hotspot["hotspot_ips"]?.DeepClone(),
+                ["gw"] = hotspot["hotspot_gw"]?.DeepClone(),
+                ["ssid"] = hotspot["wifi_ssid"]?.DeepClone(),
+            },
+            ["candidates"] = ToJsonArray(MobileCandidates(context)),
+        });
+        return true;
+    }
+
+    private static string ProbeSelf(string host, int port, string kind)
+    {
+        try
+        {
+            using var client = new TcpClient();
+            using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(800));
+            client.ConnectAsync(host, port, cts.Token).AsTask().GetAwaiter().GetResult();
+            return "ok";
+        }
+        catch (OperationCanceledException)
+        {
+            return kind == NetInfo.KindHotspot
+                ? "unknown(热点自连不通,不代表手机连不上)"
+                : "TimeoutError";
+        }
+        catch (SocketException ex)
+        {
+            if (kind == NetInfo.KindHotspot) return "unknown(热点自连不通,不代表手机连不上)";
+            return ex.SocketErrorCode switch
+            {
+                SocketError.ConnectionRefused => "ConnectionRefusedError",
+                SocketError.TimedOut => "TimeoutError",
+                _ => "OSError",
+            };
+        }
+    }
+
+    private async Task<bool> TlsInfoAsync(HttpContext context)
+    {
+        var enabled = _runtime.HttpsEnabled;
+        var only = _runtime.HttpsOnly;
+        var (scheme, mobilePort) = MobileBaseScheme(context);
+        JsonObject status;
+        try
+        {
+            status = _runtime.Tls.Status();
+        }
+        catch (Exception ex)
+        {
+            status = new JsonObject
+            {
+                ["available"] = false,
+                ["error"] = ex.Message.Length > 200 ? ex.Message[..200] : ex.Message,
+            };
+        }
+        var result = new JsonObject
+        {
+            ["ok"] = true,
+            ["enabled"] = enabled,
+            ["only"] = only,
+            ["listening"] = _runtime.HttpsListening,
+            ["scheme"] = scheme,
+            ["port"] = mobilePort,
+            ["http_port"] = _runtime.BasePort,
+            ["https_port"] = _runtime.BasePort + 1,
+            ["ca_url"] = "/tls/ca.crt",
+        };
+        foreach (var (key, value) in status) result[key] = value?.DeepClone();
+        await WriteJsonAsync(context, 200, result);
+        return true;
+    }
+
+    private async Task<bool> TlsToggleAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机修改",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            body = new JsonObject();
+        }
+        var settings = _config.LoadSettings();
+        var enabled = body.ContainsKey("enabled")
+            ? JsonUtil.Truthy(body["enabled"])
+            : JsonUtil.Truthy(settings["https_enabled"]);
+        var only = body.ContainsKey("only")
+            ? JsonUtil.Truthy(body["only"])
+            : JsonUtil.Truthy(settings["https_only"]);
+        if (!enabled) only = false;
+        var fingerprint = "";
+        var caFingerprint = "";
+        if (enabled)
+        {
+            try
+            {
+                var info = _runtime.Tls.Ensure(NetInfo.LocalIps());
+                if (!JsonUtil.Truthy(info["ok"]))
+                {
+                    await WriteJsonAsync(context, 500, new JsonObject
+                    {
+                        ["ok"] = false,
+                        ["error"] = JsonUtil.Str(info["error"]).Length > 0
+                            ? JsonUtil.Str(info["error"])
+                            : "生成证书失败",
+                    });
+                    return true;
+                }
+                fingerprint = JsonUtil.Str(info["fingerprint"]);
+                caFingerprint = JsonUtil.Str(info["ca_fingerprint"]);
+            }
+            catch (Exception ex)
+            {
+                await WriteJsonAsync(context, 500, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = $"生成证书失败: {ex.Message}",
+                });
+                return true;
+            }
+        }
+        try
+        {
+            _config.SaveSettings(new JsonObject
+            {
+                ["https_enabled"] = enabled,
+                ["https_only"] = only,
+            });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = ex.Message,
+            });
+            return true;
+        }
+        var listening = await _runtime.ApplyTlsRuntimeAsync();
+        _runtime.InvalidateLanCache();
+        var error = enabled && !listening
+            ? $"端口 {_runtime.BasePort + 1} 被占用,HTTPS 未能启动"
+            : "";
+        var (scheme, mobilePort) = MobileBaseScheme(context);
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = error.Length == 0,
+            ["error"] = error.Length > 0 ? error : null,
+            ["enabled"] = enabled,
+            ["only"] = only,
+            ["listening"] = listening,
+            ["fingerprint"] = fingerprint,
+            ["ca_fingerprint"] = caFingerprint,
+            ["scheme"] = scheme,
+            ["port"] = mobilePort,
+            ["restart_required"] = false,
+        });
+        return true;
+    }
+
+    private async Task<bool> TlsCaAsync(HttpContext context)
+    {
+        var pem = _runtime.Tls.ReadCaPem();
+        if (pem.Length == 0)
+        {
+            await WriteJsonAsync(context, 404, new JsonObject
+            {
+                ["error"] = "证书尚未生成,请先开启 HTTPS",
+            });
+            return true;
+        }
+        var body = Encoding.ASCII.GetBytes(pem);
+        context.Response.StatusCode = 200;
+        context.Response.ContentType = "application/x-x509-ca-cert";
+        context.Response.Headers.ContentDisposition = "attachment; filename=\"novelist-ca.crt\"";
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.ContentLength = body.Length;
+        await context.Response.Body.WriteAsync(body, context.RequestAborted);
+        return true;
+    }
+
+    private async Task<bool> HotspotAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, Hotspot.Detect(QueryFlag(context, "force")));
+        return true;
+    }
+
+    private async Task<bool> HotspotOpenAsync(HttpContext context)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅支持 Windows",
+            });
+            return true;
+        }
+        try
+        {
+            Process.Start(new ProcessStartInfo("ms-settings:network-mobilehotspot")
+            {
+                UseShellExecute = true,
+            });
+            await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true });
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = ex.Message,
+            });
+        }
+        return true;
+    }
+
+    private async Task<bool> QrAsync(HttpContext context)
+    {
+        var text = FirstQuery(context, "text").Trim();
+        if (text.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 text" });
+            return true;
+        }
+        try
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["qr_b64"] = QrPngBase64(text) });
+        }
+        catch (Exception)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["error"] = "二维码生成失败(缺 qrcode 库?)",
+            });
+        }
+        return true;
+    }
+
+    private async Task<bool> FirewallAllowAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机",
+            });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, Diagnostics.AllowFirewall(_runtime.BasePort));
         return true;
     }
 

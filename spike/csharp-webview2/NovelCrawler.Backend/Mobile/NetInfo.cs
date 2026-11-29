@@ -59,22 +59,25 @@ public static class NetInfo
         public int IfType;
     }
 
-    private sealed class Classified
+    public sealed class NetAdapter
     {
         public string Ip = "";
         public string Kind = KindOther;
+        public string Label = "";
         public string Name = "";
+        public int Rank;
+        public bool Recommended;
     }
 
     private static readonly object Gate = new();
-    private static List<Classified> _cache = new();
+    private static List<NetAdapter> _cache = new();
     private static double _cacheAt;
 
     private const double CacheTtl = 5.0;
 
     private static double NowSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 
-    private static List<Classified> Adapters(bool force = false)
+    public static List<NetAdapter> Adapters(bool force = false)
     {
         lock (Gate)
         {
@@ -83,21 +86,50 @@ public static class NetInfo
 
             var items = OperatingSystem.IsWindows() ? WinAdapters() : FallbackAdapters();
             var seen = new HashSet<string>(StringComparer.Ordinal);
-            var result = new List<Classified>();
+            var result = new List<NetAdapter>();
             foreach (var item in items)
             {
                 if (!seen.Add(item.Ip)) continue;
                 var kind = Classify(item);
-                result.Add(new Classified { Ip = item.Ip, Kind = kind, Name = item.Name });
+                result.Add(new NetAdapter
+                {
+                    Ip = item.Ip,
+                    Kind = kind,
+                    Label = Label.TryGetValue(kind, out var label) ? label : "其他网卡",
+                    Name = item.Name,
+                    Rank = Rank.TryGetValue(kind, out var rank) ? rank : 9,
+                });
             }
             result = result
-                .OrderBy(item => Rank[item.Kind])
+                .OrderBy(item => item.Rank)
                 .ThenBy(item => item.Ip, StringComparer.Ordinal)
                 .ToList();
+            for (var i = 0; i < result.Count; i++) result[i].Recommended = i == 0;
             _cache = result;
             _cacheAt = now;
             return result.ToList();
         }
+    }
+
+    public static List<string> LocalIps(bool force = false) =>
+        Adapters(force).Select(item => item.Ip).ToList();
+
+    public static JsonArray AdaptersJson(bool force = false)
+    {
+        var result = new JsonArray();
+        foreach (var item in Adapters(force))
+        {
+            result.Add(new JsonObject
+            {
+                ["ip"] = item.Ip,
+                ["kind"] = item.Kind,
+                ["label"] = item.Label,
+                ["name"] = item.Name,
+                ["rank"] = item.Rank,
+                ["recommended"] = item.Recommended,
+            });
+        }
+        return result;
     }
 
     public static string BestIp(bool force = false)
@@ -111,7 +143,6 @@ public static class NetInfo
     {
         var portText = port.ToString();
         var result = new JsonArray();
-        var first = true;
         foreach (var item in Adapters(force))
         {
             var host = item.Ip.Contains(':') && !item.Ip.StartsWith('[') ? $"[{item.Ip}]" : item.Ip;
@@ -121,11 +152,10 @@ public static class NetInfo
                 ["url"] = url,
                 ["ip"] = item.Ip,
                 ["kind"] = item.Kind,
-                ["label"] = Label.TryGetValue(item.Kind, out var label) ? label : "其他网卡",
+                ["label"] = item.Label,
                 ["name"] = item.Name,
-                ["recommended"] = first,
+                ["recommended"] = item.Recommended,
             });
-            first = false;
         }
         return result;
     }

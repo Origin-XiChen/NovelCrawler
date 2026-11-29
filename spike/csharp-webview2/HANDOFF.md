@@ -68,6 +68,7 @@
 | M2 S6a 漫画契约（2026-11-28） | 漫画离线核心 75 请求：源列表/启停/导入（单条/数组/坏 JSON/非对象条目）、订阅增删查与待应用地址、地址修正应用（内置源写 overrides、自定义规则改 base）、书架 CRUD/导入/备份、`comic_files`（PDF 大小/封面 URL）、`comic_pdf_meta`（分话/拆分/合并/无 current/未知书）、`comic_page_meta`（页数/穿越/缺失）、`comic_page_image`（第 1/3 页、越界/0/非数字、无图白页）、`comic_cover`（JPEG 直嵌哈希/非 PDF/缺失）、`comic_pack`（条目按源 PDF 字节哈希、sid 任务）、手机漫画离线包（单话/整本 manifest 归一化哈希 + 页图掩码），19 场景全量 **MATCH**。过程中修掉：`/api/comic_shelf/del` 误挂到 `/api/comic_shelf` DELETE 导致删除失效；`comic_pack` 用系统临时目录被本机安全策略拒绝（改落数据目录）；`ResolveComicPdf` 静态辅助误用不存在路径属性。已知差距：网络漫画接口（搜索/目录/图片代理/下载/刷新/测源、仓库探测）留 S6b；PDF 仅解析经典 xref + 明文对象；非 JPEG 页图用内置白页 JPEG 占位。 |
 | M2 S6b 漫画网络契约（2026-11-29） | 三场景 91 请求：`comic_net`（59——源启停、同步搜索 11 例含 404/500 错误归并、异步搜索 start→分批轮询→result 取走即删→缺任务、toc/pages 各 6 例、图片代理 3 例（SSRF/非法地址）、测源 5 例、订阅刷新 rules/base→pending→apply→重复 400、书架刷新）、`comic_download`（16——单话/范围/整本三种模式 + 任务面板/历史/控制/书架）、`comic_tools`（16——压缩 quality 各分支与二次幂等、拆分章节/分页/参数边界/无超页 404）。夹具为本地 5 个规则源（同址、404/500、POST 表单）+ 16×16 漫画图 + 7 页长卷 PDF；22 场景全量 **MATCH**。修复真实 Python 缺陷：`novel/comic.py::_refresh_comic_base_table` 对自定义源误用 `RULES[k]` 触发 KeyError，导致含自定义源的订阅刷新直接失败。已知取舍：压缩重编码字节与 PIL 不逐字节一致（探针掩码 `_压缩` 产物的图片）；内置规则改由 `gen_defaults.py` 导出，Python 侧 `RULES` 变更后必须重跑。 |
 | M2 S7 OPDS/验证/体检契约（2026-11-29） | 三场景 66 请求（opds 32 / verify 27 / source_health 7）：`opds`（解析失败 502 文案、下载任务坏参/未知任务控制、server→local 切换终态、停止覆盖 current、任务面板/状态）、`verify`（状态/待验证/删除/能力体检键序、粘贴 Cookie 解析与失败探测、`/api/verify_open` 参数错误、Playwright 不可用时 `need_manual` 200 兜底）、`source_health`（启动 409、状态键演化、死源 custom 停用与内置 `source_states` 落盘）。C# 新增 `Opds/`（Parser/Client/Wenku8/Tasks）、`Verify/`（VerifyStore/BrowserService，Playwright .NET 1.65.1）、`SourceHealth.cs`、`OpdsApi.cs`、`VerifyApi.cs`，OPDS 任务并入 `/api/status|tasks_active|tasks_all|task_control`；25 场景全量 **MATCH**。已知差距：`/api/cover` 的验证中心 cookie 兜底未接入；PIL 生成封面仍未移植。 |
+| M2 S8a TLS/网络契约（2026-11-29） | 新增 `network` 场景 14 请求：地址表（adapters/candidates/primary/qr）→ 体检（含网卡自连/防火墙/sshd）→ `tls` 初始 → 缺 CA 404 → 开启 HTTPS（热启停）→ CA 下载 → 地址表/体检切 https+pins → 关闭 → `mobile/ping` 的 `pin`/`scheme` 往返；动态端口、指纹/pin、二维码、证书字节与网卡顺序归一化后 **MATCH**，全量 26 场景回归 **MATCH**。C# 新增 `Runtime/BackendRuntime`、`Tls/TlsStore|HttpsTerminator`、`Network/Diagnostics|Hotspot|Qr` 与 `GuardAsync` 鉴权/HTTPS-only 301。**Schannel 拒绝临时私钥、持久密钥在沙箱被拒，终止器改用 BouncyCastle 托管 TLS（TLS1.2）**；并发 8 连接、keep-alive 5 连发、5MB 入站均已实测。已知差距：TLS1.3 未启用；hotspot/firewall_allow 依赖系统工具不进契约。 |
 
 ## 未完成（按优先级）
 
@@ -78,7 +79,7 @@
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
-1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有二十五场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile/comic/comic_net/comic_download/comic_tools/opds/verify/source_health）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
+1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有二十六场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile/comic/comic_net/comic_download/comic_tools/opds/verify/source_health/network）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
 2. ~~第一刀（S0+S1，存储层）~~（已完成，2026-11-28）：`NovelCrawler.Backend` 实现 ping/settings(GET/POST)/sources CRUD/source_toggle/source_rule/shelf CRUD/import/backup/reading_progress/notes，C# 侧六个契约场景与 Python 基线 **完全 MATCH**（含错误文案、字段顺序、落盘文件结构）。
 3. ~~第二刀（S2，搜索）~~（已完成，2026-11-28）：`/api/search*` 五条路由已实现（HttpFetcher/Fuzzy/TitleClean/HtmlSearchParser/JsonPathLite/SearchService/SearchTasks）。夹具覆盖 GBK、POST、链接回退、空结果、拒连；sync + async 两场景与 Python 基线 **MATCH**。拼音反查（pypinyin 可选依赖）暂未移植。
 4. ~~第三刀（S3，下载/导出）~~（已完成，2026-11-28）：实现 `Download/`（Downloader/DownloadTasks/Converter/BookDetail/BookFiles/Covers/EpubWriter/HtmlBookParser/TaskLog），接管 `/api/book`、`/api/online_read`、`/api/download`、`/api/status`、`/api/tasks_active`、`/api/tasks_all`、`/api/task_control`、`/api/task_history`、`/api/convert`；五场景与 Python 基线 **MATCH**。已知差距：PIL 本地封面生成未移植（无外链封面时不出图）；书源 `render`（Playwright）目录抓取按静态回退。
@@ -88,7 +89,8 @@
 8. ~~第六刀（S6a，漫画离线核心）~~（已完成，2026-11-28）：实现 `Comic/`（ComicSources 源与自定义规则、ComicSubs 订阅与地址修正、ComicShelf 书架、PdfImages PDF 页图/封面提取、ComicBundles 离线包）与 `ComicApi.cs`，接管 18 条漫画路由与 `/api/mobile/bundle?kind=comic`；comic 场景（75 请求）与 Python 基线 **MATCH**（全量十九场景回归 MATCH）。
 9. ~~第七刀（S6b，漫画网络）~~（已完成，2026-11-29）：实现 `Comic/CimocEngine`（规则解释器）、`ComicHttp`（`_get`/`_req_plain`/`fetch_bytes` 语义）、`ComicService`（内置/自定义源分发与聚合）、`ComicImages`（SkiaSharp 图片与封面）、`ComicPdfFile`/`ComicDownloader`（PDF 写出/压缩/拆分/逐话下载）、`ComicSearchTasks`/`ComicTasks`（异步搜索与刷新任务）、`RepoResolver`（GitHub 仓库探测）、`ComicNetApi.cs`，接管 23 条路由并把漫画任务并入 `/api/status|tasks_active|tasks_all|task_control`（`tN` 序列与章节下载共享）；三场景（91 请求）与 Python 基线 **MATCH**（全量二十二场景回归 MATCH）。附带修复 Python 缺陷 `_refresh_comic_base_table` 的自定义源 KeyError。已知差距：压缩重编码与 PIL 不逐字节一致；PDF 仍只支持经典 xref + 明文对象。
 10. ~~第八刀（S7，OPDS/验证中心/书源体检）~~（已完成，2026-11-29）：实现 `Opds/`（解析/客户端/本地直抓/任务）、`Verify/`（cookie 存储/Playwright 有头验证，`Microsoft.Playwright` 1.65.1）、`SourceHealth.cs`，接管 14 条路由并让 OPDS 任务并入 `/api/status|tasks_active|tasks_all|task_control`；三场景（66 请求）与 Python 基线 **MATCH**（全量二十五场景回归 MATCH）。已知差距：`/api/cover` 的验证中心 cookie 兜底未接入；PIL 生成封面仍未移植；有头浏览器/外部站点路径依赖网络，不在契约内。
-11. 剩余高难点：TLS/sshd/隧道/热点/WebRTC（S8）需真机回归，`POST /api/settings` 的 TLS/隧道副作用随 S8 迁移；之后 S9 拆 Python、切换发布链路（需人类确认）。
+11. ~~第九刀（S8a，TLS/网络诊断）~~（已完成，2026-11-29）：实现 `Runtime/BackendRuntime`、`Tls/`（TlsStore/HttpsTerminator，BouncyCastle TLS1.2）、`Network/`（Diagnostics/Hotspot/Qr），接管 `/api/network`、`/api/doctor`、`/api/net_probe`、`/api/tls`、`/tls/ca.crt`、`/api/hotspot*`、`/api/qr`、`/api/firewall_allow`，并新增 `GuardAsync`（403/401 与匿名白名单）与 HTTPS-only 301；`network` 场景（14 请求）与 Python 基线 **MATCH**（全量二十六场景回归 MATCH）。已知差距：TLS1.3 未启用；`/api/hotspot`、`/api/firewall_allow` 依赖系统工具不进契约。
+12. 剩余高难点：sshd/隧道/热点/WebRTC（S8b–S8d）需真机回归，`POST /api/settings` 的隧道副作用随 S8c 迁移；之后 S9 拆 Python、切换发布链路（需人类确认）。
 
 ## 运行
 
@@ -145,7 +147,10 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
 - `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
 - `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
-- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S6 全部；漫画任务并入状态/面板/控制路由）。
+- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S7 与 S8a；漫画/OPDS 任务并入状态/面板/控制路由；`GuardAsync` 鉴权与 HTTPS-only 301）。
+- `NovelCrawler.Backend/Runtime/BackendRuntime.cs`：主端口、TLS 热启停、地址缓存、TLS 反代来源识别。
+- `NovelCrawler.Backend/Tls/`：`TlsStore`（CA + 网卡 SAN 重签 + pin/meta）、`HttpsTerminator`（BouncyCastle TLS1.2 终止器，转发回环）。
+- `NovelCrawler.Backend/Network/`：`Diagnostics`（体检/自连/防火墙/sshd）、`Hotspot`（热点检测）；二维码在 `ApiRouter` 内用 QRCoder 生成。
 - `NovelCrawler.Backend/Comic/`：漫画切片——`ComicSources`（源注册与自定义规则导入）、`ComicSubs`（订阅、地址修正、刷新）、`ComicShelf`（书架存储）、`PdfImages`（零依赖 PDF 页图/封面提取）、`ComicBundles`（离线包 manifest）、`CimocEngine`（内置/自定义规则解释器）、`ComicHttp`（限速/冷却/退避/编码）、`ComicService`（源分发与搜索聚合）、`ComicImages`（SkiaSharp 图片嗅探/封面/重编码）、`ComicPdfFile`/`ComicDownloader`（PDF 写出、压缩、拆分、逐话下载）、`ComicSearchTasks`/`ComicTasks`（异步搜索与订阅/书架刷新任务）、`RepoResolver`（GitHub 仓库探测）；`ComicNetApi.cs` 为对应路由处理器，`Resources/comic_rules.json` 由 `gen_defaults.py` 导出。
 - `NovelCrawler.Backend/{ConfigStore,ShelfStore,ReadingProgressStore,NotesStore}.cs`：数据层，语义逐项对齐 `novel/*.py`。
 - `NovelCrawler.Backend/Search/`：搜索切片——`HttpFetcher`（UA/冷却/限速/退避/编码）、`Fuzzy`/`TitleClean`（候选词与书名清洗）、`HtmlSearchParser`（AngleSharp）、`JsonPathLite`（api_rules 书源）、`SearchService`（search_source/search_all）、`SearchTasks`（异步任务表）。

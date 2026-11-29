@@ -39,7 +39,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
-| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
+| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a 已完成（2026-11-29，network 契约 MATCH；全量二十六场景回归 MATCH）；S8b–S8d 待做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
 
 ## 4. 第一切片（S1）路由与依赖
@@ -181,6 +181,28 @@ source_candidates.json
   有头浏览器合法路径与外部站点不进契约（只测参数错误与本地夹具）。全量二十五场景回归 MATCH。
 - 取舍：真实有头验证、wenku8 直抓、真实 OPDS 站点依赖网络，契约只覆盖可离线复现部分；`/api/cover` 的
   验证中心 cookie 兜底本次未接入（CoverAsync 仍不读 verify_cookies.json），PIL 生成封面仍未移植。
+
+### S8a 实现注记（2026-11-29）
+
+- 路由（10 条）：`/api/network`（30s 缓存，adapters/candidates/primary/qr_b64）、`/api/doctor`、`/api/net_probe`、
+  `/api/tls`（GET/POST 热启停）、`/tls/ca.crt`、`/api/hotspot`（GET 含 `?force=1`）、`/api/hotspot/open`、
+  `/api/qr`、`/api/firewall_allow`；`_guard` 鉴权中间件同步落地（匿名白名单仍只有 ping/mobile ping/pair confirm）。
+- 代码：`Runtime/BackendRuntime.cs`（主端口、TLS 热启停、30s 地址缓存、TLS 转发识别）、`Tls/TlsStore.cs`
+  （本地 CA + 按网卡 SAN 重签，复用 CA 私钥与 meta.json，pin=CA DER sha256 前 16 字节 base64url）、
+  `Tls/HttpsTerminator.cs`（托管 TLS 终止器，剥客户端转发头并补 `X-NC-TLS`/`X-Forwarded-For` 后转发回环）、
+  `Network/Diagnostics.cs`（回环/TLS 手握手自连、防火墙注册表规则、sshd 状态、体检组装）、
+  `Network/Hotspot.cs`；二维码由 `ApiRouter` 内 QRCoder 生成；`ApiRouter` 新增 `GuardAsync`（403 `lan_disabled` / 401 `unauthorized`，
+  回环直连放行，TLS 反代请求按 `X-NC-TLS + X-Forwarded-For` 还原真实来源）与 HTTPS-only 301。
+- **TLS 实现取舍**：Windows Schannel/SslStream 拒绝 PEM 载入的临时私钥
+  （`does not support ephemeral keys`），持久化 PFX/CNG 在本机沙箱被拒（Access denied），
+  故终止器改用 **BouncyCastle.Cryptography 2.6.2** 托管 TLS（TLS1.2，ECDHE_RSA_AES256_GCM_SHA384），
+  不落系统密钥库；诊断里的 TLS 自连也用 BC 客户端校验有效期/链/SAN。已验证并发 8 连接、同连接 keep-alive
+  5 连发、5MB 入站与 2KB 出站；**TLS1.3 未启用**（BC DefaultTlsServer 组合会 internal_error），手机 WebView 兼容。
+- 契约：新增 `network` 场景（14 请求）：地址表 → 体检 → `tls` 初始 → 缺 CA 404 → 开启 HTTPS → 证书下载 →
+  地址表/体检切 https → 关闭 → ping `pin`/`scheme` 对比；动态端口、fingerprint/pin、二维码、证书字节、
+  网卡顺序与探测错误文案统一归一化。全量二十六场景回归 MATCH。
+- 已知差距：`/api/hotspot`、`/api/firewall_allow` 依赖真实系统工具（netsh/PowerShell），不进契约；
+  `POST /api/settings` 的 TLS 副作用已接管，但隧道副作用仍待 S8c；TLS1.3 未支持。
 
 ### 已知取舍
 

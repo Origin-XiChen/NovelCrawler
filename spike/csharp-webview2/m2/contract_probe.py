@@ -1223,6 +1223,8 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "opds", "fixture": True, "seed_opds": True, "runner": "opds"},
     {"name": "verify", "fixture": True, "seed_verify": True, "runner": "verify"},
     {"name": "source_health", "fixture": True, "seed_health": True, "runner": "source_health"},
+    # S8a：地址表/体检/TLS 热启停/CA 下载（动态端口、指纹、二维码规范化后比对）
+    {"name": "network", "runner": "network"},
 ]
 
 
@@ -2668,6 +2670,110 @@ def run_source_health(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _binary_meta(base: str, path: str) -> dict[str, Any]:
+    """二进制端点只记头与 PEM 形态：证书由随机密钥签发，字节哈希不属契约。"""
+    url = base.rstrip("/") + path
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as response:
+            raw = response.read()
+            status = response.status
+            headers = response.headers
+    except urllib.error.HTTPError as exc:
+        raw = exc.read()
+        status = exc.code
+        headers = exc.headers
+    body: dict[str, Any] = {
+        "content_type": headers.get("Content-Type", ""),
+        "content_disposition": headers.get("Content-Disposition", ""),
+        "cache_control": headers.get("Cache-Control", ""),
+        "pem": raw.startswith(b"-----BEGIN CERTIFICATE-----"),
+    }
+    if "json" in body["content_type"]:
+        try:
+            body["body"] = json.loads(raw.decode("utf-8"))
+        except ValueError:
+            body["body"] = raw.decode("utf-8", "replace")
+    return {"status": status, "body": body}
+
+
+def run_network(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S8a 网络/TLS：地址表 → 体检 → HTTPS 热开 → CA 下载 → 再体检 → 关闭。
+
+    动态值（端口/指纹/pin/二维码/证书字节）不属契约，统一替换为占位；
+    网卡顺序与探测错误文案由实现决定，排序后只比较状态与地址。
+    """
+    records: list[dict[str, Any]] = []
+    port = urllib.parse.urlsplit(base).port or 0
+    port_re = re.compile(rf"(?<!\d)(?:{port + 1}|{port})(?!\d)")
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            out: dict[str, Any] = {}
+            for key, item in value.items():
+                if key in ("port", "http_port", "https_port") and str(item).isdigit():
+                    out[key] = "<PORT>"
+                elif key == "not_after":
+                    out[key] = "<TIME>"
+                elif key in ("fingerprint", "ca_fingerprint") and isinstance(item, str) and item:
+                    out[key] = "<FP>"
+                elif key == "pin" and isinstance(item, str) and item:
+                    out[key] = "<PIN>"
+                elif key == "qr_b64" and isinstance(item, str) and item:
+                    out[key] = "<QR>"
+                else:
+                    out[key] = scrub(item)
+            return out
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        if isinstance(value, str):
+            text = port_re.sub(":<PORT>", value)
+            text = re.sub(r"指纹 [0-9A-F:]+…", "指纹 <FP>…", text)
+            return re.sub(r"[0-9A-F]{2}(?::[0-9A-F]{2}){2,}", "<FP>", text)
+        return value
+
+    def rec(method: str, path: str, label: str | None = None, payload: Any = None,
+            doctor: bool = False) -> None:
+        response = request(base, method, path, payload)
+        body = scrub(normalize_response(label or path, response["body"], data_dir))
+        if isinstance(body, dict):
+            for key in ("adapters", "candidates"):
+                items = body.get(key)
+                if isinstance(items, list) and all(isinstance(item, dict) for item in items):
+                    body[key] = sorted(items, key=lambda item: str(item.get("ip") or item.get("url") or ""))
+            for key in ("ips", "hosts"):
+                items = body.get(key)
+                if isinstance(items, list) and all(isinstance(item, str) for item in items):
+                    body[key] = sorted(items)
+            if doctor and isinstance(body.get("checks"), list):
+                for check in body["checks"]:
+                    if not isinstance(check, dict):
+                        continue
+                    key = str(check.get("key") or "")
+                    detail = str(check.get("detail") or "")
+                    if check.get("status") == "fail" and key.startswith("nic:") and " " in detail:
+                        # 网卡自连失败的异常文案由连接实现决定，保留地址、抹掉原因
+                        check["detail"] = detail.split(" ", 1)[0] + " <ERR>"
+                body["checks"] = sorted(body["checks"], key=lambda check: str(check.get("key") or ""))
+        records.append({"method": method, "path": label or path, "status": response["status"], "body": body})
+
+    rec("GET", "/api/network?force=1", "/api/network[initial]")
+    rec("GET", "/api/net_probe")
+    rec("GET", "/api/doctor", "/api/doctor[http]", doctor=True)
+    rec("GET", "/api/tls", "/api/tls[initial]")
+    records.append({"method": "GET", "path": "/tls/ca.crt[missing]", **_binary_meta(base, "/tls/ca.crt")})
+    rec("POST", "/api/tls", "/api/tls[enable]", {"enabled": True})
+    rec("GET", "/api/tls", "/api/tls[enabled]")
+    rec("GET", "/api/mobile/ping", "/api/mobile/ping[enabled]")
+    records.append({"method": "GET", "path": "/tls/ca.crt[present]", **_binary_meta(base, "/tls/ca.crt")})
+    rec("GET", "/api/network?force=1", "/api/network[enabled]")
+    rec("GET", "/api/doctor", "/api/doctor[https]", doctor=True)
+    rec("POST", "/api/tls", "/api/tls[disable]", {"enabled": False})
+    rec("GET", "/api/tls", "/api/tls[disabled]")
+    rec("GET", "/api/mobile/ping", "/api/mobile/ping[disabled]")
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -2684,6 +2790,7 @@ DOWN_RUNNERS = {
     "opds": run_opds,
     "verify": run_verify,
     "source_health": run_source_health,
+    "network": run_network,
 }
 
 
