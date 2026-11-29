@@ -39,7 +39,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
-| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b/S8c 已完成（2026-11-29，network/tunnel/sshd 契约 MATCH；全量二十八场景回归 MATCH）；S8d 待做，需真机回归 |
+| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b/S8c/S8d 已完成（2026-11-29，network/tunnel/sshd/webrtc 契约 MATCH；全量二十九场景回归 MATCH）；真实手机直连、公共 MQTT 与摄像头扫码需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
 
 ## 4. 第一切片（S1）路由与依赖
@@ -73,7 +73,7 @@ source_candidates.json
 | GET/POST | `/api/reading_progress` | `_api_reading_progress(_save)` | 逐章合并、连续前缀百分比 |
 | GET/POST | `/api/notes` | notes 处理器 | 纯 JSON 存取 |
 
-暂不接管（继续反代）：`/api/search*`、`/api/book`、`/api/download`、`/api/files`、`/api/mobile/*`（除 progress 外）、漫画/OPDS/TLS/SSH/隧道/WebRTC。
+S1 阶段暂不接管（后续切片陆续迁移；WebRTC 已在 S8d 接管）：`/api/search*`、`/api/book`、`/api/download`、`/api/files`、`/api/mobile/*`（除 progress 外）、漫画/OPDS/TLS/SSH/隧道。
 
 > **S1 实现注记（2026-11-28）**：C# 已实现上表全部路由并通过契约对比，代码在 `NovelCrawler.Backend/ApiRouter.cs`。
 > Host 集成时 `POST /api/settings` 暂不接管——Python 侧该路由带 TLS/HTTPS/隧道副作用（S8 才迁移），
@@ -245,6 +245,30 @@ source_candidates.json
 - 已知差距：`start_auto` 会真的连公网 ssh 服务（pinggy/serveo/localhost.run），外部依赖不稳定不进契约；
   `detect_clients` 结果取决于本机安装情况（契约同机排序后比对）；真实 natapp/cpolar/frp 客户端的输出差异
   与断线重启仍需真机回归。
+
+### S8d 实现注记（2026-11-29）
+
+- 路由（5 条）：`/api/webrtc/offer` GET、`/api/webrtc/status` GET、`/api/webrtc/answer` POST、
+  `/api/webrtc/stop` POST、`/api/webrtc/cam` POST；均在本机回环或 Bearer 鉴权后可用。
+- 代码：`Network/WrtcManager.cs`（SIPSorcery 10.0.17）对齐 `novel/webrtc.py`——STUN 三地址 + settings
+  `webrtc_turn_*`、offer 无 trickle（ICE gathering 轮询 100×100ms）、连接码 `novelist-wrtc://v1/` +
+  zlib/urlsafe-base64、`#` 段 ICE hints（compact JSON→base64）、DataChannel `novelist` ordered、
+  每会话独立连接、HTTP 桥接线程池（下载/pack/img 120s，其余 30s）、绕过系统代理并透传 Bearer、
+  JSON 与二进制回包、未连接 180s/已连接 120s 清理、200 条事件环形返回末 60。
+- `Network/SignalBus.cs`：MQTT over WebSocket（ClientWebSocket + `mqtt` 子协议），三个公共 broker，
+  主题 `novelist-wrtc/v1/` + sha256(offer_b64)[:24]，QoS0 订阅/发布、30s PINGREQ、1→30s 退避重连、
+  同一应答码 30s 去重；`Network/CamScanner.cs`（OpenCvSharp4 4.13）DSHOW 回退默认设备、QRCodeDetector、
+  识别 `novelist-wrtc://` 后回调一次并自动停止、6–8fps 降频，错误文案与 Python 一致。
+- 依赖：新增 SIPSorcery 10.0.17（BouncyCastle 随之升到 2.7.0，避免 NU1605）、OpenCvSharp4 +
+  runtime.win；`BackendRuntime` 增加 Wrtc/Signal/Cam 实例，`ApiServer` 启动时 `Wrtc.SetPort`，
+  释放顺序 Signal → Cam → Wrtc。
+- 契约：新增 `webrtc` 场景（20 请求）：初始状态 → cam 参数错误（无会话 start/未知 action/坏 JSON）→
+  首个 offer（前缀/SDP 可解/hints 精确含 TURN/topic 由 offer 派生/QR 非空/事件）→ answer 参数错误
+  （空体/坏 JSON/缺字段/未知会话/坏 base64）→ 第二个 offer（清理未连接会话事件）→ stop 单会话 →
+  status → stop 全部/缺会话 → cam 停；session/时间戳/age/activity/frames/broker online/QR 与 topic
+  归一化。全量二十九场景回归 MATCH。
+- 已知差距：SDP/ICE/DTLS 字节、公共 broker 在线状态、真实 MQTT 往返与摄像头帧率依赖外部环境，
+  不进契约；SIPSorcery 与 aiortc 的 ICE 行为差异、真实手机扫码/自动回传需真机回归。
 
 ### 已知取舍
 

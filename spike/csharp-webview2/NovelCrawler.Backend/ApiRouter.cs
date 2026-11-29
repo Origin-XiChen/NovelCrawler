@@ -260,6 +260,11 @@ public sealed partial class ApiRouter
                 "/api/tunnel" when method == "GET" => await TunnelInfoAsync(context),
                 "/api/tunnel" when method == "POST" => await TunnelControlAsync(context),
                 "/api/tunnel_presets" when method == "GET" => await TunnelPresetsAsync(context),
+                "/api/webrtc/offer" when method == "GET" => await WebRtcOfferAsync(context),
+                "/api/webrtc/status" when method == "GET" => await WebRtcStatusAsync(context),
+                "/api/webrtc/answer" when method == "POST" => await WebRtcAnswerAsync(context),
+                "/api/webrtc/stop" when method == "POST" => await WebRtcStopAsync(context),
+                "/api/webrtc/cam" when method == "POST" => await WebRtcCamAsync(context),
                 "/api/qr" when method == "GET" => await QrAsync(context),
                 "/api/firewall_allow" when method == "POST" => await FirewallAllowAsync(context),
                 _ => false,
@@ -1926,9 +1931,10 @@ public sealed partial class ApiRouter
         return value is "1" or "true" or "yes";
     }
 
-    private static string QrPngBase64(string text, int pixelsPerModule = 4)
+    private static string QrPngBase64(string text, int pixelsPerModule = 4,
+        QRCodeGenerator.ECCLevel ecc = QRCodeGenerator.ECCLevel.M)
     {
-        using var data = QRCodeGenerator.GenerateQrCode(text, QRCodeGenerator.ECCLevel.M);
+        using var data = QRCodeGenerator.GenerateQrCode(text, ecc);
         var png = new PngByteQRCode(data).GetGraphic(pixelsPerModule,
             new byte[] { 0x1d, 0x1d, 0x1f }, new byte[] { 0xff, 0xff, 0xff });
         return Convert.ToBase64String(png);
@@ -2611,6 +2617,223 @@ public sealed partial class ApiRouter
             {
             }
             await WriteJsonAsync(context, 200, result);
+            return true;
+        }
+        await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "未知 action" });
+        return true;
+    }
+
+    private async Task<bool> WebRtcOfferAsync(HttpContext context)
+    {
+        _runtime.Wrtc.SetPort(_runtime.BasePort);
+        var result = _runtime.Wrtc.CreateOffer();
+        if (JsonUtil.Truthy(result["ok"]))
+        {
+            var offer = JsonUtil.Str(result["offer"]);
+            var offerB64 = offer[(offer.LastIndexOf('/') + 1)..];
+            try
+            {
+                var hints = WrtcManager.PhoneIceHints(_config);
+                result["offer"] = offer + "#" + WrtcManager.EncodePhoneHints(hints);
+            }
+            catch (Exception)
+            {
+                // 不带 ICE 提示时手机使用内置 STUN
+            }
+            result["qr_b64"] = "";
+            try
+            {
+                result["qr_b64"] = QrPngBase64(JsonUtil.Str(result["offer"]), 3,
+                    QRCodeGenerator.ECCLevel.L);
+            }
+            catch (Exception)
+            {
+                // 二维码失败仍可复制连接码
+            }
+            try
+            {
+                var topic = SignalBus.DeriveTopic(offerB64);
+                var session = JsonUtil.Str(result["session"]);
+                _runtime.Signal.Listen(topic, payload =>
+                {
+                    var answerB64 = SignalBus.ParseSignalPayload(payload);
+                    if (answerB64.Length == 0) return;
+                    WrtcManager.Note("收到云端自动回传的应答码,正在提交…");
+                    var submitted = _runtime.Wrtc.SubmitAnswer(session, answerB64);
+                    if (JsonUtil.Truthy(submitted["ok"]))
+                    {
+                        WrtcManager.Note("应答码已自动提交,等待直连建立…");
+                    }
+                    else
+                    {
+                        WrtcManager.Note("自动提交失败: " + JsonUtil.Str(submitted["error"]) +
+                                         "(可改用摄像头扫码或手动粘贴)");
+                    }
+                });
+                result["signal_topic"] = topic;
+                result["signal_auto"] = true;
+            }
+            catch (Exception ex)
+            {
+                result["signal_auto"] = false;
+                WrtcManager.Note($"云端信令启动失败({ex.Message}),请用摄像头扫码或手动粘贴应答码");
+            }
+        }
+        await WriteJsonAsync(context, 200, result);
+        return true;
+    }
+
+    private async Task<bool> WebRtcStatusAsync(HttpContext context)
+    {
+        var output = new JsonObject();
+        foreach (var pair in _runtime.Wrtc.Status())
+        {
+            output[pair.Key] = pair.Value?.DeepClone();
+        }
+        output["cam"] = _runtime.Cam.Status();
+        output["signal"] = _runtime.Signal.Status();
+        await WriteJsonAsync(context, 200, output);
+        return true;
+    }
+
+    private async Task<bool> WebRtcAnswerAsync(HttpContext context)
+    {
+        JsonObject body;
+        try
+        {
+            body = context.Request.ContentLength is null or <= 0
+                ? new JsonObject()
+                : await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var session = JsonUtil.Str(body.ContainsKey("session") ? body["session"] : null);
+        var answer = JsonUtil.Str(body.ContainsKey("answer_b64") ? body["answer_b64"] : null);
+        if (session.Length == 0 || answer.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少 session 或 answer_b64" });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, _runtime.Wrtc.SubmitAnswer(session, answer));
+        return true;
+    }
+
+    private async Task<bool> WebRtcStopAsync(HttpContext context)
+    {
+        JsonObject body;
+        try
+        {
+            body = context.Request.ContentLength is null or <= 0
+                ? new JsonObject()
+                : await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var session = JsonUtil.Str(body.ContainsKey("session") ? body["session"] : null);
+        JsonObject result;
+        if (session == "__all__")
+        {
+            result = _runtime.Wrtc.DropAll();
+            _runtime.Signal.Stop();
+        }
+        else if (session.Length > 0)
+        {
+            result = _runtime.Wrtc.Drop(session);
+        }
+        else
+        {
+            result = _runtime.Wrtc.DropAll();
+            _runtime.Signal.Stop();
+        }
+        if (!HasWaitingSession(_runtime.Wrtc.Status())) _runtime.Signal.Stop();
+        await WriteJsonAsync(context, 200, result);
+        return true;
+    }
+
+    private static bool HasWaitingSession(JsonObject status)
+    {
+        if (status["sessions"] is not JsonArray sessions) return false;
+        foreach (var node in sessions)
+        {
+            if (node is JsonObject session && !JsonUtil.Bool(session["connected"])) return true;
+        }
+        return false;
+    }
+
+    private async Task<bool> WebRtcCamAsync(HttpContext context)
+    {
+        JsonObject body;
+        try
+        {
+            body = context.Request.ContentLength is null or <= 0
+                ? new JsonObject()
+                : await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var action = JsonUtil.Str(body.ContainsKey("action") ? body["action"] : null);
+
+        void OnQr(string text)
+        {
+            const string marker = "novelist-wrtc://v1/";
+            var answerB64 = text.Contains("://")
+                ? (text.Contains(marker) ? text[(text.IndexOf(marker, StringComparison.Ordinal) + marker.Length)..] : text)
+                : text;
+            var sessions = new List<JsonObject>();
+            if (_runtime.Wrtc.Status()["sessions"] is JsonArray items)
+            {
+                foreach (var node in items)
+                {
+                    if (node is JsonObject session && !JsonUtil.Bool(session["connected"]))
+                    {
+                        sessions.Add(session);
+                    }
+                }
+            }
+            if (sessions.Count == 0)
+            {
+                WrtcManager.Note("扫码成功,但当前没有等待连接的会话 —— 请先点「生成连接码」");
+                return;
+            }
+            var target = JsonUtil.Str(sessions[^1]["session"]);
+            var submitted = _runtime.Wrtc.SubmitAnswer(target, answerB64);
+            if (JsonUtil.Truthy(submitted["ok"]))
+            {
+                WrtcManager.Note($"应答码已提交给会话 {target},等待直连建立…");
+            }
+            else
+            {
+                WrtcManager.Note("应答码提交失败: " + JsonUtil.Str(submitted["error"]) +
+                                 "。请重新点「生成连接码」后再扫。");
+            }
+        }
+
+        if (action == "start")
+        {
+            if (!HasWaitingSession(_runtime.Wrtc.Status()))
+            {
+                await WriteJsonAsync(context, 200, new JsonObject
+                {
+                    ["ok"] = false,
+                    ["error"] = "还没有等待连接的会话,请先点「生成连接码」",
+                });
+                return true;
+            }
+            await WriteJsonAsync(context, 200, _runtime.Cam.Start(OnQr));
+            return true;
+        }
+        if (action == "stop")
+        {
+            await WriteJsonAsync(context, 200, _runtime.Cam.Stop());
             return true;
         }
         await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "未知 action" });

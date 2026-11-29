@@ -27,6 +27,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import zlib
 from pathlib import Path
 from typing import Any
 
@@ -1236,6 +1237,16 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "tunnel", "runner": "tunnel"},
     # S8b：内建 sshd（动态端口/密码、真实 SSH 登录与 direct-tcpip 转发）
     {"name": "sshd", "runner": "sshd"},
+    # S8d：WebRTC 连接码/hints/主题派生/会话清理/摄像头参数错误（真实 ICE/MQTT 不进契约）
+    {
+        "name": "webrtc",
+        "settings": {
+            "webrtc_turn_url": "turn:a.example.test:3478,turns:b.example.test:5349",
+            "webrtc_turn_user": "alice",
+            "webrtc_turn_pass": "secret",
+        },
+        "runner": "webrtc",
+    },
 ]
 
 
@@ -3208,6 +3219,219 @@ def run_tunnel(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def run_webrtc(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S8d WebRTC：连接码/hints/主题派生、会话清理、参数错误、cam 未就绪。
+
+    SDP/QR 字节与真实 ICE/MQTT/摄像头依赖外部环境，不进契约；这里比对
+    稳定语义：包装前缀、hints、topic、会话生命周期与事件文本。
+    """
+    records: list[dict[str, Any]] = []
+    session_ids: set[str] = set()
+
+    def scrub_text(value: str) -> str:
+        value = re.sub(r"^\[\d{2}:\d{2}:\d{2}\] ", "", value)
+        for sid in session_ids:
+            value = value.replace(sid, "<SID>")
+        return re.sub(r"\b[0-9a-f]{10}\b", "<SID>", value)
+
+    def scrub_status(body: dict[str, Any]) -> dict[str, Any]:
+        assert isinstance(body, dict), body
+        sessions = []
+        for item in body.get("sessions") or []:
+            session_ids.add(item["session"])
+            sessions.append({
+                "session": "<SID>",
+                "connected": item["connected"],
+                "answer_ok": item["answer_ok"],
+                "age": "<AGE>",
+                "activity": "<ACTIVITY>",
+            })
+        cam = body.get("cam") or {}
+        signal = body.get("signal") or {}
+        return {
+            "available": body.get("available"),
+            "sessions": sessions,
+            "connected_count": body.get("connected_count"),
+            "events": [scrub_text(line) for line in body.get("events") or []],
+            "cam": {
+                "available": cam.get("available"),
+                "running": cam.get("running"),
+                "frames": "<FRAMES>",
+                "error": cam.get("error"),
+            },
+            "signal": {
+                "topic": signal.get("topic"),
+                "brokers": [entry.get("url") for entry in signal.get("brokers") or []],
+                "online": "<ONLINE>",
+            },
+        }
+
+    def scrub_offer(body: dict[str, Any]) -> dict[str, Any]:
+        assert body.get("ok") is True, body
+        sid = body["session"]
+        assert isinstance(sid, str) and re.fullmatch(r"[0-9a-f]{10}", sid), sid
+        session_ids.add(sid)
+        offer = body["offer"]
+        assert body.get("qr_text") == offer.rsplit("#", 1)[0], body
+        wrapped, _, hint = offer.partition("#")
+        prefix = "novelist-wrtc://v1/"
+        assert wrapped.startswith(prefix), wrapped[:40]
+        b64 = wrapped[len(prefix):]
+        hints = json.loads(base64.urlsafe_b64decode(hint + "=" * (-len(hint) % 4)))
+        sdp = zlib.decompress(base64.urlsafe_b64decode(b64 + "=" * (-len(b64) % 4))).decode()
+        assert sdp.startswith("v=0"), sdp[:40]
+        assert "m=application" in sdp
+        assert body.get("signal_auto") is True, body
+        expected_topic = (
+            "novelist-wrtc/v1/" + hashlib.sha256(b64.encode("utf-8")).hexdigest()[:24]
+        )
+        assert body.get("signal_topic") == expected_topic, body.get("signal_topic")
+        qr = body.get("qr_b64")
+        assert isinstance(qr, str) and qr, "二维码为空"
+        return {
+            "ok": True,
+            "session": "<SID>",
+            "offer_prefix": prefix,
+            "sdp_ok": True,
+            "hints": hints,
+            "qr_b64": "<QR>",
+            "qr_text_is_offer": True,
+            "signal_auto": True,
+            "signal_topic": "<TOPIC>",
+        }
+
+    def rec(method: str, path: str, label: str, payload: Any = None,
+            raw: bytes | None = None, status_scrub: bool = False) -> dict[str, Any]:
+        response = request(base, method, path, payload, raw=raw)
+        body = response["body"]
+        if status_scrub:
+            body = scrub_status(body) if isinstance(body, dict) else body
+        records.append({
+            "method": method,
+            "path": label,
+            "status": response["status"],
+            "body": body,
+        })
+        return {"status": response["status"], "body": body}
+
+    # ---- 初始状态：无会话、摄像头未运行、信令未订阅 ----
+    initial = rec("GET", "/api/webrtc/status", "/api/webrtc/status[initial]",
+                  status_scrub=True)["body"]
+    assert initial["available"] is True, initial
+    assert initial["sessions"] == [] and initial["connected_count"] == 0, initial
+    assert initial["events"] == [], initial
+    assert initial["cam"] == {
+        "available": True, "running": False, "frames": "<FRAMES>", "error": "",
+    }, initial
+    assert initial["signal"] == {
+        "topic": "", "brokers": [], "online": "<ONLINE>",
+    }, initial
+
+    # ---- 无等待会话时：摄像头/参数错误都不应真的开摄像头 ----
+    cam_empty = rec("POST", "/api/webrtc/cam", "/api/webrtc/cam[start-empty]",
+                    {"action": "start"})["body"]
+    assert cam_empty == {
+        "ok": False, "error": "还没有等待连接的会话,请先点「生成连接码」",
+    }, cam_empty
+    stop_cam = rec("POST", "/api/webrtc/cam", "/api/webrtc/cam[stop]",
+                   {"action": "stop"})["body"]
+    assert stop_cam == {"ok": True, "running": False}, stop_cam
+    rec("POST", "/api/webrtc/cam", "/api/webrtc/cam[unknown]", {"action": "zzz"})
+    rec("POST", "/api/webrtc/cam", "/api/webrtc/cam[bad-json]", raw=b"{not json")
+
+    # ---- 第一个连接码：解析 hints / 主题 / 状态 ----
+    offer_a = rec("GET", "/api/webrtc/offer", "/api/webrtc/offer[first]")["body"]
+    records[-1]["body"] = scrub_offer(offer_a)
+    sid_a = offer_a["session"]
+    topic_a = offer_a["signal_topic"]
+    normalized = records[-1]["body"]
+    assert normalized["hints"] == {
+        "stun": [
+            "stun:stun.l.google.com:19302",
+            "stun:stun1.l.google.com:19302",
+            "stun:stun.miwifi.com:3478",
+        ],
+        "turn": {
+            "urls": ["turn:a.example.test:3478", "turns:b.example.test:5349"],
+            "user": "alice",
+            "pass": "secret",
+        },
+    }, normalized["hints"]
+
+    status_a = rec("GET", "/api/webrtc/status", "/api/webrtc/status[first]",
+                   status_scrub=True)["body"]
+    assert status_a["sessions"] == [{
+        "session": "<SID>", "connected": False, "answer_ok": False,
+        "age": "<AGE>", "activity": "<ACTIVITY>",
+    }], status_a
+    assert status_a["connected_count"] == 0
+    assert status_a["events"] == ["会话 <SID> 已生成 offer"], status_a
+    assert status_a["signal"]["topic"] == topic_a, status_a
+    status_a["signal"]["topic"] = "<TOPIC>"
+    assert status_a["signal"]["brokers"] == [
+        "wss://broker-cn.emqx.io:8084/mqtt",
+        "wss://broker.emqx.io:8084/mqtt",
+        "wss://test.mosquitto.org:8081/mqtt",
+    ], status_a["signal"]["brokers"]
+
+    # ---- answer 参数错误 ----
+    rec("POST", "/api/webrtc/answer", "/api/webrtc/answer[empty]")
+    rec("POST", "/api/webrtc/answer", "/api/webrtc/answer[bad-json]", raw=b"{not json")
+    rec("POST", "/api/webrtc/answer", "/api/webrtc/answer[missing]",
+        {"session": sid_a})
+    missing_session = rec("POST", "/api/webrtc/answer", "/api/webrtc/answer[missing-session]",
+                          {"session": "nope", "answer_b64": "AAAA"})["body"]
+    assert missing_session == {
+        "ok": False, "error": "会话不存在或已过期,请重新生成",
+    }, missing_session
+    bad_answer = rec("POST", "/api/webrtc/answer", "/api/webrtc/answer[bad-b64]",
+                     {"session": sid_a, "answer_b64": "not-base64"})["body"]
+    assert bad_answer == {"ok": False, "error": "answer 解码失败"}, bad_answer
+
+    # ---- 第二个连接码：清理旧等待会话 ----
+    offer_b = rec("GET", "/api/webrtc/offer", "/api/webrtc/offer[second]")["body"]
+    records[-1]["body"] = scrub_offer(offer_b)
+    sid_b = offer_b["session"]
+    status_b = rec("GET", "/api/webrtc/status", "/api/webrtc/status[second]",
+                   status_scrub=True)["body"]
+    assert status_b["signal"]["topic"] == offer_b["signal_topic"], status_b
+    status_b["signal"]["topic"] = "<TOPIC>"
+    assert len(status_b["sessions"]) == 1, status_b
+    assert status_b["events"] == [
+        "会话 <SID> 已生成 offer",
+        "清理 1 个未连接会话",
+        "会话 <SID> 已生成 offer",
+    ], status_b
+
+    # ---- 断开指定会话 → 无等待会话时自动停信令 ----
+    dropped = rec("POST", "/api/webrtc/stop", "/api/webrtc/stop[one]",
+                  {"session": sid_b})["body"]
+    assert dropped == {"ok": True}, dropped
+    status_c = rec("GET", "/api/webrtc/status", "/api/webrtc/status[after-drop]",
+                   status_scrub=True)["body"]
+    assert status_c["sessions"] == [] and status_c["connected_count"] == 0, status_c
+    assert status_c["signal"]["topic"] == "" and status_c["signal"]["brokers"] == [], status_c
+
+    # ---- 断开全部（已空）与不存在会话 ----
+    drop_all = rec("POST", "/api/webrtc/stop", "/api/webrtc/stop[all-empty]",
+                   {"session": "__all__"})["body"]
+    assert drop_all == {"ok": True, "dropped": 0}, drop_all
+    stop_missing = rec("POST", "/api/webrtc/stop", "/api/webrtc/stop[missing]",
+                       {"session": "nope"})["body"]
+    assert stop_missing == {"ok": False, "error": "会话不存在"}, stop_missing
+
+    # ---- 全部结束后再点摄像头：仍应提示先建会话 ----
+    cam_after = rec("POST", "/api/webrtc/cam", "/api/webrtc/cam[start-after-stop]",
+                    {"action": "start"})["body"]
+    assert cam_after == {
+        "ok": False, "error": "还没有等待连接的会话,请先点「生成连接码」",
+    }, cam_after
+    final = rec("GET", "/api/webrtc/status", "/api/webrtc/status[final]",
+                status_scrub=True)["body"]
+    assert final["sessions"] == [] and final["cam"]["running"] is False, final
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -3227,6 +3451,7 @@ DOWN_RUNNERS = {
     "network": run_network,
     "tunnel": run_tunnel,
     "sshd": run_sshd,
+    "webrtc": run_webrtc,
 }
 
 

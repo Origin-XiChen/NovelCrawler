@@ -31,6 +31,12 @@ public sealed class BackendRuntime : IAsyncDisposable
 
     public TunnelManager Tunnel { get; }
 
+    public WrtcManager Wrtc { get; }
+
+    public SignalBus Signal { get; }
+
+    public CamScanner Cam { get; }
+
     public BackendRuntime(BackendPaths paths, int basePort, string httpBindHost = "127.0.0.1")
     {
         _paths = paths;
@@ -40,6 +46,9 @@ public sealed class BackendRuntime : IAsyncDisposable
         Tls = new TlsStore(paths);
         Sshd = new SshdService(paths, _config);
         Tunnel = new TunnelManager();
+        Wrtc = new WrtcManager(_config);
+        Signal = new SignalBus();
+        Cam = new CamScanner();
     }
 
     public string HttpsBindHost
@@ -230,6 +239,9 @@ public sealed class BackendRuntime : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        Signal.Stop();
+        Cam.Stop();
+        Wrtc.Dispose();
         await StopTlsAsync();
         Sshd.Dispose();
         Tunnel.Dispose();

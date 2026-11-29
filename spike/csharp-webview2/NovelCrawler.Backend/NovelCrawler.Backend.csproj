@@ -18,10 +18,13 @@
 
   <ItemGroup>
     <PackageReference Include="AngleSharp" Version="1.11.0" />
-    <PackageReference Include="BouncyCastle.Cryptography" Version="2.6.2" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageReference Include="FxSsh" Version="1.4.0" />
     <PackageReference Include="Microsoft.Playwright" Version="1.65.1" />
+    <PackageReference Include="OpenCvSharp4" Version="4.13.0.20260627" />
+    <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.13.0.20260627" />
     <PackageReference Include="QRCoder" Version="1.9.0" />
+    <PackageReference Include="SIPSorcery" Version="10.0.17" />
     <PackageReference Include="SkiaSharp" Version="4.158.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="4.158.0" />
     <PackageReference Include="System.Text.Encoding.CodePages" Version="11.0.0" />

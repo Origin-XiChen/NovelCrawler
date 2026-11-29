@@ -60,6 +60,14 @@ public sealed class ApiServer : IAsyncDisposable
         {
             Console.Error.WriteLine($"  隧道自启失败: {ex.Message}");
         }
+        try
+        {
+            runtime.Wrtc.SetPort(port);
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"  WebRTC 初始化失败: {ex.Message}");
+        }
         return new ApiServer(app, runtime);
     }
 

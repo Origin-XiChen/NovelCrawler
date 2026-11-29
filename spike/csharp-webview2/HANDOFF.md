@@ -71,6 +71,7 @@
 | M2 S8a TLS/网络契约（2026-11-29） | 新增 `network` 场景 14 请求：地址表（adapters/candidates/primary/qr）→ 体检（含网卡自连/防火墙/sshd）→ `tls` 初始 → 缺 CA 404 → 开启 HTTPS（热启停）→ CA 下载 → 地址表/体检切 https+pins → 关闭 → `mobile/ping` 的 `pin`/`scheme` 往返；动态端口、指纹/pin、二维码、证书字节与网卡顺序归一化后 **MATCH**，全量 26 场景回归 **MATCH**。C# 新增 `Runtime/BackendRuntime`、`Tls/TlsStore|HttpsTerminator`、`Network/Diagnostics|Hotspot|Qr` 与 `GuardAsync` 鉴权/HTTPS-only 301。**Schannel 拒绝临时私钥、持久密钥在沙箱被拒，终止器改用 BouncyCastle 托管 TLS（TLS1.2）**；并发 8 连接、keep-alive 5 连发、5MB 入站均已实测。已知差距：TLS1.3 未启用；hotspot/firewall_allow 依赖系统工具不进契约。 |
 | M2 S8b 内建 SSH 契约（2026-11-29） | 新增 `sshd` 场景 17 请求：GET 初始（关闭时也生成 14 位密码）→ 端口 70000/-1 返回 400、非整数端口 500 兜底 → 启用（动态端口）→ 配对二维码带 `ssh`/`ssh_password` → paramiko 实测错密码/错用户拒绝、正确登录、direct-tcpip 目标 `127.0.0.1:1` 仍被改写转发到主端口拿到 `/api/ping` 200、非回环阻断、shell/exec 阻断 → 重置密码 → 停用；动态端口/密码/配对码归一化、密码额外校验长度与字母表后 **MATCH**，全量 27 场景回归 **MATCH**。C# 新增 `Ssh/SshdService.cs`（FxSsh 1.4.0：密码认证 + 仅 direct-tcpip + 目标固定主端口，主机密钥 `sshd/host_rsa`），接管 `/api/sshd` 与配对 SSH 字段，启动/释放并入 `BackendRuntime`。已知差异：FxSsh 先确认再立即关闭非回环通道、session 通道被接受但 exec/shell 必失败（安全结果等价）；`reset_password` C# 立即重起监听，Python 需重启进程，故契约不在线比对重置后的旧密码。 |
 | M2 S8c 隧道契约（2026-11-29） | 新增 `tunnel` 场景 18 请求：GET 初始（默认正则/空配置）→ `/api/tunnel_presets`（providers + 本机客户端扫描）→ 坏 JSON/空体/未知 action → 缺路径/找不到客户端 → 假客户端（本解释器脚本）启动抓地址 → 日志顺序/厂商横幅过滤/末尾斜杠剥离 → 已运行再启动 → 配对候选 base→公网→局域网 置顶 → 停止 → 用已保存配置回退启动 → 非法正则回退默认 → 停止；pid/uptime/端口/路径归一化后 **MATCH**，全量 28 场景回归 **MATCH**。C# 新增 `Network/TunnelManager.cs`（进程守护/300 行环形日志/URL 提取与厂商过滤/世代防旧线程/3s 退避重启/shlex 非 POSIX 拆参/ssh 预设/客户端扫描），接管 `/api/tunnel`、`/api/tunnel_presets`，启动自启并入 `BackendRuntime`+`ApiServer`，`MobileCandidates` 隧道 URL 置顶。已知差距：`start_auto` 依赖公网 ssh 服务不进契约；真实厂商客户端与断线重启需真机回归。 |
+| M2 S8d WebRTC 契约（2026-11-29） | 新增 `webrtc` 场景 20 请求：初始状态 → cam 无会话/未知 action/坏 JSON → 首个 offer（`novelist-wrtc://v1/` 前缀、SDP 可解、hints 含 STUN+TURN、topic 由 offer 派生、QR 非空、事件）→ answer 空体/坏 JSON/缺字段/未知会话/坏 base64 → 第二个 offer（清理未连接会话）→ stop 单会话 → status → stop 全部/缺会话 → cam 停；session/时间戳/age/activity/frames/online/QR/topic 归一化后 **MATCH**，全量 29 场景回归 **MATCH**。C# 新增 `Network/WrtcManager.cs`（SIPSorcery 10.0.17）、`SignalBus.cs`（MQTT over WSS + 三个公共 broker）、`CamScanner.cs`（OpenCvSharp4），接管 5 条 `/api/webrtc/*` 并接入 `BackendRuntime`/`ApiServer`。已知差距：SDP/ICE 字节、公共 broker 在线状态与摄像头帧率不进契约；真实手机直连、自动回传与 PC 扫码需真机回归。 |
 
 ## 未完成（按优先级）
 
@@ -81,7 +82,7 @@
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
-1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有二十八场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile/comic/comic_net/comic_download/comic_tools/opds/verify/source_health/network/tunnel/sshd）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
+1. ~~先立 API 契约测试~~（已完成，见 `M2-PLAN.md` §2）：`m2/gen_route_inventory.py` 产出 159 条路由清单；`m2/contract_probe.py` 现有二十九场景（reads/settings/sources/shelf/progress/search/search_async/notes/book/online_read/download_txt/download_epub/task_control/files/read/epub/cover/mobile/comic/comic_net/comic_download/comic_tools/opds/verify/source_health/network/tunnel/sshd/webrtc）可对 Python 与 C# 分别录制并归一化（支持 `--only` 只跑指定场景）；`m2/compare_contracts.py` 做结构 diff。
 2. ~~第一刀（S0+S1，存储层）~~（已完成，2026-11-28）：`NovelCrawler.Backend` 实现 ping/settings(GET/POST)/sources CRUD/source_toggle/source_rule/shelf CRUD/import/backup/reading_progress/notes，C# 侧六个契约场景与 Python 基线 **完全 MATCH**（含错误文案、字段顺序、落盘文件结构）。
 3. ~~第二刀（S2，搜索）~~（已完成，2026-11-28）：`/api/search*` 五条路由已实现（HttpFetcher/Fuzzy/TitleClean/HtmlSearchParser/JsonPathLite/SearchService/SearchTasks）。夹具覆盖 GBK、POST、链接回退、空结果、拒连；sync + async 两场景与 Python 基线 **MATCH**。拼音反查（pypinyin 可选依赖）暂未移植。
 4. ~~第三刀（S3，下载/导出）~~（已完成，2026-11-28）：实现 `Download/`（Downloader/DownloadTasks/Converter/BookDetail/BookFiles/Covers/EpubWriter/HtmlBookParser/TaskLog），接管 `/api/book`、`/api/online_read`、`/api/download`、`/api/status`、`/api/tasks_active`、`/api/tasks_all`、`/api/task_control`、`/api/task_history`、`/api/convert`；五场景与 Python 基线 **MATCH**。已知差距：PIL 本地封面生成未移植（无外链封面时不出图）；书源 `render`（Playwright）目录抓取按静态回退。
@@ -94,7 +95,8 @@
 11. ~~第九刀（S8a，TLS/网络诊断）~~（已完成，2026-11-29）：实现 `Runtime/BackendRuntime`、`Tls/`（TlsStore/HttpsTerminator，BouncyCastle TLS1.2）、`Network/`（Diagnostics/Hotspot/Qr），接管 `/api/network`、`/api/doctor`、`/api/net_probe`、`/api/tls`、`/tls/ca.crt`、`/api/hotspot*`、`/api/qr`、`/api/firewall_allow`，并新增 `GuardAsync`（403/401 与匿名白名单）与 HTTPS-only 301；`network` 场景（14 请求）与 Python 基线 **MATCH**（全量二十六场景回归 MATCH）。已知差距：TLS1.3 未启用；`/api/hotspot`、`/api/firewall_allow` 依赖系统工具不进契约。
 12. ~~第十刀（S8b，内建 SSH）~~（已完成，2026-11-29）：实现 `Ssh/SshdService.cs`（FxSsh 1.4.0）并接管 `/api/sshd` GET/POST 与配对二维码的 `ssh`/`ssh_password` 字段；密码 14 位存 settings、主机密钥落数据目录 `sshd/host_rsa`，只允许密码认证、direct-tcpip 且目标固定主端口。`sshd` 场景（17 请求，含 paramiko 真实登录/转发/阻断）与 Python 基线 **MATCH**（全量二十七场景回归 MATCH）。已知差异：FxSsh 的非回环通道「先确认再关闭」、session 通道被接受但命令必失败（安全等价）；`reset_password` 在 C# 立即生效（Python 需重启）。真实手机 SSH 隧道仍需真机回归。
 13. ~~第十一刀（S8c，隧道）~~（已完成，2026-11-29）：实现 `Network/TunnelManager.cs`（对齐 `novel/tunnel.py`：进程守护/环形日志/URL 提取与厂商过滤/世代防旧线程/3s 退避重启/非 POSIX 拆参/ssh 预设/客户端扫描），接管 `/api/tunnel` GET/POST 与 `/api/tunnel_presets`，启动自启并入 `BackendRuntime`/`ApiServer`，配对候选把隧道 URL 置顶；`tunnel` 场景（18 请求，假客户端脚本）与 Python 基线 **MATCH**（全量二十八场景回归 MATCH）。已知差距：`start_auto` 依赖公网 ssh 服务不进契约；真实厂商客户端与断线重启需真机回归。
-14. 剩余高难点：WebRTC/MQTT 信令与摄像头扫码（S8d）需真机回归；之后 S9 拆 Python、切换发布链路（需人类确认）。
+14. ~~第十二刀（S8d，WebRTC/MQTT/摄像头）~~（已完成，2026-11-29）：实现 `Network/WrtcManager.cs`（对齐 `novel/webrtc.py`：offer 无 trickle、连接码压缩、ICE hints、DataChannel HTTP 桥接、会话过期清理）、`SignalBus.cs`（MQTT-over-WSS，三个公共 broker，主题由 offer 派生）、`CamScanner.cs`（OpenCvSharp4 扫码），接管 `/api/webrtc/offer|status|answer|stop|cam`；`webrtc` 场景（20 请求）与 Python 基线 **MATCH**（全量二十九场景回归 MATCH）。已知差距：SDP/ICE 字节与公共 broker/摄像头帧率不进契约；真实手机直连、自动回传与 PC 扫码需真机回归。
+15. 剩余：S9 拆 Python、切换发布链路（需人类确认）。
 
 ## 运行
 
@@ -151,11 +153,11 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
 - `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
 - `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
-- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S7 与 S8a/S8b/S8c；漫画/OPDS 任务并入状态/面板/控制路由；`GuardAsync` 鉴权与 HTTPS-only 301）。
+- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S7 与 S8a/S8b/S8c/S8d；漫画/OPDS 任务并入状态/面板/控制路由；`GuardAsync` 鉴权与 HTTPS-only 301）。
 - `NovelCrawler.Backend/Ssh/SshdService.cs`：内建 SSH 服务端（FxSsh 1.4.0，密码认证 + 仅 direct-tcpip + 目标固定主端口，主机密钥 `sshd/host_rsa`）；`BackendRuntime` 启动/释放时启停。
-- `NovelCrawler.Backend/Runtime/BackendRuntime.cs`：主端口、TLS 热启停、地址缓存、TLS 反代来源识别、隧道自启。
+- `NovelCrawler.Backend/Runtime/BackendRuntime.cs`：主端口、TLS 热启停、地址缓存、TLS 反代来源识别、隧道自启，以及 WebRTC/云端信令/摄像头扫码实例的创建与释放。
 - `NovelCrawler.Backend/Tls/`：`TlsStore`（CA + 网卡 SAN 重签 + pin/meta）、`HttpsTerminator`（BouncyCastle TLS1.2 终止器，转发回环）。
-- `NovelCrawler.Backend/Network/`：`Diagnostics`（体检/自连/防火墙/sshd）、`Hotspot`（热点检测）、`TunnelManager`（隧道客户端守护/日志/地址抓取/预设与客户端扫描）；二维码在 `ApiRouter` 内用 QRCoder 生成。
+- `NovelCrawler.Backend/Network/`：`Diagnostics`（体检/自连/防火墙/sshd）、`Hotspot`（热点检测）、`TunnelManager`（隧道客户端守护/日志/地址抓取/预设与客户端扫描）、`WrtcManager`（SIPSorcery 会话/DataChannel 桥接/事件日志）、`SignalBus`（MQTT over WSS 信令）、`CamScanner`（OpenCvSharp 扫码）；二维码在 `ApiRouter` 内用 QRCoder 生成。
 - `NovelCrawler.Backend/Comic/`：漫画切片——`ComicSources`（源注册与自定义规则导入）、`ComicSubs`（订阅、地址修正、刷新）、`ComicShelf`（书架存储）、`PdfImages`（零依赖 PDF 页图/封面提取）、`ComicBundles`（离线包 manifest）、`CimocEngine`（内置/自定义规则解释器）、`ComicHttp`（限速/冷却/退避/编码）、`ComicService`（源分发与搜索聚合）、`ComicImages`（SkiaSharp 图片嗅探/封面/重编码）、`ComicPdfFile`/`ComicDownloader`（PDF 写出、压缩、拆分、逐话下载）、`ComicSearchTasks`/`ComicTasks`（异步搜索与订阅/书架刷新任务）、`RepoResolver`（GitHub 仓库探测）；`ComicNetApi.cs` 为对应路由处理器，`Resources/comic_rules.json` 由 `gen_defaults.py` 导出。
 - `NovelCrawler.Backend/{ConfigStore,ShelfStore,ReadingProgressStore,NotesStore}.cs`：数据层，语义逐项对齐 `novel/*.py`。
 - `NovelCrawler.Backend/Search/`：搜索切片——`HttpFetcher`（UA/冷却/限速/退避/编码）、`Fuzzy`/`TitleClean`（候选词与书名清洗）、`HtmlSearchParser`（AngleSharp）、`JsonPathLite`（api_rules 书源）、`SearchService`（search_source/search_all）、`SearchTasks`（异步任务表）。

@@ -19231,6 +19231,471 @@
           "kind": "keep"
         }
       ]
+    },
+    {
+      "scenario": "webrtc",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/webrtc/status[initial]",
+          "status": 200,
+          "body": {
+            "available": true,
+            "sessions": [],
+            "connected_count": 0,
+            "events": [],
+            "cam": {
+              "available": true,
+              "running": false,
+              "frames": "<FRAMES>",
+              "error": ""
+            },
+            "signal": {
+              "topic": "",
+              "brokers": [],
+              "online": "<ONLINE>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/cam[start-empty]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "还没有等待连接的会话,请先点「生成连接码」"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/cam[stop]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "running": false
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/cam[unknown]",
+          "status": 400,
+          "body": {
+            "error": "未知 action"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/cam[bad-json]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/offer[first]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "session": "<SID>",
+            "offer_prefix": "novelist-wrtc://v1/",
+            "sdp_ok": true,
+            "hints": {
+              "stun": [
+                "stun:stun.l.google.com:19302",
+                "stun:stun1.l.google.com:19302",
+                "stun:stun.miwifi.com:3478"
+              ],
+              "turn": {
+                "urls": [
+                  "turn:a.example.test:3478",
+                  "turns:b.example.test:5349"
+                ],
+                "user": "alice",
+                "pass": "secret"
+              }
+            },
+            "qr_b64": "<QR>",
+            "qr_text_is_offer": true,
+            "signal_auto": true,
+            "signal_topic": "<TOPIC>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/status[first]",
+          "status": 200,
+          "body": {
+            "available": true,
+            "sessions": [
+              {
+                "session": "<SID>",
+                "connected": false,
+                "answer_ok": false,
+                "age": "<AGE>",
+                "activity": "<ACTIVITY>"
+              }
+            ],
+            "connected_count": 0,
+            "events": [
+              "会话 <SID> 已生成 offer"
+            ],
+            "cam": {
+              "available": true,
+              "running": false,
+              "frames": "<FRAMES>",
+              "error": ""
+            },
+            "signal": {
+              "topic": "<TOPIC>",
+              "brokers": [
+                "wss://broker-cn.emqx.io:8084/mqtt",
+                "wss://broker.emqx.io:8084/mqtt",
+                "wss://test.mosquitto.org:8081/mqtt"
+              ],
+              "online": "<ONLINE>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/answer[empty]",
+          "status": 400,
+          "body": {
+            "error": "缺少 session 或 answer_b64"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/answer[bad-json]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/answer[missing]",
+          "status": 400,
+          "body": {
+            "error": "缺少 session 或 answer_b64"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/answer[missing-session]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "会话不存在或已过期,请重新生成"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/answer[bad-b64]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "answer 解码失败"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/offer[second]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "session": "<SID>",
+            "offer_prefix": "novelist-wrtc://v1/",
+            "sdp_ok": true,
+            "hints": {
+              "stun": [
+                "stun:stun.l.google.com:19302",
+                "stun:stun1.l.google.com:19302",
+                "stun:stun.miwifi.com:3478"
+              ],
+              "turn": {
+                "urls": [
+                  "turn:a.example.test:3478",
+                  "turns:b.example.test:5349"
+                ],
+                "user": "alice",
+                "pass": "secret"
+              }
+            },
+            "qr_b64": "<QR>",
+            "qr_text_is_offer": true,
+            "signal_auto": true,
+            "signal_topic": "<TOPIC>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/status[second]",
+          "status": 200,
+          "body": {
+            "available": true,
+            "sessions": [
+              {
+                "session": "<SID>",
+                "connected": false,
+                "answer_ok": false,
+                "age": "<AGE>",
+                "activity": "<ACTIVITY>"
+              }
+            ],
+            "connected_count": 0,
+            "events": [
+              "会话 <SID> 已生成 offer",
+              "清理 1 个未连接会话",
+              "会话 <SID> 已生成 offer"
+            ],
+            "cam": {
+              "available": true,
+              "running": false,
+              "frames": "<FRAMES>",
+              "error": ""
+            },
+            "signal": {
+              "topic": "<TOPIC>",
+              "brokers": [
+                "wss://broker-cn.emqx.io:8084/mqtt",
+                "wss://broker.emqx.io:8084/mqtt",
+                "wss://test.mosquitto.org:8081/mqtt"
+              ],
+              "online": "<ONLINE>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/stop[one]",
+          "status": 200,
+          "body": {
+            "ok": true
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/status[after-drop]",
+          "status": 200,
+          "body": {
+            "available": true,
+            "sessions": [],
+            "connected_count": 0,
+            "events": [
+              "会话 <SID> 已生成 offer",
+              "清理 1 个未连接会话",
+              "会话 <SID> 已生成 offer"
+            ],
+            "cam": {
+              "available": true,
+              "running": false,
+              "frames": "<FRAMES>",
+              "error": ""
+            },
+            "signal": {
+              "topic": "",
+              "brokers": [],
+              "online": "<ONLINE>"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/stop[all-empty]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "dropped": 0
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/stop[missing]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "会话不存在"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/webrtc/cam[start-after-stop]",
+          "status": 200,
+          "body": {
+            "ok": false,
+            "error": "还没有等待连接的会话,请先点「生成连接码」"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/webrtc/status[final]",
+          "status": 200,
+          "body": {
+            "available": true,
+            "sessions": [],
+            "connected_count": 0,
+            "events": [
+              "会话 <SID> 已生成 offer",
+              "清理 1 个未连接会话",
+              "会话 <SID> 已生成 offer",
+              "已断开全部会话(0 个)"
+            ],
+            "cam": {
+              "available": true,
+              "running": false,
+              "frames": "<FRAMES>",
+              "error": ""
+            },
+            "signal": {
+              "topic": "",
+              "brokers": [],
+              "online": "<ONLINE>"
+            }
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "http://127.0.0.1:9",
+            "delay": 0.5,
+            "search_timeout": 12,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77,
+            "webrtc_turn_url": "turn:a.example.test:3478,turns:b.example.test:5349",
+            "webrtc_turn_user": "alice",
+            "webrtc_turn_pass": "secret"
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": null,
+        "comic_subs.json": null,
+        "comic_sources_custom.json": null,
+        "comic_base_overrides.json": null,
+        "verify_cookies.json": null,
+        "verify_pending.json": null,
+        "opds_cookies.json": null
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        }
+      ]
     }
   ]
 }
