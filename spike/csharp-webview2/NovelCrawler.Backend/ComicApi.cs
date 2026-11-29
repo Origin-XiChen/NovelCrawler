@@ -69,6 +69,7 @@ public sealed partial class ApiRouter
             await WriteJsonAsync(context, 400, new JsonObject { ["error"] = ex.Message });
             return true;
         }
+        if (JsonUtil.Int(result["added"]) > 0) _comic.InvalidateCimocCache();
         var body = new JsonObject { ["ok"] = true };
         foreach (var (key, value) in result) body[key] = value?.DeepClone();
         await WriteJsonAsync(context, 200, body);
@@ -170,6 +171,7 @@ public sealed partial class ApiRouter
             await WriteJsonAsync(context, 400, new JsonObject { ["error"] = result.Error });
             return true;
         }
+        _comic.InvalidateCimocCache();
         await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true, ["count"] = result.Count });
         return true;
     }

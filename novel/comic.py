@@ -1203,9 +1203,10 @@ def _refresh_comic_base_table(url: str, data: dict) -> dict:
         items[k] = base  # 同 k 重复条目:后出现者覆盖(v2 旧条目已在上方跳过)
     matches = []
     for k, base in sorted(items.items()):
-        if k in rname:
+        if k in RULES:
             cur = (ovs.get(k) or {}).get("base") or RULES[k].get("base", "")
         else:
+            # 自定义源不在 RULES，按规则本身的 base 比较（此前误用 rname 判断会 KeyError）
             r = next((x for x in rules if x.get("key", "").lower() == k), None)
             cur = r.get("base", "") if r else ""
         if not cur or not base or base == cur:

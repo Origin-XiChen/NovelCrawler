@@ -37,7 +37,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S3 | `download/export`：章节抓取、并发/限速、TXT/EPUB 写出、任务状态、下载历史 | 已完成（2026-11-28，book/online_read/download_txt/download_epub/task_control 契约 MATCH） |
 | S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 已完成（2026-11-28，files/read/epub/cover 契约 MATCH；`epub_online*` 暂缓，随 S7 评估） |
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
-| S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包 | S6a 已完成（2026-11-28，comic 契约 MATCH）；S6b 网络漫画接口待做 |
+| S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |
 | S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
@@ -125,9 +125,36 @@ source_candidates.json
   纯托管 PNG 重建），封面二进制按哈希比对一致。
 - 契约：comic 场景 75 请求——源启停/导入、订阅增删查与地址修正、书架 CRUD/导入、PDF 元数据与页数、
   页图/封面二进制、整本 ZIP（条目按源 PDF 字节哈希）、手机漫画离线包（manifest 归一化哈希 + 页图掩码），MATCH。
-- 取舍：S6b（漫画搜索/目录/图片代理/下载/进度/刷新/测源、书源仓库探测）依赖公网站点，留到网络漫画切片；
-  PDF 解析仅覆盖经典 xref + 明文对象（本项目 img2pdf 产物即此形态），对象流/加密 PDF 不支持；整文件读入内存，
-  超大 PDF 需后续流式化；非 JPEG 页图用内置白页 JPEG 占位（Python 走 PIL 重编码，探针已掩码）。
+- 取舍：PDF 解析仅覆盖经典 xref + 明文对象（本项目 img2pdf 产物即此形态），对象流/加密 PDF 不支持；
+  整文件读入内存，超大 PDF 需后续流式化；非 JPEG 页图用内置白页 JPEG 占位（Python 走 PIL 重编码，探针已掩码）。
+
+### S6b 实现注记（2026-11-29）
+
+- 路由（23 条）：`/api/comic_search`（同步，多源聚合与错误归并）、`/api/comic_search_async|progress|result`
+  （异步任务，batches 为增量、errors/sources 全量，result 取走即删）、`/api/comic_toc`、`/api/comic_pages`、
+  `/api/comic_img`（图片代理，SSRF 仅公网）、`/api/comic_download`、`/api/comic_compress`、`/api/comic_split`、
+  `/api/comic_source_test`、`/api/comic_subscriptions/refresh`、`/api/comic_shelf/refresh`、
+  `DELETE /api/comic_subscriptions`、`DELETE /api/comic_source`；漫画任务并入 `/api/status`、`/api/tasks_active`、
+  `/api/tasks_all`、`/api/task_control`，任务号与章节下载共享 `tN` 序列（Python `_next_task_id` 全局自增）。
+- 代码：`Comic/CimocEngine.cs`（规则解释器：selector json/regex/lazy/base64_json、`{kw}/{cid}/{ep}/{base}` 模板、
+  域名候选轮换、404/500 分派）、`Comic/ComicHttp.cs`（`_get`/`_req_plain`/`fetch_bytes` 语义：429/503 冷却、
+  5xx 退避、4xx 重试后 `HTTPError` 文案）、`Comic/ComicService.cs`（内置源 + 自定义源统一分发、搜索聚合）、
+  `Comic/ComicImages.cs`（封面/页图、图片嗅探、SSRF 校验、PIL 等价 JPEG 生成改用 SkiaSharp）、
+  `Comic/ComicPdfFile.cs`（PDF 读写/页抽取/压缩入口）、`Comic/ComicDownloader.cs`（逐话抓取→PDF、省流压缩、
+  按页/按话拆分）、`Comic/ComicSearchTasks.cs`、`Comic/ComicTasks.cs`（订阅/书架刷新任务）、
+  `Comic/RepoResolver.cs`（GitHub 仓库/文件探测）、`ComicNetApi.cs`；内置规则由 `m2/gen_defaults.py` 从
+  `novel/comic_cimoc.py::RULES` 导出为 `Resources/comic_rules.json`（与 defaults.json 同脚本生成，逐字节一致）。
+- 依赖：新增 `SkiaSharp` + `SkiaSharp.NativeAssets.Win32`（替代 Python PIL 做封面 JPEG 与省流重编码；
+  打包体积会增大，S9 评估时一并核对）。
+- 契约：新增 `comic_net`（59 请求）、`comic_download`（16）、`comic_tools`（16）三场景。夹具是本地
+  `http.server` 上的 5 个规则源（含同址源、404/500 源、POST 表单源）；漫画图统一 16×16 JPEG
+  （1×1 会被 img2pdf 的 3pt 页尺寸下限拒绝），并预置 7 页长卷 PDF 供压缩/拆分。异步搜索的 batches 按轮询时点
+  分批取走，累计后按 source_key 排序合成一条记录再比对。
+- 修复（Python 产品缺陷）：`novel/comic.py::_refresh_comic_base_table` 原用 `if k in rname` 判断却索引
+  `RULES[k]`，自定义源命中该分支直接 `KeyError`（订阅含自定义源时刷新任务失败、pending 为空）；改为
+  `if k in RULES`，自定义源按规则自身 base 比较。
+- 取舍：Python 侧 `RULES` 变更后必须重跑 `gen_defaults.py`，否则 C# 内置源规则漂移；`comic_compress` 的
+  重编码字节与 PIL 不可能逐字节一致，探针按页数与内嵌图哈希比对并对 `_压缩` 产物掩码图片字节。
 
 ### 已知取舍
 

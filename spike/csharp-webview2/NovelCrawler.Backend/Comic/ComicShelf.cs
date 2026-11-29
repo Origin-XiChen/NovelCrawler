@@ -67,6 +67,27 @@ public sealed class ComicShelf
         }
     }
 
+    public JsonObject? UpdateEntry(string source, string comicId, int checkedChapters, int have)
+    {
+        lock (_gate)
+        {
+            var shelf = Read();
+            foreach (var entry in shelf)
+            {
+                if (JsonUtil.Str(entry["source"]) != source ||
+                    JsonUtil.Str(entry["comic_id"]) != comicId)
+                {
+                    continue;
+                }
+                entry["checked_chapters"] = checkedChapters;
+                entry["have"] = have;
+                Write(shelf);
+                return entry;
+            }
+            return null;
+        }
+    }
+
     public (int Added, int Total) Merge(JsonArray incoming)
     {
         lock (_gate)

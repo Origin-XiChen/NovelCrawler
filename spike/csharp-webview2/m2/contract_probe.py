@@ -35,10 +35,20 @@ M2 = Path(__file__).resolve().parent
 OUT_DIR = M2 / "out"
 
 sys.path.insert(0, str(M2))
-from fixture_server import FixtureServer, search_sources, _JPEG as FIXTURE_JPEG  # noqa: E402
+from fixture_server import (  # noqa: E402
+    FixtureServer,
+    comic_rule,
+    search_sources,
+    _JPEG as FIXTURE_JPEG,
+)
 
 FIXTURE_BASE: str | None = None
 SEARCH_KEYWORD = "星海"
+SEARCH_ASCII = "slime"  # 错误文案含 URL 查询串时用 ASCII，避开 %XX 大小写差异
+COMIC_BUILTIN_KEYS = (
+    "mangadex", "copymanga", "dmzj", "manhuadb", "ccmh",
+    "dm5", "baozimh", "mangagg", "mangapill", "weebcentral",
+)
 
 DATA_FILES = (
     "config.json",
@@ -495,6 +505,87 @@ def seed_comic_state(data_dir: Path) -> None:
     )
 
 
+def seed_comic_net_state(data_dir: Path) -> None:
+    """S6b 漫画网络：夹具规则源 / 四种订阅 / 漫画书架（内置源由场景 settings 全量停用）。"""
+    base = FIXTURE_BASE or "http://fixture.invalid"
+
+    def rule(key: str, name: str, rule_base: str, reverse: bool = True,
+             dead_status: int | None = None) -> dict[str, Any]:
+        item = comic_rule(rule_base, name, reverse)
+        if dead_status is not None:
+            dead = f"{base}/comic/manga-status/{dead_status}"
+            item["search"] = {
+                "url": dead,
+                "params": {"q": "{kw}"},
+                "parse": {
+                    "type": "selector",
+                    "selector": "li.item",
+                    "fields": {"id": "a split_href:1", "title": "a attr:title"},
+                },
+            }
+            item["toc"] = {
+                "url": dead,
+                "parse": {
+                    "type": "selector",
+                    "selector": "li",
+                    "fields": {"id": "a split_href:2", "title": "a attr:title"},
+                },
+            }
+            item["pages"] = {
+                "url": dead,
+                "parse": {"type": "regex", "url_regex": r"https?:[^\"'\s]+?\.jpg[^\"'\s]*"},
+            }
+        item["key"] = key
+        item["enabled"] = True
+        return item
+
+    custom = [
+        rule("custom_夹具漫画源", "夹具漫画源", base),
+        rule("custom_夹具副源", "夹具副源", base, reverse=False),
+        rule("custom_同址源", "同址源", base),
+        rule("custom_错误404源", "错误404源", base, dead_status=404),
+        rule("custom_错误500源", "错误500源", base, dead_status=500),
+    ]
+    (data_dir / "comic_sources_custom.json").write_text(
+        json.dumps(custom, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    def sub(name: str, path: str) -> dict[str, Any]:
+        url = f"{base}{path}"
+        return {
+            "name": name,
+            "url": url,
+            "file": "",
+            "remark": "夹具",
+            "resolved": url,
+            "added": 1700000500.0,
+            "last_sync": None,
+            "status": "未同步",
+            "count": 0,
+            "pending": None,
+        }
+
+    subs = [
+        sub("规则订阅", "/comic/sub-rules.json"),
+        sub("修正订阅", "/comic/sub-base.json"),
+        sub("坏JSON订阅", "/comic/sub-bad.json"),
+        sub("404订阅", "/comic/sub-404.json"),
+    ]
+    (data_dir / "comic_subs.json").write_text(
+        json.dumps(subs, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    shelf = [
+        {"title": "星海漫画", "source": "custom_夹具漫画源", "comic_id": "star-1",
+         "cover": "", "added": 1700000600.0, "checked_chapters": 0, "have": 0},
+        {"title": "星海之梦", "source": "custom_夹具漫画源", "comic_id": "moon-2",
+         "cover": "", "added": 1700000650.0, "checked_chapters": 0, "have": 0},
+    ]
+    (data_dir / "comic_shelf.json").write_text(
+        json.dumps(shelf, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
 def seed_books(data_dir: Path) -> None:
     """S4 文件与阅读的确定性书库：TXT（含标记/无标记/空文件）、两种 EPUB、封面缓存、旧版根目录残留。"""
     fb = FIXTURE_BASE or "http://fixture.invalid"
@@ -648,6 +739,16 @@ def seed_books(data_dir: Path) -> None:
         encoding="utf-8",
     )
 
+    # 7 页单 PDF：按页拆分（per=5 → 2 份）的确定性夹具
+    long_book = data_dir / "downloads" / "comic" / "长卷漫画"
+    long_book.mkdir(parents=True, exist_ok=True)
+    (long_book / "长卷.pdf").write_bytes(
+        comic_pdf(
+            [COMIC_JPEG_1, COMIC_JPEG_2, COMIC_JPEG_3,
+             COMIC_JPEG_1, COMIC_JPEG_2, COMIC_JPEG_3, COMIC_JPEG_1]
+        )
+    )
+
 
 def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
@@ -657,6 +758,8 @@ def normalize(value: Any, data_dir: Path) -> Any:
         epub_file = isinstance(value.get("file"), str) and value["file"].endswith(".epub")
         # 同步任务（_sync_touch）的字节数由各自 ZIP 压缩实现决定，不属契约
         is_sync_task = "t0" in value and "status" in value and "name" in value
+        # 历史记录里的漫画目录字节数取决于 PDF 写出实现，同样不属契约
+        is_comic_history = value.get("kind") == "漫画下载"
         for key, item in value.items():
             if is_sync_task and key in ("size", "sent"):
                 out[key] = "<BYTES>"
@@ -671,6 +774,14 @@ def normalize(value: Any, data_dir: Path) -> Any:
             elif key == "size" and epub_file:
                 # ZIP 容器头字节数取决于实现；正文按条目哈希在 artifacts 中比对
                 out[key] = "<SIZE>"
+            elif key == "size" and is_comic_history and isinstance(item, int):
+                out[key] = "<BYTES>"
+            elif key == "ms" and isinstance(item, int):
+                # 测速耗时随环境波动，只比较结构
+                out[key] = "<MS>"
+            elif key == "after" and isinstance(item, int):
+                # PDF 压缩后的字节数取决于压缩库实现
+                out[key] = "<BYTES>"
             elif key == "error" and is_error_source and isinstance(item, str) and item:
                 # Python requests 与 C# HttpClient 的异常文案不同，只比较"有错误"
                 out[key] = "<ERR>"
@@ -686,6 +797,11 @@ def normalize(value: Any, data_dir: Path) -> Any:
         fixed = fixed.replace(text, "<DATA_DIR>")
         if FIXTURE_BASE:
             fixed = fixed.replace(FIXTURE_BASE, "<FIXTURE>")
+        for prefix in ("内容不是合法 JSON: ", "图片加载失败: ", "拉取失败: "):
+            index = fixed.find(prefix)
+            if index >= 0:
+                # 底层异常/JSON 解析诊断文案由实现决定，只保留包装前缀
+                return fixed[: index + len(prefix)] + "<ERR>"
         return fixed
     return value
 
@@ -979,6 +1095,27 @@ SCENARIOS: list[dict[str, Any]] = [
     # 手机链路不需要外网：配对/进度/离线包/书回传全部走本地夹具
     {"name": "mobile", "seed_books": True, "runner": "mobile"},
     {"name": "comic", "seed_books": True, "seed_comic": True, "runner": "comic"},
+    # S6b：内置源全量停用，只用夹具规则源；下载/工具的产物按 PDF 页图哈希比对
+    {
+        "name": "comic_net",
+        "fixture": True,
+        "seed_comic_net": True,
+        "settings": {"comic_sources": {key: False for key in COMIC_BUILTIN_KEYS}},
+        "runner": "comic_net",
+    },
+    {
+        "name": "comic_download",
+        "fixture": True,
+        "seed_comic_net": True,
+        "settings": {"comic_sources": {key: False for key in COMIC_BUILTIN_KEYS}},
+        "runner": "comic_download",
+    },
+    {
+        "name": "comic_tools",
+        "seed_books": True,
+        "settings": {"pdf_quality": "original"},
+        "runner": "comic_tools",
+    },
 ]
 
 
@@ -1156,8 +1293,42 @@ def _epub_entries(path: Path, data_dir: Path) -> list[dict[str, Any]]:
     return entries
 
 
+def _pdf_artifacts(path: Path, mask_images: bool = False) -> dict[str, Any]:
+    """PDF 产物：页数 + 每页内嵌图片哈希（PDF 容器字节由写出实现决定，不参与对比）。"""
+    try:
+        from pypdf import PdfReader
+        reader = PdfReader(str(path))
+        pages = []
+        for page in reader.pages:
+            shas = []
+            try:
+                images = list(page.images)
+            except Exception:  # noqa: BLE001
+                images = []
+            for image in images:
+                shas.append(_sha(getattr(image, "data", b"") or b""))
+            pages.append(shas)
+        return {"pages": len(reader.pages), "images": "<MASKED>" if mask_images else pages}
+    except Exception:  # noqa: BLE001
+        return {"error": "<PDF_PARSE>"}
+
+
+def _zip_artifacts(path: Path) -> list[dict[str, Any]]:
+    entries = []
+    with zipfile.ZipFile(path) as archive:
+        for name in archive.namelist():
+            entries.append({"name": name, "sha256": _sha(archive.read(name))})
+    return entries
+
+
+def _canonical_sha(value: Any) -> str:
+    text = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
 def artifact_snapshot(data_dir: Path) -> list[dict[str, Any]]:
-    """下载产物：TXT 按归一化文本哈希，EPUB 按条目哈希（容器时间戳无关），封面按原始字节哈希。"""
+    """下载产物：TXT 按归一化文本哈希，EPUB 按条目哈希（容器时间戳无关），
+    PDF 按页数+内嵌图哈希，ZIP 按条目哈希，JSON 按规范化内容哈希，封面按原始字节哈希。"""
     root = data_dir / "downloads"
     items: list[dict[str, Any]] = []
     if not root.exists():
@@ -1172,7 +1343,24 @@ def artifact_snapshot(data_dir: Path) -> list[dict[str, Any]]:
         raw = path.read_bytes()
         if rel.endswith(".epub"):
             items.append({"path": rel, "kind": "epub", "entries": _epub_entries(path, data_dir)})
-        elif rel.endswith((".txt", ".json", ".js")):
+        elif rel.endswith(".pdf"):
+            # 压缩产物由各自图像编码器重编码，字节不属契约，只比页数
+            items.append({"path": rel, "kind": "pdf",
+                          **_pdf_artifacts(path, mask_images="_压缩" in rel)})
+        elif rel.endswith(".zip"):
+            items.append({"path": rel, "kind": "zip", "entries": _zip_artifacts(path)})
+        elif rel.endswith(".json"):
+            try:
+                parsed = json.loads(raw.decode("utf-8"))
+            except ValueError:
+                items.append({"path": rel, "kind": "json", "sha256": "<INVALID>", "size": len(raw)})
+            else:
+                items.append({
+                    "path": rel,
+                    "kind": "json",
+                    "sha256": _canonical_sha(normalize(parsed, data_dir)),
+                })
+        elif rel.endswith((".txt", ".js")):
             text = raw.decode("utf-8", "replace").replace("\r\n", "\n")
             items.append(
                 {
@@ -1208,6 +1396,8 @@ def poll_download(base: str, tid: str, timeout: float = 240) -> dict[str, Any]:
             "error",
             "cancelled",
         ):
+            # 两端都是「先置终态、再写历史/书架」，留窗口避免把副效应拍成竞态差异
+            time.sleep(0.5)
             return response
         time.sleep(0.2)
     raise RuntimeError(f"下载任务轮询超时：{last}")
@@ -1918,6 +2108,257 @@ def run_comic(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def run_comic_net(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S6b 漫画网络：源启停 → 搜索/目录/页图/图片代理 → 测速 → 订阅同步/修正 → 书架刷新。"""
+    records: list[dict[str, Any]] = []
+
+    def rec(method: str, path: str, label: str, payload: Any = None) -> dict[str, Any]:
+        response = request(base, method, path, payload)
+        records.append(entry(method, label, response, data_dir))
+        return response
+
+    def poll(tid: str, tag: str) -> None:
+        records.append(
+            entry("GET", f"/api/status?id=<TID>[{tag}]", poll_download(base, tid), data_dir)
+        )
+
+    fx = FIXTURE_BASE or "http://fixture.invalid"
+    src = "custom_夹具漫画源"
+    src_q = urllib.parse.quote(src, safe="")
+    off_q = urllib.parse.quote("custom_夹具副源", safe="")
+    multi_q = urllib.parse.quote(f"{src},custom_同址源", safe=",")
+    err_q = urllib.parse.quote(f"{src},custom_错误404源,custom_错误500源", safe=",")
+    dead404_q = urllib.parse.quote("custom_错误404源", safe="")
+    dead500_q = urllib.parse.quote("custom_错误500源", safe="")
+    kw = urllib.parse.quote(SEARCH_KEYWORD, safe="")
+    na = SEARCH_ASCII
+
+    # ---- 源列表与启停 ----
+    rec("GET", "/api/comic_sources", "/api/comic_sources[seeded]")
+    rec("POST", "/api/comic_source_toggle", "/api/comic_source_toggle[off]",
+        {"name": "custom_夹具副源", "enabled": False})
+    rec("GET", "/api/comic_search", "/api/comic_search[missing-q]")
+    rec("GET", "/api/comic_search?q=" + kw, "/api/comic_search[all-disabled]")
+    rec("GET", f"/api/comic_search?q={kw}&source={off_q}", "/api/comic_search[disabled]")
+    rec("GET", f"/api/comic_search?q={kw}&source={src_q}", "/api/comic_search[one]")
+    rec("GET", f"/api/comic_search?q={na}&source={multi_q}", "/api/comic_search[multi]")
+    rec("GET", f"/api/comic_search?q={na}&source={err_q}",
+        "/api/comic_search[partial-errors]")
+    rec("GET", f"/api/comic_search?q={na}&source={dead404_q}", "/api/comic_search[http-404]")
+    rec("GET", f"/api/comic_search?q={na}&source={dead500_q}", "/api/comic_search[http-500]")
+    rec("GET", f"/api/comic_search?q={na}&source=missing", "/api/comic_search[unknown]")
+
+    # ---- 异步搜索（批次按轮询时点分批取走，累计后按源排序再比对） ----
+    rec("GET", "/api/comic_search_async", "/api/comic_search_async[missing-q]")
+    rec("GET", "/api/comic_search_async?q=" + kw, "/api/comic_search_async[all-disabled]")
+    async_q = urllib.parse.quote(f"{src},custom_错误500源", safe=",")
+    start = rec("GET", f"/api/comic_search_async?q={na}&source={async_q}",
+                "/api/comic_search_async[start]")
+    start_body = start["body"]
+    async_tid = start_body.get("task_id") if isinstance(start_body, dict) else None
+    if isinstance(async_tid, str) and async_tid:
+        collected: list[Any] = []
+        final: dict[str, Any] = {}
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            tick = request(base, "GET", f"/api/comic_search_progress?id={async_tid}")
+            poll_body = tick["body"]
+            if not isinstance(poll_body, dict):
+                break
+            collected.extend(poll_body.get("batches") or [])
+            if poll_body.get("state") != "running":
+                final = poll_body
+                break
+            time.sleep(0.2)
+        if final:
+            summary = {
+                "state": final.get("state"),
+                "done": final.get("done"),
+                "total": final.get("total"),
+                "sources": final.get("sources"),
+                "errors": final.get("errors"),
+                "batches": sorted(
+                    [{"source_key": b.get("source_key"), "count": len(b.get("items") or [])}
+                     for b in collected],
+                    key=lambda x: str(x.get("source_key")),
+                ),
+            }
+            records.append(entry("GET", "/api/comic_search_progress?id=<TID>[summary]",
+                                 {"status": 200, "body": summary}, data_dir))
+        rec("GET", f"/api/comic_search_result?id={async_tid}",
+            "/api/comic_search_result[done]")
+        rec("GET", f"/api/comic_search_result?id={async_tid}",
+            "/api/comic_search_result[gone]")
+    rec("GET", "/api/comic_search_progress?id=zzz", "/api/comic_search_progress[missing]")
+    rec("GET", "/api/comic_search_result?id=zzz", "/api/comic_search_result[missing]")
+
+    # ---- 目录 / 页图 ----
+    rec("GET", "/api/comic_toc", "/api/comic_toc[missing-id]")
+    rec("GET", f"/api/comic_toc?id=star-1&source={src_q}", "/api/comic_toc[star]")
+    rec("GET", f"/api/comic_toc?id=moon-2&source={src_q}", "/api/comic_toc[moon]")
+    rec("GET", f"/api/comic_toc?id=star-1&source={dead404_q}", "/api/comic_toc[http-404]")
+    rec("GET", f"/api/comic_toc?id=star-1&source={dead500_q}", "/api/comic_toc[http-500]")
+    rec("GET", f"/api/comic_toc?id=star-1&source=missing", "/api/comic_toc[unknown]")
+    rec("GET", "/api/comic_pages", "/api/comic_pages[missing-ep]")
+    rec("GET", f"/api/comic_pages?comic_id=star-1&ep_id=star-1-1&source={src_q}",
+        "/api/comic_pages[star]")
+    rec("GET", f"/api/comic_pages?comic_id=moon-2&ep_id=moon-2-1&source={src_q}",
+        "/api/comic_pages[moon]")
+    rec("GET", f"/api/comic_pages?comic_id=star-1&ep_id=star-1-1&source={dead500_q}",
+        "/api/comic_pages[http-500]")
+    rec("GET", f"/api/comic_pages?comic_id=star-1&ep_id=star-1-1&source=missing",
+        "/api/comic_pages[unknown]")
+
+    # ---- 图片代理（回环/内网被 SSRF 拦截，成功路径无法在本地夹具覆盖） ----
+    rec("GET", "/api/comic_img?url=ftp%3A%2F%2Fx", "/api/comic_img[ftp]")
+    rec("GET", "/api/comic_img?url=" + urllib.parse.quote(f"{fx}/comic/img/cover1.jpg", safe=""),
+        "/api/comic_img[loopback]")
+    rec("GET", "/api/comic_img?url=" + urllib.parse.quote("http://192.0.2.1/x.jpg", safe=""),
+        "/api/comic_img[private]")
+
+    # ---- 源测速 ----
+    rec("POST", "/api/comic_source_test", "/api/comic_source_test[missing]", {})
+    rec("POST", "/api/comic_source_test", "/api/comic_source_test[ok]", {"name": src})
+    rec("POST", "/api/comic_source_test", "/api/comic_source_test[http-404]",
+        {"name": "custom_错误404源"})
+    rec("POST", "/api/comic_source_test", "/api/comic_source_test[http-500]",
+        {"name": "custom_错误500源"})
+    rec("POST", "/api/comic_source_test", "/api/comic_source_test[unknown]", {"name": "missing"})
+
+    # ---- 订阅同步（规则数组 / 地址修正表 / 坏 JSON / 404） ----
+    def refresh(label: str, url: str) -> str:
+        response = rec("POST", "/api/comic_subscriptions/refresh", label, {"url": url})
+        body = response["body"]
+        tid = body.get("task_id") if isinstance(body, dict) else None
+        return tid if isinstance(tid, str) and tid else ""
+
+    rec("POST", "/api/comic_subscriptions/refresh",
+        "/api/comic_subscriptions/refresh[missing-url]", {})
+    rec("POST", "/api/comic_subscriptions/refresh",
+        "/api/comic_subscriptions/refresh[unknown]",
+        {"url": "https://missing.test/x.json"})
+
+    rules_url = f"{fx}/comic/sub-rules.json"
+    base_url = f"{fx}/comic/sub-base.json"
+    rules_tid = refresh("/api/comic_subscriptions/refresh[rules]", rules_url)
+    if rules_tid:
+        poll(rules_tid, "rules")
+        rec("POST", "/api/task_control", "/api/task_control[refresh-pause]",
+            {"id": rules_tid, "action": "pause"})
+    rec("GET", "/api/comic_subscriptions/pending?url=" + urllib.parse.quote(rules_url, safe=""),
+        "/api/comic_subscriptions/pending[rules]")
+
+    base_tid = refresh("/api/comic_subscriptions/refresh[base]", base_url)
+    if base_tid:
+        poll(base_tid, "base")
+    pending_q = "?url=" + urllib.parse.quote(base_url, safe="")
+    rec("GET", "/api/comic_subscriptions/pending" + pending_q,
+        "/api/comic_subscriptions/pending[base]")
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[apply]",
+        {"url": base_url, "keys": ["custom_订阅夹具源", "DMZJ", "unknown"]})
+    rec("GET", "/api/comic_subscriptions/pending" + pending_q,
+        "/api/comic_subscriptions/pending[applied]")
+    rec("POST", "/api/comic_base_apply", "/api/comic_base_apply[again]",
+        {"url": base_url, "keys": ["dmzj"]})
+
+    bad_tid = refresh("/api/comic_subscriptions/refresh[bad]", f"{fx}/comic/sub-bad.json")
+    if bad_tid:
+        poll(bad_tid, "bad")
+    gone_tid = refresh("/api/comic_subscriptions/refresh[404]", f"{fx}/comic/sub-404.json")
+    if gone_tid:
+        poll(gone_tid, "404")
+
+    rec("GET", "/api/comic_subscriptions", "/api/comic_subscriptions[after]")
+    rec("GET", "/api/comic_sources", "/api/comic_sources[after]")
+
+    # ---- 漫画书架刷新（check_updates 走夹具目录） ----
+    rec("GET", "/api/comic_shelf", "/api/comic_shelf[seeded]")
+    rec("POST", "/api/comic_shelf/refresh", "/api/comic_shelf/refresh")
+    rec("GET", "/api/comic_shelf", "/api/comic_shelf[refreshed]")
+    return records
+
+
+def run_comic_download(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S6b 整本下载：三种模式 → 产物 → 任务面板/历史 → 任务控制与最终状态。"""
+    records: list[dict[str, Any]] = []
+
+    def rec(method: str, path: str, label: str, payload: Any = None) -> dict[str, Any]:
+        response = request(base, method, path, payload)
+        records.append(entry(method, label, response, data_dir))
+        return response
+
+    src = "custom_夹具漫画源"
+    toc = rec("GET", f"/api/comic_toc?id=star-1&source={urllib.parse.quote(src, safe='')}",
+              "/api/comic_toc[star]")
+    body = toc["body"]
+    chapters = body.get("chapters") if isinstance(body, dict) else None
+    if not isinstance(chapters, list):
+        chapters = []
+
+    last_tid = ""
+    for mode in ("per_chapter", "merged", "zip"):
+        start = rec("POST", "/api/comic_download", f"/api/comic_download[{mode}]",
+                    {"title": "星海漫画", "source": src, "comic_id": "star-1",
+                     "chapters": chapters, "mode": mode})
+        payload = start["body"]
+        tid = payload.get("task_id") if isinstance(payload, dict) else None
+        if not isinstance(tid, str) or not tid:
+            continue
+        last_tid = tid
+        records.append(entry("GET", f"/api/status?id=<TID>[{mode}]",
+                             poll_download(base, tid), data_dir))
+
+    rec("GET", "/api/tasks_all", "/api/tasks_all")
+    rec("GET", "/api/task_history", "/api/task_history")
+    rec("GET", f"/api/status?id={last_tid}", "/api/status[last-done]")
+    for label, action in (("pause", "pause"), ("resume", "resume"),
+                          ("switch", "switch_local"), ("stop", "stop")):
+        rec("POST", "/api/task_control", f"/api/task_control[{label}]",
+            {"id": last_tid, "action": action})
+    rec("GET", f"/api/status?id={last_tid}", "/api/status[stopped]")
+    rec("GET", "/api/comic_shelf", "/api/comic_shelf[downloaded]")
+    return records
+
+
+def run_comic_tools(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S6b 压缩/拆分：设置门禁 → 请求体校验 → 章节/按页拆分与重复调用语义。"""
+    records: list[dict[str, Any]] = []
+
+    def rec(method: str, path: str, label: str, payload: Any = None,
+            raw: bytes | None = None) -> dict[str, Any]:
+        response = request(base, method, path, payload, raw=raw)
+        records.append(entry(method, label, response, data_dir))
+        return response
+
+    # 场景 settings 为 original：压缩应拒绝并提示先选档位
+    rec("POST", "/api/comic_compress", "/api/comic_compress[original]",
+        {"title": "图像漫画"})
+    rec("POST", "/api/comic_compress", "/api/comic_compress[missing-title]", {})
+    rec("POST", "/api/comic_compress", "/api/comic_compress[bad-body]", raw=b"[]")
+    rec("POST", "/api/settings", "/api/settings[eco]", {"pdf_quality": "eco"})
+    rec("POST", "/api/comic_compress", "/api/comic_compress[unknown]",
+        {"title": "无此漫画"})
+    rec("POST", "/api/comic_compress", "/api/comic_compress[ok]", {"title": "图像漫画"})
+    rec("POST", "/api/comic_compress", "/api/comic_compress[again]", {"title": "图像漫画"})
+
+    rec("POST", "/api/comic_split", "/api/comic_split[missing-title]", {})
+    rec("POST", "/api/comic_split", "/api/comic_split[bad-body]", raw=b"[]")
+    rec("POST", "/api/comic_split", "/api/comic_split[chapter]", {"title": "合集漫画"})
+    rec("POST", "/api/comic_split", "/api/comic_split[chapter-again]",
+        {"title": "合集漫画"})
+    rec("POST", "/api/comic_split", "/api/comic_split[no-merged-meta]",
+        {"title": "图像漫画"})
+    rec("POST", "/api/comic_split", "/api/comic_split[paged]",
+        {"title": "长卷漫画", "pages_per_part": 5})
+    rec("POST", "/api/comic_split", "/api/comic_split[paged-again]",
+        {"title": "长卷漫画", "pages_per_part": 5})
+    rec("POST", "/api/comic_split", "/api/comic_split[per-low]",
+        {"title": "长卷漫画", "pages_per_part": 3})
+    rec("POST", "/api/comic_split", "/api/comic_split[per-default]",
+        {"title": "长卷漫画"})
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -1928,6 +2369,9 @@ DOWN_RUNNERS = {
     "cover": run_cover,
     "mobile": run_mobile,
     "comic": run_comic,
+    "comic_net": run_comic_net,
+    "comic_download": run_comic_download,
+    "comic_tools": run_comic_tools,
 }
 
 
@@ -1949,17 +2393,17 @@ def run(
         for scenario in scenarios:
             data_dir = root / scenario["name"]
             if scenario.get("fixture") and fixture is not None:
-                seed(
-                    data_dir,
-                    search_sources(fixture.base),
-                    {"proxy": "", "search_timeout": 30},
-                )
+                patch = {"proxy": "", "search_timeout": 30}
+                patch.update(scenario.get("settings") or {})
+                seed(data_dir, search_sources(fixture.base), patch)
             else:
-                seed(data_dir)
+                seed(data_dir, settings_patch=scenario.get("settings"))
             if scenario.get("seed_books"):
                 seed_books(data_dir)
             if scenario.get("seed_comic"):
                 seed_comic_state(data_dir)
+            if scenario.get("seed_comic_net"):
+                seed_comic_net_state(data_dir)
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             log_path = root / f"{scenario['name']}.log"

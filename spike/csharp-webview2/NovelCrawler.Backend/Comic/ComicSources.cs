@@ -201,6 +201,17 @@ public sealed class ComicSources
         return value.Length > 0 ? value : JsonUtil.Str(raw[second]);
     }
 
+    public bool Remove(string key)
+    {
+        var rules = LoadCustomSources();
+        var rest = rules.Where(rule => JsonUtil.Str(rule["key"]) != key).ToList();
+        if (rest.Count == rules.Count) return false;
+        SaveCustomSources(rest);
+        return true;
+    }
+
+    public static JsonObject NormalizeRule(JsonObject raw, string subUrl) => Normalize(raw, subUrl);
+
     private static JsonObject Normalize(JsonObject raw, string subUrl)
     {
         var name = FirstText(raw, "name", "title").Trim();

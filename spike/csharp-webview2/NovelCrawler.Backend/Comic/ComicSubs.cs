@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace NovelCrawler.Backend.Comic;
 
@@ -9,12 +8,6 @@ public readonly record struct BaseApplyResult(bool Ok, int Count, string Error);
 /// <summary>漫画订阅（地址修正表/规则直链）的存取与地址修正应用，对齐 novel/comic.py。</summary>
 public sealed class ComicSubs
 {
-    private static readonly Regex GitHubRepo = new(@"https?://(?:www\.)?github\.com/[^/]+/[^/]+",
-        RegexOptions.None);
-
-    private static readonly Regex GitHubOwnerRepo = new(@"https?://(?:www\.)?github\.com/([^/]+)/([^/#?]+)",
-        RegexOptions.None);
-
     private readonly BackendPaths _paths;
     private readonly ComicSources _sources;
 
@@ -90,20 +83,260 @@ public sealed class ComicSubs
         return sub;
     }
 
-    /// <summary>GitHub 仓库/文件地址 → 书源 JSON 直链（仓库探测属 S6b，未命中路径按同一文案报错）。</summary>
-    public static string ResolveRepoFile(string url, string hint)
+    /// <summary>GitHub 仓库/文件地址 → 书源 JSON 直链，对齐 source_registry.resolve_repo_file。</summary>
+    public static string ResolveRepoFile(string url, string hint) => RepoResolver.Resolve(url, hint);
+
+    /// <summary>移除订阅，并同步删除该订阅导入的自定义规则及其 base 地址修正。</summary>
+    public bool Remove(string url)
     {
-        var text = url.Trim();
-        if (text.Contains("/blob/", StringComparison.Ordinal))
+        var subs = Load();
+        var rest = subs.Where(sub => JsonUtil.Str(sub["url"]) != url).ToList();
+        if (rest.Count == subs.Count) return false;
+        Save(rest);
+        _sources.SaveCustomSources(_sources.LoadCustomSources()
+            .Where(rule => JsonUtil.Str(rule["sub"]) != url));
+        var ovs = _sources.LoadBaseOverrides();
+        var removed = ovs.Where(pair => JsonUtil.Str((pair.Value as JsonObject)?["sub"]) == url)
+            .Select(pair => pair.Key)
+            .ToList();
+        if (removed.Count > 0)
         {
-            return text.Replace("github.com", "raw.githubusercontent.com", StringComparison.Ordinal)
-                .Replace("/blob/", "/", StringComparison.Ordinal);
+            foreach (var key in removed) ovs.Remove(key);
+            _sources.SaveBaseOverrides(ovs);
         }
-        if (!GitHubRepo.IsMatch(text)) return text;
-        if (text.EndsWith(".json", StringComparison.Ordinal)) return text;
-        var match = GitHubOwnerRepo.Match(text);
-        if (!match.Success) return text;
-        throw new ArgumentException("仓库中未找到书源 JSON,可填写文件路径或直链");
+        return true;
+    }
+
+    /// <summary>拉取订阅直链并按内容分派（地址修正表 / 自定义规则），对齐 refresh_comic_sub。</summary>
+    public JsonObject Refresh(string url, ComicHttp http)
+    {
+        var sub = Find(url);
+        if (sub is null) return new JsonObject { ["ok"] = false, ["error"] = "未找到该订阅" };
+        var resolved = JsonUtil.Str(sub["resolved"]);
+        if (resolved.Length == 0)
+        {
+            try
+            {
+                resolved = ResolveRepoFile(url, JsonUtil.Str(sub["file"]));
+            }
+            catch (ArgumentException ex)
+            {
+                return new JsonObject { ["ok"] = false, ["error"] = ex.Message };
+            }
+        }
+
+        ComicResponse response;
+        try
+        {
+            response = http.SendRaw(resolved, headers: new Dictionary<string, string>
+            {
+                ["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                                 "Chrome/120.0.0.0 Safari/537.36",
+                ["Accept-Language"] = "zh-CN,zh;q=0.9",
+            }, timeout: 30);
+        }
+        catch (Exception ex)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = "拉取失败: " + ex.Message };
+        }
+        if (response.Status != 200)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = $"拉取失败 HTTP {response.Status}" };
+        }
+        JsonNode? data;
+        try
+        {
+            data = JsonNode.Parse(response.Text);
+        }
+        catch (JsonException ex)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = "内容不是合法 JSON: " + ex.Message };
+        }
+        if (data is JsonObject table && IsBaseTable(table))
+        {
+            return RefreshBaseTable(url, table);
+        }
+        return RefreshRules(url, data);
+    }
+
+    private static bool IsBaseTable(JsonObject data)
+    {
+        if (JsonUtil.Truthy(data["name"]) && data.ContainsKey("search") && data.ContainsKey("toc"))
+        {
+            return false;
+        }
+        return true;
+    }
+
+    private JsonObject RefreshRules(string url, JsonNode? data)
+    {
+        var items = data is JsonArray array
+            ? array.Cast<JsonNode?>().ToList()
+            : new List<JsonNode?> { data };
+        var rules = _sources.LoadCustomSources()
+            .Where(rule => JsonUtil.Str(rule["sub"]) != url)
+            .ToList();
+        var keys = new HashSet<string>(
+            rules.Select(rule => JsonUtil.Str(rule["key"])).Where(key => key.Length > 0),
+            StringComparer.Ordinal);
+        var added = 0;
+        var errors = new JsonArray();
+        foreach (var item in items)
+        {
+            if (item is not JsonObject raw) continue;
+            JsonObject rule;
+            try
+            {
+                rule = ComicSources.NormalizeRule(raw, url);
+            }
+            catch (ArgumentException ex)
+            {
+                errors.Add(ex.Message);
+                continue;
+            }
+            var key = JsonUtil.Str(rule["key"]);
+            if (keys.Contains(key))
+            {
+                rules.RemoveAll(existing => JsonUtil.Str(existing["key"]) == key);
+            }
+            rules.Add(rule);
+            keys.Add(key);
+            added++;
+        }
+        _sources.SaveCustomSources(rules);
+        var subs = Load();
+        var status = $"已同步({added} 源)" + (errors.Count > 0 ? $",{errors.Count} 条无效" : "");
+        foreach (var item in subs)
+        {
+            if (JsonUtil.Str(item["url"]) != url) continue;
+            item["last_sync"] = NowSeconds();
+            item["count"] = added;
+            item["status"] = status;
+            break;
+        }
+        Save(subs);
+        return new JsonObject { ["ok"] = true, ["count"] = added, ["errors"] = errors };
+    }
+
+    private JsonObject RefreshBaseTable(string url, JsonObject data)
+    {
+        var overrides = _sources.LoadBaseOverrides();
+        var rules = _sources.LoadCustomSources();
+        var names = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var (key, rule) in CimocRules.All)
+        {
+            var name = JsonUtil.Str(rule["name"]);
+            names[key.ToLowerInvariant()] = name.Length > 0 ? name : key;
+        }
+        foreach (var rule in rules)
+        {
+            var key = JsonUtil.Str(rule["key"]).ToLowerInvariant();
+            if (key.Length == 0) continue;
+            var name = JsonUtil.Str(rule["name"]);
+            names[key] = name.Length > 0 ? name : JsonUtil.Str(rule["key"]);
+        }
+        var keys = new HashSet<string>(names.Keys, StringComparer.Ordinal);
+        var v2Keys = new HashSet<string>(
+            data.Select(pair => pair.Key)
+                .Where(key => key.ToLowerInvariant().EndsWith("v2", StringComparison.Ordinal))
+                .Select(key => key.ToLowerInvariant()[..^2]),
+            StringComparer.Ordinal);
+
+        var items = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unmatched = 0;
+        foreach (var (rawKey, info) in data)
+        {
+            string baseUrl;
+            if (info is JsonValue value && value.TryGetValue<string>(out var text))
+            {
+                baseUrl = text.Trim();
+            }
+            else if (info is JsonObject obj)
+            {
+                baseUrl = JsonUtil.Truthy(obj["baseUrl"]) ? JsonUtil.Str(obj["baseUrl"]).Trim()
+                    : JsonUtil.Truthy(obj["serverUrl"]) ? JsonUtil.Str(obj["serverUrl"]).Trim()
+                    : JsonUtil.Truthy(obj["base"]) ? JsonUtil.Str(obj["base"]).Trim()
+                    : "";
+            }
+            else
+            {
+                continue;
+            }
+            if (baseUrl.Length == 0) continue;
+            var key = rawKey.ToLowerInvariant();
+            if (v2Keys.Contains(key) && !key.EndsWith("v2", StringComparison.Ordinal)) continue;
+            if (!keys.Contains(key) && key.EndsWith("v2", StringComparison.Ordinal) &&
+                keys.Contains(key[..^2]))
+            {
+                key = key[..^2];
+            }
+            if (!keys.Contains(key))
+            {
+                unmatched++;
+                continue;
+            }
+            items[key] = baseUrl;
+        }
+
+        var matches = new JsonArray();
+        foreach (var (key, baseUrl) in items.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            string current;
+            if (CimocRules.All.TryGetValue(key, out var builtin))
+            {
+                var overrideBase = (overrides[key] as JsonObject) is { } ov ? JsonUtil.Str(ov["base"]) : "";
+                current = overrideBase.Length > 0 ? overrideBase : JsonUtil.Str(builtin["base"]);
+            }
+            else
+            {
+                var rule = rules.FirstOrDefault(existing =>
+                    JsonUtil.Str(existing["key"]).ToLowerInvariant() == key);
+                current = rule is null ? "" : JsonUtil.Str(rule["base"]);
+            }
+            if (current.Length == 0 || baseUrl.Length == 0 || baseUrl == current) continue;
+            matches.Add(new JsonObject
+            {
+                ["key"] = key,
+                ["name"] = names.GetValueOrDefault(key, key),
+                ["base"] = baseUrl,
+                ["old_base"] = current,
+                ["applied"] = false,
+            });
+        }
+
+        var pendingData = new JsonObject();
+        foreach (var match in matches.OfType<JsonObject>())
+        {
+            pendingData[JsonUtil.Str(match["key"])] = JsonUtil.Str(match["base"]);
+        }
+
+        var subs = Load();
+        foreach (var sub in subs)
+        {
+            if (JsonUtil.Str(sub["url"]) != url) continue;
+            sub["last_sync"] = NowSeconds();
+            sub["count"] = matches.Count;
+            sub["unmatched"] = unmatched;
+            sub["pending"] = new JsonObject
+            {
+                ["ts"] = NowSeconds(),
+                ["data"] = pendingData,
+                ["matches"] = matches.DeepClone(),
+            };
+            var status = matches.Count > 0 ? $"已拉取({matches.Count} 个可修正,待应用)" : "已同步(0 个地址修正)";
+            if (unmatched > 0) status += $",{unmatched} 个未收录";
+            sub["status"] = status;
+            break;
+        }
+        Save(subs);
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["count"] = matches.Count,
+            ["unmatched"] = unmatched,
+            ["pending"] = true,
+            ["matches"] = matches,
+        };
     }
 
     public BaseApplyResult ApplyBase(string url, JsonArray keys)

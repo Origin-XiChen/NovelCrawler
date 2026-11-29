@@ -65,6 +65,9 @@ public sealed partial class ApiRouter
     private readonly ComicSources _comicSources;
     private readonly ComicSubs _comicSubs;
     private readonly ComicShelf _comicShelf;
+    private readonly ComicService _comic;
+    private readonly ComicTasks _comicTasks;
+    private readonly ComicSearchTasks _comicSearchTasks;
     private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
     private readonly object _tocGate = new();
@@ -96,6 +99,10 @@ public sealed partial class ApiRouter
         _comicSources = new ComicSources(paths, _config);
         _comicSubs = new ComicSubs(paths, _comicSources);
         _comicShelf = new ComicShelf(paths);
+        _comic = new ComicService(paths, _config, _comicSources);
+        _comicTasks = new ComicTasks(_downloadTasks, _comicSubs, _comic, _comicShelf,
+            paths, _config, _taskLog);
+        _comicSearchTasks = new ComicSearchTasks(_comic);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -189,6 +196,21 @@ public sealed partial class ApiRouter
                 "/api/comic_page_image" when method == "GET" => await ComicPageImageAsync(context),
                 "/api/comic_cover" when method == "GET" => await ComicCoverAsync(context),
                 "/api/comic_pack" when method == "GET" => await ComicPackAsync(context),
+                "/api/comic_download" when method == "POST" => await ComicDownloadAsync(context),
+                "/api/comic_compress" when method == "POST" => await ComicCompressAsync(context),
+                "/api/comic_split" when method == "POST" => await ComicSplitAsync(context),
+                "/api/comic_search" when method == "GET" => await ComicSearchAsync(context),
+                "/api/comic_search_async" when method == "GET" => await ComicSearchStartAsync(context),
+                "/api/comic_search_progress" when method == "GET" => await ComicSearchProgressAsync(context),
+                "/api/comic_search_result" when method == "GET" => await ComicSearchResultAsync(context),
+                "/api/comic_toc" when method == "GET" => await ComicTocAsync(context),
+                "/api/comic_pages" when method == "GET" => await ComicPagesAsync(context),
+                "/api/comic_img" when method == "GET" => await ComicImgAsync(context),
+                "/api/comic_source_test" when method == "POST" => await ComicSourceTestAsync(context),
+                "/api/comic_subscriptions/refresh" when method == "POST" => await ComicSubsRefreshAsync(context),
+                "/api/comic_shelf/refresh" when method == "POST" => await ComicShelfRefreshAsync(context),
+                "/api/comic_subscriptions" when method == "DELETE" => await ComicSubsDeleteAsync(context),
+                "/api/comic_source" when method == "DELETE" => await ComicSourceDeleteAsync(context),
                 _ => false,
             };
             return handled;
@@ -929,7 +951,7 @@ public sealed partial class ApiRouter
     private async Task<bool> StatusAsync(HttpContext context)
     {
         var tid = FirstQuery(context, "id").Trim();
-        var body = _downloadTasks.Status(tid);
+        var body = _downloadTasks.Status(tid) ?? _comicTasks.Status(tid);
         if (body is null)
         {
             await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "task not found" });
@@ -942,11 +964,16 @@ public sealed partial class ApiRouter
     private async Task<bool> TasksActiveAsync(HttpContext context)
     {
         var (count, kinds) = _downloadTasks.CountActive();
+        var (comicCount, comicKinds) = _comicTasks.CountActive();
+        foreach (var (kind, value) in comicKinds)
+        {
+            kinds[kind] = JsonUtil.Int(kinds[kind]) + JsonUtil.Int(value);
+        }
         var runningSearch = _searchTasks.RunningCount();
         if (runningSearch > 0) kinds["search"] = runningSearch;
         await WriteJsonAsync(context, 200, new JsonObject
         {
-            ["count"] = count + runningSearch,
+            ["count"] = count + comicCount + runningSearch,
             ["kinds"] = kinds,
         });
         return true;
@@ -958,8 +985,10 @@ public sealed partial class ApiRouter
         var limit = rawLimit != 0 ? rawLimit : 50;
         limit = Math.Clamp(limit, 10, 200);
         _downloadTasks.Prune();
+        _comicTasks.Prune();
         _searchTasks.Prune();
         var items = _downloadTasks.PanelItems();
+        items.AddRange(_comicTasks.PanelItems());
         items.AddRange(_searchTasks.PanelItems());
         items.Sort((left, right) =>
             JsonUtil.Double(right["added"]).CompareTo(JsonUtil.Double(left["added"])));
@@ -992,6 +1021,12 @@ public sealed partial class ApiRouter
         if (searchResult is { } handled)
         {
             await WriteJsonAsync(context, handled.Status, handled.Body);
+            return true;
+        }
+        if (_comicTasks.Find(tid) is not null)
+        {
+            var (comicStatus, comicBody) = _comicTasks.Control(tid, action);
+            await WriteJsonAsync(context, comicStatus, comicBody);
             return true;
         }
         var (status, body) = _downloadTasks.Control(tid, action);
@@ -2619,6 +2654,24 @@ public sealed partial class ApiRouter
     private static List<string> SplitSources(string raw)
     {
         return raw.Split(',').Where(item => item.Length > 0).ToList();
+    }
+
+    /// <summary>_body(allow_empty=True)：空请求体视为 {}，坏 JSON / 非对象仍抛 BodyException。</summary>
+    private static async Task<JsonObject> ReadBodyAllowEmptyAsync(HttpContext context)
+    {
+        if (context.Request.ContentLength is null or <= 0) return new JsonObject();
+        using var reader = new StreamReader(context.Request.Body);
+        var text = await reader.ReadToEndAsync();
+        if (text.Trim().Length == 0) return new JsonObject();
+        try
+        {
+            var node = JsonNode.Parse(text);
+            return node as JsonObject ?? throw new BodyException();
+        }
+        catch (JsonException)
+        {
+            throw new BodyException();
+        }
     }
 
     private static async Task<JsonObject> ReadBodyAsync(HttpContext context)

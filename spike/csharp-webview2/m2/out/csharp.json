@@ -5237,45 +5237,103 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
@@ -5872,45 +5930,103 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
@@ -6578,45 +6694,103 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
@@ -7126,45 +7300,103 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
@@ -7371,7 +7603,7 @@
             "candidates": [
               "http://10.144.79.157:<PORT>",
               "http://26.186.140.176:<PORT>",
-              "http://10.9.220.247:<PORT>"
+              "http://10.9.251.116:<PORT>"
             ],
             "https": false,
             "pin": "",
@@ -7397,7 +7629,7 @@
             "code": "<SECRET>",
             "ttl": 300,
             "expires_at": "<TIME>",
-            "uri": "http://192.168.50.9:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=10.144.79.157:<PORT>,26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "uri": "http://192.168.50.9:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=10.144.79.157:<PORT>,26.186.140.176:<PORT>,10.9.251.116:<PORT>",
             "legacy_uri": "http://192.168.50.9:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
             "api": 1,
             "pin": "",
@@ -7408,7 +7640,7 @@
               "http://192.168.50.9:<PORT>",
               "http://10.144.79.157:<PORT>",
               "http://26.186.140.176:<PORT>",
-              "http://10.9.220.247:<PORT>"
+              "http://10.9.251.116:<PORT>"
             ],
             "lan_access": true,
             "lan_auto_enabled": true,
@@ -7424,7 +7656,7 @@
             "code": "<SECRET>",
             "ttl": 300,
             "expires_at": "<TIME>",
-            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.251.116:<PORT>",
             "legacy_uri": "http://10.144.79.157:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
             "api": 1,
             "pin": "",
@@ -7434,7 +7666,7 @@
             "candidates": [
               "http://10.144.79.157:<PORT>",
               "http://26.186.140.176:<PORT>",
-              "http://10.9.220.247:<PORT>"
+              "http://10.9.251.116:<PORT>"
             ],
             "lan_access": true,
             "lan_auto_enabled": false,
@@ -7502,7 +7734,7 @@
               "candidates": [
                 "http://10.144.79.157:<PORT>",
                 "http://26.186.140.176:<PORT>",
-                "http://10.9.220.247:<PORT>"
+                "http://10.9.251.116:<PORT>"
               ],
               "https": false,
               "pin": ""
@@ -7550,7 +7782,7 @@
             "candidates": [
               "http://10.144.79.157:<PORT>",
               "http://26.186.140.176:<PORT>",
-              "http://10.9.220.247:<PORT>"
+              "http://10.9.251.116:<PORT>"
             ],
             "https": false,
             "pin": "",
@@ -7894,6 +8126,17 @@
                 "size": 642,
                 "mtime": "<TIME>",
                 "pages": 2,
+                "cover_mtime": "<TIME>",
+                "has_cover": true
+              },
+              {
+                "id": "comic:长卷漫画/长卷.pdf",
+                "file": "长卷.pdf",
+                "title": "长卷漫画",
+                "kind": "comic",
+                "size": 7888,
+                "mtime": "<TIME>",
+                "pages": 7,
                 "cover_mtime": "<TIME>",
                 "has_cover": true
               }
@@ -8647,7 +8890,7 @@
             "code": "<SECRET>",
             "ttl": 300,
             "expires_at": "<TIME>",
-            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.220.247:<PORT>",
+            "uri": "http://10.144.79.157:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=26.186.140.176:<PORT>,10.9.251.116:<PORT>",
             "legacy_uri": "http://10.144.79.157:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
             "api": 1,
             "pin": "",
@@ -8657,7 +8900,7 @@
             "candidates": [
               "http://10.144.79.157:<PORT>",
               "http://26.186.140.176:<PORT>",
-              "http://10.9.220.247:<PORT>"
+              "http://10.9.251.116:<PORT>"
             ],
             "lan_access": true,
             "lan_auto_enabled": false,
@@ -8695,7 +8938,7 @@
               "candidates": [
                 "http://10.144.79.157:<PORT>",
                 "http://26.186.140.176:<PORT>",
-                "http://10.9.220.247:<PORT>"
+                "http://10.9.251.116:<PORT>"
               ],
               "https": false,
               "pin": ""
@@ -9029,45 +9272,103 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
@@ -10317,6 +10618,17 @@
                 ],
                 "cover_url": "/api/comic_cover?title=%E5%A4%B9%E5%85%B7%E6%BC%AB%E7%94%BB&file=%E7%AC%AC1%E8%AF%9D.pdf",
                 "meta": null
+              },
+              {
+                "title": "长卷漫画",
+                "dir": "长卷漫画",
+                "files": 1,
+                "size": 7888,
+                "pdfs": [
+                  "长卷.pdf"
+                ],
+                "cover_url": "/api/comic_cover?title=%E9%95%BF%E5%8D%B7%E6%BC%AB%E7%94%BB&file=%E9%95%BF%E5%8D%B7.pdf",
+                "meta": null
               }
             ],
             "out_dir": "<DATA_DIR>/downloads/comic"
@@ -11135,45 +11447,3502 @@
         },
         {
           "path": "downloads/comic/合集漫画/meta.json",
-          "kind": "text",
-          "sha256": "0e6a2c0fb5a4d3a7ba0adcbf64b04d262c4164804345946272123546a2c1764c",
-          "size": 453
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
         },
         {
           "path": "downloads/comic/合集漫画/合集.pdf",
-          "kind": "binary",
-          "sha256": "f9f2c98562b5d110e19ba1eda1159274d97cd0456b5bc46c03b6ac57c88ab516",
-          "size": 4603
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/meta.json",
-          "kind": "text",
-          "sha256": "ff4e491c63bf7bd0daad173df1faf34695b155ff4e8dc0647a1db5576e35b33f",
-          "size": 446
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
         },
         {
           "path": "downloads/comic/图像漫画/meta_split.json",
-          "kind": "text",
-          "sha256": "9f46bd5ac28d842a6b1ef014ec96c8dd444ae1c1a8a4cc1894834c4023f97dee",
-          "size": 352
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
         },
         {
           "path": "downloads/comic/图像漫画/第1话.pdf",
-          "kind": "binary",
-          "sha256": "f4678e30bae2ca5b8d4a3d7e38b7ef8aab6c8c818f395853e565ac231a390637",
-          "size": 3506
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/图像漫画/第2话.pdf",
-          "kind": "binary",
-          "sha256": "7823e8d8f9d8ad8e1c59b6fd637bbb0d7d51916460bca2e54e2223f04cd2b97a",
-          "size": 2414
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",
           "kind": "binary",
-          "sha256": "f22928ed2803183d642f3b2a59be20a3593a367d4c80e56cfc5037b86cce93e9",
-          "size": 642
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/08aeb1426e3e26d5695a6051f82ab17c.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/77761a0cc350f987da282f53965b4eba.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/87d9c3b73b0fdfb322dea3c9bba0ed28.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/9ccf4aa835cc1e2868c688f14b23d48b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.covers/d7c74f41e7ba0ded6553ed1d38cddf7b.jpg",
+          "kind": "binary",
+          "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+          "size": 160
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/单文件旧版.epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "6eaeab561310da1fb8ca9fda0a5726ad340c84192c95ea01a1c23f2396fb9abd",
+              "size": 249
+            },
+            {
+              "name": "OEBPS/all.xhtml",
+              "sha256": "e687d51341be18297154987dd7a5bab1770d112e75e5e79119aeddf2677f3ef2",
+              "size": 174
+            },
+            {
+              "name": "OEBPS/book.opf",
+              "sha256": "579645dd5cc06081b1784ba7c03f8fc24430dc3f25de482b6b3de4d23bd8e290",
+              "size": 381
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        },
+        {
+          "path": "downloads/novel/另一本[测试源].txt",
+          "kind": "text",
+          "sha256": "f38a73f349394e4083d18d3c8265ff213db41ed1f7c694670d1948982b648b5e",
+          "size": 19
+        },
+        {
+          "path": "downloads/novel/封面测试.epub",
+          "kind": "epub",
+          "entries": [
+            {
+              "name": "META-INF/container.xml",
+              "sha256": "014cc1b89e997f98f48ec584da90b79eb9f5031cefa37df76074f37bb37a532a",
+              "size": 252
+            },
+            {
+              "name": "OEBPS/chap1.xhtml",
+              "sha256": "7774ba7a69b0116c6d71e59dbb0f8b4af01c3975635d5fa6bb2def989a4930f6",
+              "size": 697
+            },
+            {
+              "name": "OEBPS/chap2.xhtml",
+              "sha256": "da518e96bf6fe97eeb604dd3cb2f4dd9a8212168898392f998856b21db4c6375",
+              "size": 389
+            },
+            {
+              "name": "OEBPS/chap3.xhtml",
+              "sha256": "d591111a3893d928d3fb9dadf0a21114112124ac463d0e5d658fd9f22e2b6a29",
+              "size": 74
+            },
+            {
+              "name": "OEBPS/chap4-gbk.xhtml",
+              "sha256": "39220ec119c05e6ca0c986d65054273606cd458bbfa22f264ebf72fefdfaa820",
+              "size": 93
+            },
+            {
+              "name": "OEBPS/content.opf",
+              "sha256": "1c2e4c9e3869142ce15cbc709d47c91e25fc78a9797e7b0e56498fea8662f2d0",
+              "size": 1030
+            },
+            {
+              "name": "OEBPS/images/cover.png",
+              "sha256": "c414cd0e204de974f73753c7e28d7638e7b3691bb8b1a2bab6b25bb7fed7ce77",
+              "size": 70
+            },
+            {
+              "name": "OEBPS/images/pic.jpg",
+              "sha256": "bdff0e0944f020878bfc277e5977ae6a598422812b68cbe67620c6de85e45045",
+              "size": 160
+            },
+            {
+              "name": "OEBPS/media/a.mp3",
+              "sha256": "26459759cc7ec591b7c9bef090219d7c3a4ae350dabad395683d428e0fb9228d",
+              "size": 19
+            },
+            {
+              "name": "OEBPS/media/b.ogg",
+              "sha256": "1170c340913b5f967a07a2ccfd471ba37c83b12571060f5eb26845a8723b316b",
+              "size": 15
+            },
+            {
+              "name": "OEBPS/media/v.mp4",
+              "sha256": "70e175e7efd892085ea3d0ced0604bb17eeba1b4c6b5f4be8284e6e6f6fbd741",
+              "size": 21
+            },
+            {
+              "name": "OEBPS/style.css",
+              "sha256": "9412b09bfcc41a52f1b94befe89dd7ee00525c908ff5c295a45970fb6a894c39",
+              "size": 282
+            },
+            {
+              "name": "OEBPS/toc.ncx",
+              "sha256": "a40c6208b404e908a5e601ca20695908fbf38e67f575d0edd3496092c4103e45",
+              "size": 882
+            },
+            {
+              "name": "mimetype",
+              "sha256": "e468e350d1143eb648f60c7b0bd6031101ec0544a361ca74ecef256ac901f48b",
+              "size": 20
+            }
+          ]
+        },
+        {
+          "path": "downloads/novel/无标记.txt",
+          "kind": "text",
+          "sha256": "aad55bc06838dc3134b62c8053c0cdb0e2778a1eb852877408587f9124d6424c",
+          "size": 27
+        },
+        {
+          "path": "downloads/novel/星海[夹具源].txt",
+          "kind": "text",
+          "sha256": "717d8a0f1b2179defe3b0233af08a6126352ac9f8e1e361c3d5a97d5d01a8fa8",
+          "size": 323
+        },
+        {
+          "path": "downloads/novel/空文件.txt",
+          "kind": "text",
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "size": 0
+        },
+        {
+          "path": "downloads/旧版下载.txt",
+          "kind": "text",
+          "sha256": "22816605baa2be0b617b7c8ee6f27427599157154901faf979af28c00b0e6edc",
+          "size": 52
+        }
+      ]
+    },
+    {
+      "scenario": "comic_net",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/comic_sources[seeded]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "sources": [
+              {
+                "key": "mangadex",
+                "name": "MangaDex",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "国际公开源,多语言翻译"
+              },
+              {
+                "key": "copymanga",
+                "name": "拷贝漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源,HMAC 签名已接入"
+              },
+              {
+                "key": "dmzj",
+                "name": "动漫之家",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源(Cimoc 移植);2026-09 实测全域名连接重置,站点死亡"
+              },
+              {
+                "key": "manhuadb",
+                "name": "漫画牛",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "原漫画DB已迁 manhua666.cc 并更名,2026-09 重写规则实测可用"
+              },
+              {
+                "key": "ccmh",
+                "name": "CC漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源;2026-09 实测 ccmh6 域名已挂牌出售,站点死亡"
+              },
+              {
+                "key": "dm5",
+                "name": "动漫屋",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源;搜索已恢复但图片页 JS 混淆无法解析,待站点改版"
+              },
+              {
+                "key": "baozimh",
+                "name": "包子漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源(Cimoc 规则引擎),2026 实测可用"
+              },
+              {
+                "key": "mangagg",
+                "name": "MangaGG",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文源(中文翻译,Madara 引擎)"
+              },
+              {
+                "key": "mangapill",
+                "name": "MangaPill",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文源(日漫为主)"
+              },
+              {
+                "key": "weebcentral",
+                "name": "WeebCentral",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文聚合站(MangaSee 继承者),平台级稳定,2026-09 实测全链路可用"
+              },
+              {
+                "key": "custom_夹具漫画源",
+                "name": "夹具漫画源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_夹具副源",
+                "name": "夹具副源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_同址源",
+                "name": "同址源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_错误404源",
+                "name": "错误404源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_错误500源",
+                "name": "错误500源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_toggle[off]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "key": "custom_夹具副源",
+            "enabled": false
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[missing-q]",
+          "status": 400,
+          "body": {
+            "error": "缺少关键词"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[all-disabled]",
+          "status": 502,
+          "body": {
+            "error": "所选漫画源均已停用"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[disabled]",
+          "status": 502,
+          "body": {
+            "error": "所选漫画源均已停用"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[one]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "items": [
+              {
+                "id": "star-1",
+                "title": "星海漫画",
+                "cover": "<FIXTURE>/comic/img/cover1.jpg",
+                "lang": "zh",
+                "desc": "作者：夹具 关键词 星海"
+              },
+              {
+                "id": "moon-2",
+                "title": "星海之梦",
+                "cover": "<FIXTURE>/comic/img/cover2.jpg",
+                "lang": "zh",
+                "desc": "简介：关于星海的旅程"
+              }
+            ],
+            "errors": []
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[multi]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "items": [
+              {
+                "id": "star-1",
+                "title": "slime漫画",
+                "cover": "<FIXTURE>/comic/img/cover1.jpg",
+                "lang": "zh",
+                "desc": "作者：夹具 关键词 slime",
+                "source_key": "custom_夹具漫画源"
+              },
+              {
+                "id": "moon-2",
+                "title": "slime之梦",
+                "cover": "<FIXTURE>/comic/img/cover2.jpg",
+                "lang": "zh",
+                "desc": "简介：关于slime的旅程",
+                "source_key": "custom_夹具漫画源"
+              },
+              {
+                "id": "star-1",
+                "title": "slime漫画",
+                "cover": "<FIXTURE>/comic/img/cover1.jpg",
+                "lang": "zh",
+                "desc": "作者：夹具 关键词 slime",
+                "source_key": "custom_同址源"
+              },
+              {
+                "id": "moon-2",
+                "title": "slime之梦",
+                "cover": "<FIXTURE>/comic/img/cover2.jpg",
+                "lang": "zh",
+                "desc": "简介：关于slime的旅程",
+                "source_key": "custom_同址源"
+              }
+            ],
+            "errors": []
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[partial-errors]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "items": [
+              {
+                "id": "star-1",
+                "title": "slime漫画",
+                "cover": "<FIXTURE>/comic/img/cover1.jpg",
+                "lang": "zh",
+                "desc": "作者：夹具 关键词 slime",
+                "source_key": "custom_夹具漫画源"
+              },
+              {
+                "id": "moon-2",
+                "title": "slime之梦",
+                "cover": "<FIXTURE>/comic/img/cover2.jpg",
+                "lang": "zh",
+                "desc": "简介：关于slime的旅程",
+                "source_key": "custom_夹具漫画源"
+              }
+            ],
+            "errors": [
+              "custom_错误404源: HTTPError: 404 Client Error: Not Found for url: <FIXTURE>/comic/manga-status/404?q=slime",
+              "custom_错误500源: RuntimeError: HTTP 500: <FIXTURE>/comic/manga-status/500"
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[http-404]",
+          "status": 502,
+          "body": {
+            "error": "漫画搜索失败: HTTPError: 404 Client Error: Not Found for url: <FIXTURE>/comic/manga-status/404?q=slime"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[http-500]",
+          "status": 502,
+          "body": {
+            "error": "漫画搜索失败: RuntimeError: HTTP 500: <FIXTURE>/comic/manga-status/500"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search[unknown]",
+          "status": 502,
+          "body": {
+            "error": "漫画搜索失败: ValueError: 未知漫画源: missing"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_async[missing-q]",
+          "status": 400,
+          "body": {
+            "error": "缺少关键词"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_async[all-disabled]",
+          "status": 502,
+          "body": {
+            "error": "所选漫画源均已停用"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_async[start]",
+          "status": 200,
+          "body": {
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_progress?id=<TID>[summary]",
+          "status": 200,
+          "body": {
+            "state": "done",
+            "done": 2,
+            "total": 2,
+            "sources": [
+              {
+                "name": "custom_夹具漫画源",
+                "status": "done"
+              },
+              {
+                "name": "custom_错误500源",
+                "status": "error"
+              }
+            ],
+            "errors": [
+              "custom_错误500源: RuntimeError: HTTP 500: <FIXTURE>/comic/manga-status/500"
+            ],
+            "batches": [
+              {
+                "source_key": "custom_夹具漫画源",
+                "count": 2
+              },
+              {
+                "source_key": "custom_错误500源",
+                "count": 0
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_result[done]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "items": [
+              {
+                "id": "star-1",
+                "title": "slime漫画",
+                "cover": "<FIXTURE>/comic/img/cover1.jpg",
+                "lang": "zh",
+                "desc": "作者：夹具 关键词 slime",
+                "source_key": "custom_夹具漫画源"
+              },
+              {
+                "id": "moon-2",
+                "title": "slime之梦",
+                "cover": "<FIXTURE>/comic/img/cover2.jpg",
+                "lang": "zh",
+                "desc": "简介：关于slime的旅程",
+                "source_key": "custom_夹具漫画源"
+              }
+            ],
+            "errors": [
+              "custom_错误500源: RuntimeError: HTTP 500: <FIXTURE>/comic/manga-status/500"
+            ],
+            "keyword": "slime"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_result[gone]",
+          "status": 404,
+          "body": {
+            "error": "任务不存在"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_progress[missing]",
+          "status": 404,
+          "body": {
+            "error": "任务不存在"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_search_result[missing]",
+          "status": 404,
+          "body": {
+            "error": "任务不存在"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[missing-id]",
+          "status": 400,
+          "body": {
+            "error": "缺少漫画 ID"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[star]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "chapters": [
+              {
+                "id": "star-1-2",
+                "title": "月蚀",
+                "volume": "1",
+                "chapter": "2",
+                "lang": "zh"
+              },
+              {
+                "id": "star-1-1",
+                "title": "启程",
+                "volume": "1",
+                "chapter": "1",
+                "lang": "zh"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[moon]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "chapters": [
+              {
+                "id": "moon-2-1",
+                "title": "序章",
+                "volume": "",
+                "chapter": "1",
+                "lang": "zh"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[http-404]",
+          "status": 502,
+          "body": {
+            "error": "话列表获取失败: 404 Client Error: Not Found for url: <FIXTURE>/comic/manga-status/404"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[http-500]",
+          "status": 502,
+          "body": {
+            "error": "话列表获取失败: HTTP 500: <FIXTURE>/comic/manga-status/500"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[unknown]",
+          "status": 502,
+          "body": {
+            "error": "话列表获取失败: 未知漫画源: missing"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_pages[missing-ep]",
+          "status": 400,
+          "body": {
+            "error": "缺少话 ID"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_pages[star]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "urls": [
+              "<FIXTURE>/comic/img/star-1-1-1.jpg",
+              "<FIXTURE>/comic/img/star-1-1-2.jpg?v=1&w=2"
+            ],
+            "source": "custom_夹具漫画源"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_pages[moon]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "urls": [
+              "<FIXTURE>/comic/img/moon-2-1-1.jpg",
+              "<FIXTURE>/comic/img/moon-2-1-2.jpg?v=1&w=2"
+            ],
+            "source": "custom_夹具漫画源"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_pages[http-500]",
+          "status": 502,
+          "body": {
+            "error": "图片列表获取失败: HTTP 500: <FIXTURE>/comic/manga-status/500"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_pages[unknown]",
+          "status": 502,
+          "body": {
+            "error": "图片列表获取失败: 未知漫画源: missing"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_img[ftp]",
+          "status": 400,
+          "body": {
+            "error": "非法图片地址"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_img[loopback]",
+          "status": 400,
+          "body": {
+            "error": "图片地址指向本机或内网,已拒绝(代理接口仅允许公网地址)"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_img[private]",
+          "status": 400,
+          "body": {
+            "error": "图片地址指向本机或内网,已拒绝(代理接口仅允许公网地址)"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_test[missing]",
+          "status": 400,
+          "body": {
+            "error": "缺少源名"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_test[ok]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "result": {
+              "ok": true,
+              "ms": "<MS>",
+              "count": 2
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_test[http-404]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "result": {
+              "ok": false,
+              "ms": "<MS>",
+              "error": "HTTPError: 404 Client Error: Not Found for url: <FIXTURE>/comic/manga-status/404?q=slime"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_test[http-500]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "result": {
+              "ok": false,
+              "ms": "<MS>",
+              "error": "RuntimeError: HTTP 500: <FIXTURE>/comic/manga-status/500"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_source_test[unknown]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "result": {
+              "ok": false,
+              "ms": "<MS>",
+              "error": "ValueError: 未知漫画源: missing"
+            }
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[missing-url]",
+          "status": 400,
+          "body": {
+            "error": "缺少订阅地址"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[unknown]",
+          "status": 400,
+          "body": {
+            "error": "未找到该订阅"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[rules]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[rules]",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "comic_refresh",
+            "title": "漫画订阅刷新 · 规则订阅",
+            "state": "done",
+            "done": 3,
+            "total": 3,
+            "current": "同步完成",
+            "logs": [
+              "同步完成: 1 个规则"
+            ],
+            "error": "",
+            "out_path": "",
+            "added": "<TIME>",
+            "started": "<TIME>",
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[refresh-pause]",
+          "status": 400,
+          "body": {
+            "error": "该任务不支持暂停"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_subscriptions/pending[rules]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "pending": null,
+            "unmatched": 0,
+            "status": "已同步(1 源),1 条无效"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[base]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[base]",
+          "status": 200,
+          "body": {
+            "id": "t2",
+            "kind": "comic_refresh",
+            "title": "漫画订阅刷新 · 修正订阅",
+            "state": "done",
+            "done": 3,
+            "total": 3,
+            "current": "同步完成",
+            "logs": [
+              "扫描完成: 2 个可修正,1 个未收录,等待勾选应用"
+            ],
+            "error": "",
+            "out_path": "",
+            "added": "<TIME>",
+            "started": "<TIME>",
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_subscriptions/pending[base]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "pending": {
+              "ts": "<TIME>",
+              "data": {
+                "custom_订阅夹具源": "<FIXTURE>/comic2",
+                "dmzj": "https://dmzj.fixture.test"
+              },
+              "matches": [
+                {
+                  "key": "custom_订阅夹具源",
+                  "name": "订阅夹具源",
+                  "base": "<FIXTURE>/comic2",
+                  "old_base": "<FIXTURE>",
+                  "applied": false
+                },
+                {
+                  "key": "dmzj",
+                  "name": "动漫之家",
+                  "base": "https://dmzj.fixture.test",
+                  "old_base": "https://m.dmzj.com",
+                  "applied": false
+                }
+              ]
+            },
+            "unmatched": 1,
+            "status": "已拉取(2 个可修正,待应用),1 个未收录"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_base_apply[apply]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "count": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_subscriptions/pending[applied]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "pending": null,
+            "unmatched": 1,
+            "status": "已同步(2 个地址修正)"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_base_apply[again]",
+          "status": 400,
+          "body": {
+            "error": "请先刷新该订阅,再选择要应用的源"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[bad]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[bad]",
+          "status": 200,
+          "body": {
+            "id": "t3",
+            "kind": "comic_refresh",
+            "title": "漫画订阅刷新 · 坏JSON订阅",
+            "state": "error",
+            "done": 3,
+            "total": 3,
+            "current": "同步完成",
+            "logs": [
+              "✗ 内容不是合法 JSON: <ERR>"
+            ],
+            "error": "内容不是合法 JSON: <ERR>",
+            "out_path": "",
+            "added": "<TIME>",
+            "started": "<TIME>",
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_subscriptions/refresh[404]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[404]",
+          "status": 200,
+          "body": {
+            "id": "t4",
+            "kind": "comic_refresh",
+            "title": "漫画订阅刷新 · 404订阅",
+            "state": "error",
+            "done": 3,
+            "total": 3,
+            "current": "同步完成",
+            "logs": [
+              "✗ 拉取失败 HTTP 404"
+            ],
+            "error": "拉取失败 HTTP 404",
+            "out_path": "",
+            "added": "<TIME>",
+            "started": "<TIME>",
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_subscriptions[after]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "subscriptions": [
+              {
+                "name": "规则订阅",
+                "url": "<FIXTURE>/comic/sub-rules.json",
+                "file": "",
+                "remark": "夹具",
+                "resolved": "<FIXTURE>/comic/sub-rules.json",
+                "added": "<TIME>",
+                "last_sync": "<TIME>",
+                "status": "已同步(1 源),1 条无效",
+                "count": 1,
+                "pending": null
+              },
+              {
+                "name": "修正订阅",
+                "url": "<FIXTURE>/comic/sub-base.json",
+                "file": "",
+                "remark": "夹具",
+                "resolved": "<FIXTURE>/comic/sub-base.json",
+                "added": "<TIME>",
+                "last_sync": "<TIME>",
+                "status": "已同步(2 个地址修正)",
+                "count": 2,
+                "pending": null,
+                "unmatched": 1
+              },
+              {
+                "name": "坏JSON订阅",
+                "url": "<FIXTURE>/comic/sub-bad.json",
+                "file": "",
+                "remark": "夹具",
+                "resolved": "<FIXTURE>/comic/sub-bad.json",
+                "added": "<TIME>",
+                "last_sync": null,
+                "status": "未同步",
+                "count": 0,
+                "pending": null
+              },
+              {
+                "name": "404订阅",
+                "url": "<FIXTURE>/comic/sub-404.json",
+                "file": "",
+                "remark": "夹具",
+                "resolved": "<FIXTURE>/comic/sub-404.json",
+                "added": "<TIME>",
+                "last_sync": null,
+                "status": "未同步",
+                "count": 0,
+                "pending": null
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_sources[after]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "sources": [
+              {
+                "key": "mangadex",
+                "name": "MangaDex",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "国际公开源,多语言翻译"
+              },
+              {
+                "key": "copymanga",
+                "name": "拷贝漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源,HMAC 签名已接入"
+              },
+              {
+                "key": "dmzj",
+                "name": "动漫之家",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源(Cimoc 移植);2026-09 实测全域名连接重置,站点死亡 · 地址已修正→https://dmzj.fixture.test"
+              },
+              {
+                "key": "manhuadb",
+                "name": "漫画牛",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "原漫画DB已迁 manhua666.cc 并更名,2026-09 重写规则实测可用"
+              },
+              {
+                "key": "ccmh",
+                "name": "CC漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源;2026-09 实测 ccmh6 域名已挂牌出售,站点死亡"
+              },
+              {
+                "key": "dm5",
+                "name": "动漫屋",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源;搜索已恢复但图片页 JS 混淆无法解析,待站点改版"
+              },
+              {
+                "key": "baozimh",
+                "name": "包子漫画",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "中文源(Cimoc 规则引擎),2026 实测可用"
+              },
+              {
+                "key": "mangagg",
+                "name": "MangaGG",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文源(中文翻译,Madara 引擎)"
+              },
+              {
+                "key": "mangapill",
+                "name": "MangaPill",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文源(日漫为主)"
+              },
+              {
+                "key": "weebcentral",
+                "name": "WeebCentral",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "英文聚合站(MangaSee 继承者),平台级稳定,2026-09 实测全链路可用"
+              },
+              {
+                "key": "custom_夹具漫画源",
+                "name": "夹具漫画源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_夹具副源",
+                "name": "夹具副源",
+                "enabled": false,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_同址源",
+                "name": "同址源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_错误404源",
+                "name": "错误404源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_错误500源",
+                "name": "错误500源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": ""
+              },
+              {
+                "key": "custom_订阅夹具源",
+                "name": "订阅夹具源",
+                "enabled": true,
+                "needs_proxy": false,
+                "note": "自定义(订阅/导入)",
+                "custom": true,
+                "sub": "<FIXTURE>/comic/sub-rules.json"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_shelf[seeded]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "shelf": [
+              {
+                "title": "星海之梦",
+                "source": "custom_夹具漫画源",
+                "comic_id": "moon-2",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 0,
+                "have": 0
+              },
+              {
+                "title": "星海漫画",
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 0,
+                "have": 0
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_shelf/refresh",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "results": [
+              {
+                "title": "星海之梦",
+                "ok": true,
+                "total": 1,
+                "have": 0,
+                "new": 1,
+                "error": ""
+              },
+              {
+                "title": "星海漫画",
+                "ok": true,
+                "total": 2,
+                "have": 0,
+                "new": 2,
+                "error": ""
+              }
+            ],
+            "updated": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_shelf[refreshed]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "shelf": [
+              {
+                "title": "星海之梦",
+                "source": "custom_夹具漫画源",
+                "comic_id": "moon-2",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 1,
+                "have": 0
+              },
+              {
+                "title": "星海漫画",
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 2,
+                "have": 0
+              }
+            ]
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "sshd_enabled": false,
+            "sshd_port": 2222,
+            "sshd_user": "novelist",
+            "sshd_password": "",
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "comic_sources": {
+              "mangadex": false,
+              "copymanga": false,
+              "dmzj": false,
+              "manhuadb": false,
+              "ccmh": false,
+              "dm5": false,
+              "baozimh": false,
+              "mangagg": false,
+              "mangapill": false,
+              "weebcentral": false,
+              "custom_夹具副源": false
+            },
+            "pdf_quality": "eco",
+            "task_fab_pos": "bl",
+            "task_fab_pos_x": 6,
+            "task_fab_pos_y": 6,
+            "task_fab_mode": "task",
+            "task_fab_auto_collapse": true,
+            "task_fab_finish_hold": 0,
+            "task_notify_success": true,
+            "task_notify_fail": true,
+            "task_panel_max": 77,
+            "task_dl_concurrency": 3,
+            "task_fab_poll_ms": 3000,
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ]
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": [
+          {
+            "title": "星海漫画",
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 2,
+            "have": 0
+          },
+          {
+            "title": "星海之梦",
+            "source": "custom_夹具漫画源",
+            "comic_id": "moon-2",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 1,
+            "have": 0
+          }
+        ],
+        "comic_subs.json": [
+          {
+            "name": "规则订阅",
+            "url": "<FIXTURE>/comic/sub-rules.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-rules.json",
+            "added": "<TIME>",
+            "last_sync": "<TIME>",
+            "status": "已同步(1 源),1 条无效",
+            "count": 1,
+            "pending": null
+          },
+          {
+            "name": "修正订阅",
+            "url": "<FIXTURE>/comic/sub-base.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-base.json",
+            "added": "<TIME>",
+            "last_sync": "<TIME>",
+            "status": "已同步(2 个地址修正)",
+            "count": 2,
+            "pending": null,
+            "unmatched": 1
+          },
+          {
+            "name": "坏JSON订阅",
+            "url": "<FIXTURE>/comic/sub-bad.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-bad.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          },
+          {
+            "name": "404订阅",
+            "url": "<FIXTURE>/comic/sub-404.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-404.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          }
+        ],
+        "comic_sources_custom.json": [
+          {
+            "name": "夹具漫画源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": true
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_夹具漫画源",
+            "enabled": true
+          },
+          {
+            "name": "夹具副源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": false
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_夹具副源",
+            "enabled": true
+          },
+          {
+            "name": "同址源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": true
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_同址源",
+            "enabled": true
+          },
+          {
+            "name": "错误404源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "toc": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "parse": {
+                "type": "selector",
+                "selector": "li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "pages": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^/\"'/s]+?/.jpg[^/\"'/s]*"
+              }
+            },
+            "key": "custom_错误404源",
+            "enabled": true
+          },
+          {
+            "name": "错误500源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "toc": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "parse": {
+                "type": "selector",
+                "selector": "li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "pages": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^/\"'/s]+?/.jpg[^/\"'/s]*"
+              }
+            },
+            "key": "custom_错误500源",
+            "enabled": true
+          },
+          {
+            "key": "custom_订阅夹具源",
+            "name": "订阅夹具源",
+            "base": "<FIXTURE>/comic2",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": true
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "sub": "<FIXTURE>/comic/sub-rules.json"
+          }
+        ],
+        "comic_base_overrides.json": {
+          "dmzj": {
+            "base": "https://dmzj.fixture.test",
+            "ts": "<TIME>",
+            "sub": "<FIXTURE>/comic/sub-base.json"
+          }
+        }
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        }
+      ]
+    },
+    {
+      "scenario": "comic_download",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/comic_toc[star]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "chapters": [
+              {
+                "id": "star-1-2",
+                "title": "月蚀",
+                "volume": "1",
+                "chapter": "2",
+                "lang": "zh"
+              },
+              {
+                "id": "star-1-1",
+                "title": "启程",
+                "volume": "1",
+                "chapter": "1",
+                "lang": "zh"
+              }
+            ]
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_download[per_chapter]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>",
+            "total": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[per_chapter]",
+          "status": 200,
+          "body": {
+            "id": "t1",
+            "kind": "comic_download",
+            "title": "星海漫画",
+            "chapters": 2,
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "mode": "per_chapter",
+            "state": "done",
+            "done": 2,
+            "total": 2,
+            "current": "✓ 漫画下载完成: 2 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+            "logs": [
+              "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+              "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页)",
+              "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+              "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页)",
+              "  ✓ 已生成分卷元数据 meta.json(1 卷)",
+              "✓ 漫画下载完成: 2 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+            ],
+            "error": "",
+            "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+            "added": "<TIME>",
+            "indeterminate": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_download[merged]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>",
+            "total": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[merged]",
+          "status": 200,
+          "body": {
+            "id": "t2",
+            "kind": "comic_download",
+            "title": "星海漫画",
+            "chapters": 2,
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "mode": "merged",
+            "state": "done",
+            "done": 2,
+            "total": 2,
+            "current": "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+            "logs": [
+              "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+              "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+              "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+              "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+              "  ✓ 融合打包完成: 星海漫画_合集.pdf(共 4 页)",
+              "  ✓ 已生成分卷元数据 meta.json(1 卷)",
+              "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+            ],
+            "error": "",
+            "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+            "added": "<TIME>",
+            "indeterminate": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_download[zip]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "task_id": "<TID>",
+            "total": 2
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status?id=<TID>[zip]",
+          "status": 200,
+          "body": {
+            "id": "t3",
+            "kind": "comic_download",
+            "title": "星海漫画",
+            "chapters": 2,
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "mode": "zip",
+            "state": "done",
+            "done": 2,
+            "total": 2,
+            "current": "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+            "logs": [
+              "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+              "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+              "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+              "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+              "  ✓ ZIP 打包完成: 星海漫画.zip(2 话)",
+              "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+            ],
+            "error": "",
+            "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+            "added": "<TIME>",
+            "indeterminate": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/tasks_all",
+          "status": 200,
+          "body": {
+            "tasks": [
+              {
+                "id": "t3",
+                "kind": "comic_download",
+                "title": "星海漫画",
+                "chapters": 2,
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "mode": "zip",
+                "state": "done",
+                "done": 2,
+                "total": 2,
+                "current": "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+                "logs": [
+                  "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+                  "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+                  "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+                  "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+                  "  ✓ ZIP 打包完成: 星海漫画.zip(2 话)",
+                  "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+                ],
+                "error": "",
+                "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+                "added": "<TIME>",
+                "indeterminate": false,
+                "_last_read": "<TIME>"
+              },
+              {
+                "id": "t2",
+                "kind": "comic_download",
+                "title": "星海漫画",
+                "chapters": 2,
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "mode": "merged",
+                "state": "done",
+                "done": 2,
+                "total": 2,
+                "current": "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+                "logs": [
+                  "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+                  "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+                  "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+                  "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+                  "  ✓ 融合打包完成: 星海漫画_合集.pdf(共 4 页)",
+                  "  ✓ 已生成分卷元数据 meta.json(1 卷)",
+                  "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+                ],
+                "error": "",
+                "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+                "added": "<TIME>",
+                "indeterminate": false,
+                "_last_read": "<TIME>"
+              },
+              {
+                "id": "t1",
+                "kind": "comic_download",
+                "title": "星海漫画",
+                "chapters": 2,
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "mode": "per_chapter",
+                "state": "done",
+                "done": 2,
+                "total": 2,
+                "current": "✓ 漫画下载完成: 2 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+                "logs": [
+                  "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+                  "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页)",
+                  "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+                  "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页)",
+                  "  ✓ 已生成分卷元数据 meta.json(1 卷)",
+                  "✓ 漫画下载完成: 2 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+                ],
+                "error": "",
+                "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+                "added": "<TIME>",
+                "indeterminate": false,
+                "_last_read": "<TIME>"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/task_history",
+          "status": 200,
+          "body": {
+            "history": [
+              {
+                "ts": "<TIME>",
+                "kind": "漫画下载",
+                "title": "星海漫画",
+                "state": "ok",
+                "detail": "1 个 PDF",
+                "file": "星海漫画",
+                "size": "<BYTES>",
+                "source": "MangaDex",
+                "task_id": "<TID>"
+              },
+              {
+                "ts": "<TIME>",
+                "kind": "漫画下载",
+                "title": "星海漫画",
+                "state": "ok",
+                "detail": "1 个 PDF",
+                "file": "星海漫画",
+                "size": "<BYTES>",
+                "source": "MangaDex",
+                "task_id": "<TID>"
+              },
+              {
+                "ts": "<TIME>",
+                "kind": "漫画下载",
+                "title": "星海漫画",
+                "state": "ok",
+                "detail": "2 个 PDF",
+                "file": "星海漫画",
+                "size": "<BYTES>",
+                "source": "MangaDex",
+                "task_id": "<TID>"
+              }
+            ]
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status[last-done]",
+          "status": 200,
+          "body": {
+            "id": "t3",
+            "kind": "comic_download",
+            "title": "星海漫画",
+            "chapters": 2,
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "mode": "zip",
+            "state": "done",
+            "done": 2,
+            "total": 2,
+            "current": "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画",
+            "logs": [
+              "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+              "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+              "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+              "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+              "  ✓ ZIP 打包完成: 星海漫画.zip(2 话)",
+              "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+            ],
+            "error": "",
+            "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+            "added": "<TIME>",
+            "indeterminate": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[pause]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "done"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[resume]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "done"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[switch]",
+          "status": 400,
+          "body": {
+            "error": "仅服务端轮询中的 OPDS 任务可切换"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/task_control[stop]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "state": "cancelled"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/status[stopped]",
+          "status": 200,
+          "body": {
+            "id": "t3",
+            "kind": "comic_download",
+            "title": "星海漫画",
+            "chapters": 2,
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "mode": "zip",
+            "state": "cancelled",
+            "done": 2,
+            "total": 2,
+            "current": "已请求停止…",
+            "logs": [
+              "  ▶ 第 1/2 话 第1卷 第2话 月蚀:解析图片…",
+              "  ✓ 第 1/2 话 第1卷 第2话 月蚀(2 页,已缓存)",
+              "  ▶ 第 2/2 话 第1卷 第1话 启程:解析图片…",
+              "  ✓ 第 2/2 话 第1卷 第1话 启程(2 页,已缓存)",
+              "  ✓ ZIP 打包完成: 星海漫画.zip(2 话)",
+              "✓ 漫画下载完成: 1 个 PDF → <DATA_DIR>/downloads/comic/星海漫画"
+            ],
+            "error": "",
+            "out_path": "<DATA_DIR>/downloads/comic/星海漫画",
+            "added": "<TIME>",
+            "indeterminate": false,
+            "_last_read": "<TIME>"
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/comic_shelf[downloaded]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "shelf": [
+              {
+                "title": "星海之梦",
+                "source": "custom_夹具漫画源",
+                "comic_id": "moon-2",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 0,
+                "have": 0
+              },
+              {
+                "title": "星海漫画",
+                "source": "custom_夹具漫画源",
+                "comic_id": "star-1",
+                "cover": "",
+                "added": "<TIME>",
+                "checked_chapters": 0,
+                "have": 0
+              }
+            ]
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "toc_container": "全部章节",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具回退源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/fallback",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "book_href_pattern": "/book//d+/",
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具GBK源",
+              "base": "<FIXTURE>",
+              "charset": "gbk",
+              "search": {
+                "method": "GET",
+                "path": "/gbk",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具POST源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "POST",
+                "path": "/post",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具空源",
+              "base": "<FIXTURE>",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/empty",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            },
+            {
+              "name": "夹具错误源",
+              "base": "http://127.0.0.1:1",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 0,
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "",
+            "delay": 0.5,
+            "search_timeout": 30,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "pdf_quality": "eco",
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "task_fab_pos": "bl",
+            "task_fab_mode": "task",
+            "task_panel_max": 77,
+            "comic_sources": {
+              "mangadex": false,
+              "copymanga": false,
+              "dmzj": false,
+              "manhuadb": false,
+              "ccmh": false,
+              "dm5": false,
+              "baozimh": false,
+              "mangagg": false,
+              "mangapill": false,
+              "weebcentral": false
+            }
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": [
+          {
+            "ts": "<TIME>",
+            "kind": "漫画下载",
+            "title": "星海漫画",
+            "state": "ok",
+            "detail": "1 个 PDF",
+            "file": "星海漫画",
+            "size": "<BYTES>",
+            "source": "MangaDex",
+            "task_id": "<TID>"
+          },
+          {
+            "ts": "<TIME>",
+            "kind": "漫画下载",
+            "title": "星海漫画",
+            "state": "ok",
+            "detail": "1 个 PDF",
+            "file": "星海漫画",
+            "size": "<BYTES>",
+            "source": "MangaDex",
+            "task_id": "<TID>"
+          },
+          {
+            "ts": "<TIME>",
+            "kind": "漫画下载",
+            "title": "星海漫画",
+            "state": "ok",
+            "detail": "2 个 PDF",
+            "file": "星海漫画",
+            "size": "<BYTES>",
+            "source": "MangaDex",
+            "task_id": "<TID>"
+          }
+        ],
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": [
+          {
+            "title": "星海漫画",
+            "source": "custom_夹具漫画源",
+            "comic_id": "star-1",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 0,
+            "have": 0
+          },
+          {
+            "title": "星海之梦",
+            "source": "custom_夹具漫画源",
+            "comic_id": "moon-2",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 0,
+            "have": 0
+          }
+        ],
+        "comic_subs.json": [
+          {
+            "name": "规则订阅",
+            "url": "<FIXTURE>/comic/sub-rules.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-rules.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          },
+          {
+            "name": "修正订阅",
+            "url": "<FIXTURE>/comic/sub-base.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-base.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          },
+          {
+            "name": "坏JSON订阅",
+            "url": "<FIXTURE>/comic/sub-bad.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-bad.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          },
+          {
+            "name": "404订阅",
+            "url": "<FIXTURE>/comic/sub-404.json",
+            "file": "",
+            "remark": "夹具",
+            "resolved": "<FIXTURE>/comic/sub-404.json",
+            "added": "<TIME>",
+            "last_sync": null,
+            "status": "未同步",
+            "count": 0,
+            "pending": null
+          }
+        ],
+        "comic_sources_custom.json": [
+          {
+            "name": "夹具漫画源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": true
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_夹具漫画源",
+            "enabled": true
+          },
+          {
+            "name": "夹具副源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": false
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_夹具副源",
+            "enabled": true
+          },
+          {
+            "name": "同址源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "{base}/comic/search",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title",
+                  "cover": "img attr:src",
+                  "desc": "p text"
+                },
+                "title_replace": [
+                  [
+                    "（全）",
+                    ""
+                  ]
+                ]
+              }
+            },
+            "toc": {
+              "url": "{base}/m/{cid}/",
+              "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title",
+                  "chapter": "a attr:data-ch",
+                  "tag": "a attr:data-vol"
+                },
+                "reverse": true
+              }
+            },
+            "pages": {
+              "url": "{base}/m/{cid}/{ep}/",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'/s]+?/.jpg[^\"'/s]*",
+                "url_exclude": [
+                  "ad=1"
+                ]
+              }
+            },
+            "key": "custom_同址源",
+            "enabled": true
+          },
+          {
+            "name": "错误404源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "toc": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "parse": {
+                "type": "selector",
+                "selector": "li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "pages": {
+              "url": "<FIXTURE>/comic/manga-status/404",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^/\"'/s]+?/.jpg[^/\"'/s]*"
+              }
+            },
+            "key": "custom_错误404源",
+            "enabled": true
+          },
+          {
+            "name": "错误500源",
+            "base": "<FIXTURE>",
+            "search": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "params": {
+                "q": "{kw}"
+              },
+              "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                  "id": "a split_href:1",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "toc": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "parse": {
+                "type": "selector",
+                "selector": "li",
+                "fields": {
+                  "id": "a split_href:2",
+                  "title": "a attr:title"
+                }
+              }
+            },
+            "pages": {
+              "url": "<FIXTURE>/comic/manga-status/500",
+              "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^/\"'/s]+?/.jpg[^/\"'/s]*"
+              }
+            },
+            "key": "custom_错误500源",
+            "enabled": true
+          }
+        ],
+        "comic_base_overrides.json": null
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/comic/星海漫画/meta.json",
+          "kind": "json",
+          "sha256": "335164001a13086fdcdce024563a998b1db5f78464c67b6ad11684197c8753db"
+        },
+        {
+          "path": "downloads/comic/星海漫画/星海漫画.zip",
+          "kind": "zip",
+          "entries": [
+            {
+              "name": "第1卷 第2话 月蚀/img0001.jpg",
+              "sha256": "6e35dc467b6f3fe81aba6b933ab921d555f572c1cb8d0e11f62c1b3acdd9768f"
+            },
+            {
+              "name": "第1卷 第2话 月蚀/img0002.jpg",
+              "sha256": "33044b61ab0eb9e9575a3fe4ba1565812cc0ac309455e0c14f081fe8e2343ff0"
+            },
+            {
+              "name": "第1卷 第1话 启程/img0001.jpg",
+              "sha256": "e702a944d287fbfd46ac4d30fcd8cb9bcd482c6653d03c42c19054f83c8a3008"
+            },
+            {
+              "name": "第1卷 第1话 启程/img0002.jpg",
+              "sha256": "bc552bd2749219af0d2b12285b749c116b9c6b1bfa717942e6e34bf99cfc9424"
+            }
+          ]
+        },
+        {
+          "path": "downloads/comic/星海漫画/星海漫画_合集.pdf",
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/星海漫画/第1卷 第1话 启程.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/星海漫画/第1卷 第2话 月蚀.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        }
+      ]
+    },
+    {
+      "scenario": "comic_tools",
+      "requests": [
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[original]",
+          "status": 400,
+          "body": {
+            "error": "请先在设置中把「PDF 图片质量」改为 高清 或 省流"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[missing-title]",
+          "status": 400,
+          "body": {
+            "error": "缺少书名"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[bad-body]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/settings[eco]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "restart_required": false,
+            "https_listening": false
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[unknown]",
+          "status": 404,
+          "body": {
+            "error": "目录不存在"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[ok]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "files": 2,
+            "before": 5920,
+            "after": "<BYTES>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_compress[again]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "files": 2,
+            "before": 5920,
+            "after": "<BYTES>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[missing-title]",
+          "status": 400,
+          "body": {
+            "error": "缺少书名"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[bad-body]",
+          "status": 400,
+          "body": {
+            "error": "请求体非法"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[chapter]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "mode": "chapter",
+            "files": 2,
+            "skipped": 0,
+            "total": 2
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[chapter-again]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "mode": "chapter",
+            "files": 0,
+            "skipped": 2,
+            "total": 2
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[no-merged-meta]",
+          "status": 404,
+          "body": {
+            "error": "没有超过 50 页的大 PDF,无需拆分"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[paged]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "mode": "pages",
+            "files": 1,
+            "parts": 2,
+            "pages": 5
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[paged-again]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "mode": "pages",
+            "files": 1,
+            "parts": 2,
+            "pages": 5
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[per-low]",
+          "status": 400,
+          "body": {
+            "error": "每卷页数需在 5~500 之间"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/comic_split[per-default]",
+          "status": 404,
+          "body": {
+            "error": "没有超过 50 页的大 PDF,无需拆分"
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "http://127.0.0.1:9",
+            "delay": 0.5,
+            "search_timeout": 12,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": false,
+            "https_enabled": false,
+            "https_only": false,
+            "sshd_enabled": false,
+            "sshd_port": 2222,
+            "sshd_user": "novelist",
+            "sshd_password": "",
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "comic_sources": {},
+            "pdf_quality": "eco",
+            "task_fab_pos": "bl",
+            "task_fab_pos_x": 6,
+            "task_fab_pos_y": 6,
+            "task_fab_mode": "task",
+            "task_fab_auto_collapse": true,
+            "task_fab_finish_hold": 0,
+            "task_notify_success": true,
+            "task_notify_fail": true,
+            "task_panel_max": 77,
+            "task_dl_concurrency": 3,
+            "task_fab_poll_ms": 3000,
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ],
+            "webrtc_turn_url": "",
+            "webrtc_turn_user": "",
+            "webrtc_turn_pass": ""
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": null,
+        "comic_subs.json": null,
+        "comic_sources_custom.json": null,
+        "comic_base_overrides.json": null
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/comic/合集漫画/meta.json",
+          "kind": "json",
+          "sha256": "e1a81dd570b76f78c568f6d8d19e4feb4e74c2a4a67f7bf95683cc068c3ed3e4"
+        },
+        {
+          "path": "downloads/comic/合集漫画/meta_split.json",
+          "kind": "json",
+          "sha256": "e5ea228e419dd65d97d2cc924ffb4bfd23616782e949903bb150f255082a85aa"
+        },
+        {
+          "path": "downloads/comic/合集漫画/合集.pdf",
+          "kind": "pdf",
+          "pages": 4,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/合集漫画/第1话.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/合集漫画/第2话.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/图像漫画/meta.json",
+          "kind": "json",
+          "sha256": "e8d43ad9dcd6b3bd41b837322e6365042e0fe7dd440821e72ef7c254e6831c1d"
+        },
+        {
+          "path": "downloads/comic/图像漫画/meta_split.json",
+          "kind": "json",
+          "sha256": "41baa02bdeb92570f6da47883a358fc40bea01e05bb1f13576a9fa9ced03aaf0"
+        },
+        {
+          "path": "downloads/comic/图像漫画/第1话.pdf",
+          "kind": "pdf",
+          "pages": 3,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/图像漫画/第1话_压缩.pdf",
+          "kind": "pdf",
+          "pages": 3,
+          "images": "<MASKED>"
+        },
+        {
+          "path": "downloads/comic/图像漫画/第2话.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/图像漫画/第2话_压缩.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": "<MASKED>"
+        },
+        {
+          "path": "downloads/comic/夹具漫画/第1话.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [],
+            []
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷.pdf",
+          "kind": "pdf",
+          "pages": 7,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷_拆1.pdf",
+          "kind": "pdf",
+          "pages": 5,
+          "images": [
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ],
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ],
+            [
+              "592a44a23f5b21ebe90a10253d140ad9925ead978a435d21a91dbc94156327b3"
+            ]
+          ]
+        },
+        {
+          "path": "downloads/comic/长卷漫画/长卷_拆2.pdf",
+          "kind": "pdf",
+          "pages": 2,
+          "images": [
+            [
+              "c1c28627677de8369c4afae8414764924de7b040f69265238bfccea8f00654b7"
+            ],
+            [
+              "13e805252ddc30fc7922867710cf47569c44a5aa5604fcb98c79189a44fed1fd"
+            ]
+          ]
         },
         {
           "path": "downloads/novel/.covers/0269ace5c0fb6c5fa031b3face88b021.jpg",

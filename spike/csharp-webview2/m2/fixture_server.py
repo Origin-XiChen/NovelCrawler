@@ -10,12 +10,25 @@
   GET  /book/1/        详情页（h1/og:image/meta description/h2 全部章节 + 3 章）
   GET  /chapter/1..3/  正文页（div#content，含噪声行与广告行）
   GET  /covers/1.jpg   封面（固定 JPEG 字节）
+
+漫画契约路由（S6b）：
+  GET  /comic/search?q=      Cimoc selector 搜索页（li.item / split_href / title_replace）
+  GET  /m/<cid>/             Cimoc 目录页（ul.chapters，data-ch/data-vol）
+  GET  /m/<cid>/<ep>/        Cimoc 页图页（regex 提取，含转义/重复/相对/广告项）
+  GET  /comic/img/<n>.jpg    漫画页/封面图（APP15 填充撑过 1000B 图片下限）
+  GET  /comic/sub-rules.json 规则订阅（1 条有效 + 1 条缺 base）
+  GET  /comic/sub-base.json  地址修正表（dmzj v2 让位 / 同址跳过 / 未收录）
+  GET  /comic/sub-bad.json   非 JSON 订阅内容
+  GET  /comic/sub-404.json   404 订阅
+  GET  /comic/manga-status/<code> 固定状态码（测 4xx/5xx 错误语义）
 所有页面都带 `?q=` 回显标题，便于排查；端口由调用方分配。
 """
 from __future__ import annotations
 
 import base64
+import json
 import re
+import struct
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -85,6 +98,80 @@ def _chapter_page(idx: int) -> bytes:
     ).encode("utf-8")
 
 
+_JPEG_16 = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAoHBwgHBgoICAgLCgoLDhgQDg0NDh0VFhEYIx8lJCIfIiEmKzcvJik0KSEiMEExNDk7Pj4+"
+    "JS5ESUM8SDc9Pjv/2wBDAQoLCw4NDhwQEBw7KCIoOzs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7Ozs7"
+    "Ozv/wAARCAAQABADASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQID"
+    "AAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlq"
+    "c3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3"
+    "+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEI"
+    "FEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImK"
+    "kpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDk"
+    "ZJGlYMwUEKF+VQowAAOB345PfqeaZRRXin6Yf//Z"
+)
+
+
+def comic_jpeg(name: str) -> bytes:
+    """漫画页/封面图：16×16（img2pdf 要求页宽 ≥3pt），SOI 后插 APP15 段把体积撑到 1000B 以上
+    （两端 fetcher 都会丢弃过小响应）。"""
+    payload = (("M2-COMIC:" + name + "|").encode("ascii")) * 64
+    segment = b"\xff\xef" + struct.pack(">H", len(payload) + 2) + payload
+    return _JPEG_16[:2] + segment + _JPEG_16[2:]
+
+
+def comic_rule(base: str, name: str, reverse: bool = True) -> dict:
+    """完整 Cimoc 规则：搜索/目录/页图全部指向本夹具。
+
+    目录 reverse 默认 True（star 源倒序返回两话），副源传 False 覆盖正序。
+    """
+    return {
+        "name": name,
+        "base": base,
+        "search": {
+            "url": "{base}/comic/search",
+            "params": {"q": "{kw}"},
+            "parse": {
+                "type": "selector",
+                "selector": "li.item",
+                "fields": {
+                    "id": "a split_href:1",
+                    "title": "a attr:title",
+                    "cover": "img attr:src",
+                    "desc": "p text",
+                },
+                "title_replace": [["（全）", ""]],
+            },
+        },
+        "toc": {
+            "url": "{base}/m/{cid}/",
+            "parse": {
+                "type": "selector",
+                "selector": "ul.chapters li",
+                "fields": {
+                    "id": "a split_href:2",
+                    "title": "a attr:title",
+                    "chapter": "a attr:data-ch",
+                    "tag": "a attr:data-vol",
+                },
+                "reverse": reverse,
+            },
+        },
+        "pages": {
+            "url": "{base}/m/{cid}/{ep}/",
+            "parse": {
+                "type": "regex",
+                "url_regex": "https?:[^\"'\\s]+?\\.jpg[^\"'\\s]*",
+                "url_exclude": ["ad=1"],
+            },
+        },
+    }
+
+
+def _request_root(handler: BaseHTTPRequestHandler) -> str:
+    host = handler.headers.get("Host") or f"127.0.0.1:{handler.server.server_address[1]}"
+    return f"http://{host}"
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -125,6 +212,85 @@ class _Handler(BaseHTTPRequestHandler):
         if parsed.path == "/empty":
             body = _span_item("/book/11/", "别的书")
             self._send(_utf8_page("空", body))
+            return
+        if parsed.path == "/comic/search":
+            root = _request_root(self)
+            body = (
+                f'<li class="item"><img src="{root}/comic/img/cover1.jpg">'
+                f'<a href="/m/star-1/" title="{q}漫画（全）">{q}漫画（全）</a>'
+                f"<p>作者：夹具 关键词 {q}</p></li>"
+                f'<li class="item"><img src="{root}/comic/img/cover2.jpg">'
+                f'<a href="/m/moon-2/" title="{q}之梦">{q}之梦</a>'
+                f"<p>简介：关于{q}的旅程</p></li>"
+            )
+            self._send(_utf8_page(f"漫画搜索 {q}", body), "text/html; charset=utf-8")
+            return
+        comic_toc = re.match(r"^/m/(star-1|moon-2)/$", parsed.path)
+        if comic_toc:
+            cid = comic_toc.group(1)
+            if cid == "star-1":
+                rows = [("star-1-1", "启程", "1", "1"), ("star-1-2", "月蚀", "2", "1")]
+            else:
+                rows = [("moon-2-1", "序章", "1", "")]
+            items = "".join(
+                f'<li><a href="/m/{cid}/{eid}/" title="{title}" '
+                f'data-ch="{ch}" data-vol="{vol}">{title}</a></li>'
+                for eid, title, ch, vol in rows
+            )
+            self._send(_utf8_page(f"漫画目录 {cid}", f'<ul class="chapters">{items}</ul>'),
+                       "text/html; charset=utf-8")
+            return
+        comic_pages = re.match(r"^/m/(?:star-1|moon-2)/([a-z0-9-]+)/$", parsed.path)
+        if comic_pages:
+            ep = comic_pages.group(1)
+            root = _request_root(self)
+            escaped = root.replace("/", "\\/")
+            html = (
+                '<html><body><meta charset="utf-8">'
+                f'<div class="p"><img src="{root}/comic/img/{ep}-1.jpg"></div>'
+                f'<div class="p"><img src="{root}/comic/img/{ep}-2.jpg?v=1&amp;w=2"></div>'
+                f'<script>var dup="{escaped}\\/comic\\/img\\/{ep}-1.jpg";</script>'
+                f'<div class="p"><img src="/comic/img/{ep}-rel.jpg"></div>'
+                f'<div class="p"><img src="{root}/comic/img/ad.jpg?ad=1"></div>'
+                "</body></html>"
+            )
+            self._send(html.encode("utf-8"), "text/html; charset=utf-8")
+            return
+        comic_img = re.match(r"^/comic/img/([A-Za-z0-9\-]+\.jpg)$", parsed.path)
+        if comic_img:
+            self._send(comic_jpeg(comic_img.group(1)), "image/jpeg")
+            return
+        if parsed.path == "/comic/sub-rules.json":
+            root = _request_root(self)
+            rules = [comic_rule(root, "订阅夹具源"), {"name": "坏源"}]
+            self._send(
+                json.dumps(rules, ensure_ascii=False).encode("utf-8"), "application/json"
+            )
+            return
+        if parsed.path == "/comic/sub-base.json":
+            root = _request_root(self)
+            table = {
+                "dmzj": "https://dmzj.fixture.test",
+                "DMZJV2": "https://dmzj.fixture.test",
+                "custom_订阅夹具源": root + "/comic2",
+                "custom_同址源": root,
+                "noduchkey": "https://nu.fixture.test",
+                "BACKUP_UPDATE": {"url": "https://backup.fixture.test/x.json"},
+                "noBaseEntry": {"nothing": 1},
+            }
+            self._send(
+                json.dumps(table, ensure_ascii=False).encode("utf-8"), "application/json"
+            )
+            return
+        if parsed.path == "/comic/sub-bad.json":
+            self._send(b"{bad json", "application/json")
+            return
+        if parsed.path == "/comic/sub-404.json":
+            self.send_error(404)
+            return
+        comic_status = re.match(r"^/comic/manga-status/(\d{3})$", parsed.path)
+        if comic_status:
+            self.send_error(int(comic_status.group(1)))
             return
         if parsed.path == "/book/1/":
             self._send(_book_page())

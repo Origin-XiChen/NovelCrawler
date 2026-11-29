@@ -1,0 +1,389 @@
+{
+  "dmzj": {
+    "key": "dmzj",
+    "name": "动漫之家",
+    "enabled": false,
+    "base": "https://m.dmzj.com",
+    "referer": "http://images.dmzj.com/",
+    "search": {
+      "method": "GET",
+      "url": "{base}/search/{kw}.html",
+      "parse": {
+        "type": "json",
+        "json_regex": "var\\s+serchArry=(\\[.*?\\])\\s*;?",
+        "json_path": "$.comic_py",
+        "list": true,
+        "fields": {
+          "id": "$.comic_py",
+          "title": "$.name",
+          "cover": "$.cover",
+          "cover_prefix": "https://images.dmzj.com/",
+          "desc": "$.authors"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/info/{cid}.html",
+      "parse": {
+        "type": "json",
+        "json_regex": "initIntroData\\((.*)\\);",
+        "list_path": "$.data",
+        "tag_path": "$.title",
+        "fields": {
+          "id": "$.comic_id/$",
+          "title": "{tag} {chapter_name}",
+          "chapter": "$.chapter_name"
+        }
+      }
+    },
+    "pages": {
+      "url": "{base}/view/{ep}.html",
+      "parse": {
+        "type": "json",
+        "json_regex": "\"page_url\":(\\[.*?\\]),",
+        "list": true
+      }
+    }
+  },
+  "manhuadb": {
+    "key": "manhuadb",
+    "name": "漫画牛",
+    "base": "https://www.manhua666.cc",
+    "referer": "https://www.manhua666.cc",
+    "search": {
+      "method": "GET",
+      "url": "{base}/search/?searchkey={kw}",
+      "parse": {
+        "type": "selector",
+        "selector": ".item",
+        "fields": {
+          "id": "a split_href:0",
+          "title": "a attr:title|img attr:alt|text",
+          "cover": "img attr:data-original|img attr:src"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/{cid}/",
+      "parse": {
+        "type": "selector",
+        "selector": "a[rel=chapter]",
+        "fields": {
+          "id": "split_href:1",
+          "title": "attr:title|text",
+          "chapter": "text"
+        }
+      }
+    },
+    "pages": {
+      "url": "{base}/{cid}/{ep}.html",
+      "parse": {
+        "type": "regex",
+        "url_regex": "https?://[^\"\\\\\\s()<>\\']+?\\.(?:webp|jpe?g|png|gif)[^\"\\\\\\s()<>\\']*",
+        "url_exclude": [
+          "/static/",
+          ".cc/images/"
+        ]
+      }
+    }
+  },
+  "weebcentral": {
+    "key": "weebcentral",
+    "name": "WeebCentral",
+    "base": "https://weebcentral.com",
+    "referer": "https://weebcentral.com",
+    "search": {
+      "method": "POST",
+      "url": "{base}/search/simple?location=main",
+      "params": {
+        "text": "{kw}",
+        "sort": "Best Match",
+        "order": "Descending",
+        "official": "Any",
+        "adult": "Any"
+      },
+      "parse": {
+        "type": "selector",
+        "selector": "#quick-search-result a.btn",
+        "fields": {
+          "id": "split_href:3",
+          "title": "text",
+          "cover": "img attr:src"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/series/{cid}/full-chapter-list",
+      "parse": {
+        "type": "selector",
+        "selector": "a[href*='chapters/']",
+        "fields": {
+          "id": "split_href:1",
+          "title": "text",
+          "chapter": "text"
+        },
+        "title_replace": [
+          [
+            "\\s*Last Read.*",
+            ""
+          ]
+        ]
+      }
+    },
+    "pages": {
+      "url": "{base}/chapters/{ep}/images",
+      "parse": {
+        "type": "regex",
+        "url_regex": "https?://[^\"\\\\\\s()<>]+?\\.(?:webp|jpe?g|png|gif|avif)[^\"\\\\\\s()<>]*",
+        "url_exclude": [
+          "compsci88"
+        ]
+      }
+    }
+  },
+  "ccmh": {
+    "key": "ccmh",
+    "name": "CC漫画",
+    "enabled": false,
+    "base": "http://m.ccmh6.com",
+    "referer": "http://m.ccmh6.com/",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 12_0 like Mac OS X) AppleWebKit/604.1.38 (KHTML, like Gecko) Version/12.0 Mobile/15A372 Safari/604.1"
+    },
+    "search": {
+      "method": "POST",
+      "url": "{base}/Search",
+      "params": {
+        "Key": "{kw}"
+      },
+      "headers": {
+        "Referer": "{base}/Search",
+        "Origin": "{base}"
+      },
+      "parse": {
+        "type": "selector",
+        "selector": ".list > div",
+        "fields": {
+          "id": "a split_href:1",
+          "title": "attr:title|text",
+          "cover": "img attr:src|img attr:data-original"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/manhua/{cid}",
+      "parse": {
+        "type": "selector",
+        "selector": ".list > a",
+        "fields": {
+          "id": "split_href:2",
+          "title": "attr:title|text",
+          "chapter": "text"
+        },
+        "reverse": true
+      }
+    },
+    "pages": {
+      "url": "{base}/manhua/{cid}/{ep}.html",
+      "lazy_pager": "<a href=\"\\?p=(\\d+)\">\\d+</a>",
+      "max_pages": 120,
+      "page_selector": ".img > img|img",
+      "page_attr": "src|data-src",
+      "parse": {
+        "type": "lazy"
+      }
+    }
+  },
+  "baozimh": {
+    "key": "baozimh",
+    "name": "包子漫画",
+    "base": "https://www.baozimh.com",
+    "base_candidates": [
+      "https://cn.bzmgcn.com",
+      "https://m.baozimh.one"
+    ],
+    "referer": "https://cn.cnbzmg.com/",
+    "search": {
+      "method": "GET",
+      "url": "{base}/search?q={kw}",
+      "parse": {
+        "type": "selector",
+        "selector": "div.comics-card a.comics-card__poster",
+        "fields": {
+          "id": "split_href:1",
+          "title": "attr:title",
+          "cover": "amp-img attr:src"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/comic/{cid}",
+      "parse": {
+        "type": "selector",
+        "selector": "a.comics-chapters__item",
+        "fields": {
+          "id": "regex:chapter_slot=(\\d+)",
+          "title": "span text",
+          "chapter": "span text"
+        },
+        "sort_by": "id"
+      }
+    },
+    "pages": {
+      "url": "{base}/user/page_direct?comic_id={cid}&section_slot=0&chapter_slot={ep}",
+      "parse": {
+        "type": "url_regex",
+        "url_regex": "'https://[^']+\\.(?:jpg|png|webp)[^']*'",
+        "url_replace": [
+          "s1.bzcdn.net",
+          "static-tw.bzmgcn.com"
+        ]
+      }
+    }
+  },
+  "mangagg": {
+    "key": "mangagg",
+    "name": "MangaGG",
+    "base": "https://mangagg.com",
+    "referer": "https://mangagg.com/",
+    "headers": {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+    },
+    "search": {
+      "method": "GET",
+      "url": "{base}/?s={kw}&post_type=wp-manga",
+      "parse": {
+        "type": "selector",
+        "selector": ".c-tabs-item__content h3 a",
+        "fields": {
+          "id": "regex:comic/([^/\"']+)",
+          "title": "text"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/comic/{cid}",
+      "pager": {
+        "url": "{base}/comic/{cid}/ajax/chapters/?t={page}",
+        "max_pages": 100,
+        "parse": {
+          "type": "selector",
+          "selector": "a[href*=\"/chapter-\"]",
+          "fields": {
+            "id": "regex:chapter-([\\d\\-]+)",
+            "title": "text",
+            "chapter": "text"
+          }
+        },
+        "reverse": true
+      }
+    },
+    "pages": {
+      "url": "{base}/comic/{cid}/chapter-{ep}/",
+      "parse": {
+        "type": "url_regex",
+        "url_regex": "src=\"([^\"]*\\.(?:jpg|png|webp)[^\"]*)\"",
+        "url_exclude": [
+          "wp-content",
+          "logo",
+          "favicon",
+          "avatar"
+        ]
+      }
+    }
+  },
+  "mangapill": {
+    "key": "mangapill",
+    "name": "MangaPill",
+    "base": "https://mangapill.com",
+    "referer": "https://mangapill.com/",
+    "search": {
+      "method": "GET",
+      "url": "{base}/search?q={kw}",
+      "parse": {
+        "type": "selector",
+        "selector": "a[href*=\"/manga/\"]",
+        "fields": {
+          "id": "regex:manga/(\\d+/[^\"']+)",
+          "title": "img attr:alt",
+          "cover": "img attr:data-src"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/manga/{cid}",
+      "parse": {
+        "type": "selector",
+        "selector": "a[href*=\"/chapters/\"]",
+        "fields": {
+          "id": "regex:chapters/([\\d\\-]+/[^\"']+)",
+          "title": "text",
+          "chapter": "text"
+        },
+        "reverse": true
+      }
+    },
+    "pages": {
+      "url": "{base}/chapters/{ep}",
+      "parse": {
+        "type": "url_regex",
+        "url_regex": "src=\"([^\"]*\\.(?:jpg|png|webp)[^\"]*)\"",
+        "url_exclude": [
+          "favicon",
+          "data:image"
+        ]
+      }
+    }
+  },
+  "dm5": {
+    "key": "dm5",
+    "name": "动漫屋",
+    "enabled": false,
+    "base": "https://m.dm5.com",
+    "referer": "https://m.dm5.com",
+    "search": {
+      "method": "POST",
+      "url": "{base}/pagerdata.ashx",
+      "params": {
+        "t": "7",
+        "pageindex": "1",
+        "title": "{kw}"
+      },
+      "headers": {
+        "Referer": "http://m.dm5.com"
+      },
+      "parse": {
+        "type": "json",
+        "json_direct": true,
+        "list": true,
+        "fields": {
+          "id": "$.Url",
+          "id_regex": "/([\\w\\-]+)/?$",
+          "title": "$.Title",
+          "cover": "$.Pic",
+          "desc": "$.Author"
+        }
+      }
+    },
+    "toc": {
+      "url": "http://www.dm5.com/{cid}",
+      "parse": {
+        "type": "selector",
+        "selector": "#chapterlistload li > a",
+        "fields": {
+          "id": "split_href:0",
+          "title": "text",
+          "chapter": "text"
+        },
+        "reverse": true
+      }
+    },
+    "pages": {
+      "url": "{base}/{ep}",
+      "note": "图片地址经 JS eval 混淆,需浏览器/JS 引擎,引擎不支持自动降级为不可用",
+      "parse": {
+        "type": "js"
+      }
+    }
+  }
+}

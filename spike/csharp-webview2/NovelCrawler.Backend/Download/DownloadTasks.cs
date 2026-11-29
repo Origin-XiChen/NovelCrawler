@@ -23,15 +23,23 @@ public sealed class DownloadTasks
         _taskLog = taskLog;
     }
 
-    public string Start(DownloadBook book, JsonObject opts)
+    /// <summary>与漫画任务共享的任务号序列（gui_server 的 _next_task_id 全局自增）。</summary>
+    public string NextId()
     {
-        Prune();
-        string tid;
-        DownloadTaskState state;
         lock (_gate)
         {
             _seq++;
-            tid = $"t{_seq}";
+            return $"t{_seq}";
+        }
+    }
+
+    public string Start(DownloadBook book, JsonObject opts)
+    {
+        Prune();
+        var tid = NextId();
+        DownloadTaskState state;
+        lock (_gate)
+        {
             var now = Now();
             state = new DownloadTaskState
             {
@@ -70,10 +78,15 @@ public sealed class DownloadTasks
     {
         lock (_gate)
         {
-            var count = _tasks.Values.Count(state => state.State is "running" or "downloading" or "paused");
+            var active = _tasks.Values
+                .Where(state => state.State is "running" or "downloading" or "paused")
+                .ToList();
             var kinds = new JsonObject();
-            if (count > 0) kinds["chapter_download"] = count;
-            return (count, kinds);
+            foreach (var group in active.GroupBy(state => state.Kind, StringComparer.Ordinal))
+            {
+                kinds[group.Key] = group.Count();
+            }
+            return (active.Count, kinds);
         }
     }
 

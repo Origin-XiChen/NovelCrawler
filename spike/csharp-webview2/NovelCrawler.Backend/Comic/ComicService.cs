@@ -1,0 +1,1102 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
+using NovelCrawler.Backend.Download;
+using NovelCrawler.Backend.Search;
+
+namespace NovelCrawler.Backend.Comic;
+
+public sealed class CopyBlockedException : Exception
+{
+    public CopyBlockedException(string message) : base(message)
+    {
+    }
+}
+
+/// <summary>
+/// 漫画源适配器与统一分发，逐条对齐 novel/comic.py：
+/// MangaDex / 拷贝漫画(HMAC) / dmzj·manhuadb·ccmh 手写回退 / Cimoc 规则引擎优先。
+/// </summary>
+public sealed class ComicService
+{
+    private const string MdApi = "https://api.mangadex.org";
+    private const string MdCoverCdn = "https://uploads.mangadex.org/covers";
+    private const string MdImgReferer = "https://mangadex.org/";
+    private const string CopyApi = "https://api.copy2000.online";
+    private const string CopySecret = "M2FmMDg1OTAzMTEwMzJlZmUwNjYwNTUwYTA1NjNhNTM=";
+    private const string CopyQuality = "1500";
+    private const string CopyImgReferer = "https://www.copymanga.fun/";
+    private const string CopyGroup = "copymanga";
+    private const string DmzjBase = "https://m.dmzj.com";
+    private const string DmzjImgReferer = "http://images.dmzj.com/";
+    private const string MdbBase = "https://www.manhuadb.com";
+    private const string MdbImgReferer = "https://www.manhuadb.com";
+    private const string CcmhBase = "http://m.ccmh6.com";
+    private const string CcmhImgReferer = "http://m.ccmh6.com/";
+    private const string CcmhUserAgent =
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 12_0 like Mac OS X) AppleWebKit/604.1.38 (KHTML, like Gecko) " +
+        "Version/12.0 Mobile/15A372 Safari/604.1";
+
+    private static readonly string[] BlockedKeywords =
+        { "APP", "破解", "1小時", "1小时", "小時", "小时", "正版" };
+
+    private static readonly object CopyStateGate = new();
+    private static string? _copyDeviceInfo;
+    private static string? _copyDevice;
+    private static string? _copyPseudoId;
+
+    private readonly BackendPaths _paths;
+    private readonly ConfigStore _config;
+    private readonly ComicSources _sources;
+    private readonly ComicHttp _http;
+    private readonly ConcurrentDictionary<string, CimocSource> _cimocCache = new(StringComparer.Ordinal);
+
+    public ComicService(BackendPaths paths, ConfigStore config, ComicSources sources)
+    {
+        _paths = paths;
+        _config = config;
+        _sources = sources;
+        _http = new ComicHttp(Proxy);
+    }
+
+    public ComicHttp Http => _http;
+
+    public void InvalidateCimocCache() => _cimocCache.Clear();
+
+    private string? Proxy()
+    {
+        var proxy = JsonUtil.Str(_config.LoadSettings()["proxy"]).Trim();
+        return proxy.Length > 0 ? proxy : null;
+    }
+
+    private string PdfQuality()
+    {
+        var quality = JsonUtil.Str(_config.LoadSettings()["pdf_quality"]).Trim();
+        return quality.Length > 0 ? quality : "hq";
+    }
+
+    public CimocSource Cimoc(string key)
+    {
+        if (_cimocCache.TryGetValue(key, out var cached)) return cached;
+        JsonObject? rule = CimocRules.All.TryGetValue(key, out var builtin)
+            ? (JsonObject)builtin.DeepClone()
+            : _sources.FindCustomRule(key);
+        if (rule is null) throw new ComicSourceException($"未知 Cimoc 源: {key}");
+        var overrides = _sources.LoadBaseOverrides();
+        var overrideBase = overrides[key] is JsonObject entry ? JsonUtil.Str(entry["base"]) : "";
+        if (overrideBase.Length > 0 && overrideBase != JsonUtil.Str(rule["base"]))
+        {
+            rule["base"] = overrideBase;
+        }
+        var source = new CimocSource(rule, _http);
+        _cimocCache[key] = source;
+        return source;
+    }
+
+    public sealed record SourceInfo(string Key, string Name, bool Enabled, bool NeedsProxy);
+
+    public SourceInfo ResolveSource(string name)
+    {
+        var key = string.IsNullOrEmpty(name) ? "mangadex" : name;
+        var meta = ComicSources.Builtin.FirstOrDefault(item => item.Key == key);
+        if (meta is not null) return new SourceInfo(meta.Key, meta.Name, meta.Enabled, false);
+        var rule = _sources.FindCustomRule(key);
+        if (rule is null) throw new ArgumentException($"未知漫画源: {name}");
+        var ruleName = JsonUtil.Str(rule["name"]);
+        if (ruleName.Length == 0) ruleName = key;
+        var enabled = !rule.ContainsKey("enabled") || JsonUtil.Truthy(rule["enabled"]);
+        return new SourceInfo(key, ruleName, enabled, false);
+    }
+
+    public void CheckSource(string name)
+    {
+        var info = ResolveSource(name);
+        var states = _config.LoadSettings()["comic_sources"] as JsonObject;
+        var enabled = states is not null && states.TryGetPropertyValue(info.Key, out var state)
+            ? JsonUtil.Truthy(state)
+            : info.Enabled;
+        if (enabled) return;
+        throw new ComicSourceException(
+            $"漫画源《{info.Name}》已停用(可在漫画源设置中重新启用)。" +
+            (info.NeedsProxy ? "请先在设置中配置 HTTP 代理。" : ""));
+    }
+
+    // ---------------- 统一分发 ----------------
+    public List<ComicSearchHit> Search(string keyword, int limit = 20, string source = "mangadex")
+    {
+        CheckSource(source);
+        if (source == "copymanga") return CopyMangaSearch(keyword, limit);
+        if (ComicSources.CimocRuleKeys.Contains(source))
+        {
+            try
+            {
+                return Cimoc(source).Search(keyword, limit);
+            }
+            catch (Exception)
+            {
+                if (source == "dmzj") return DmzjSearch(keyword, limit);
+                if (source == "manhuadb") return ManhuadbSearch(keyword, limit);
+                if (source == "ccmh") return CcmhSearch(keyword, limit);
+                throw;
+            }
+        }
+        if (_sources.FindCustomRule(source) is not null) return Cimoc(source).Search(keyword, limit);
+
+        List<string> queries;
+        try
+        {
+            queries = Fuzzy.BuildSearchQueries(keyword);
+        }
+        catch (Exception)
+        {
+            queries = new List<string> { keyword };
+        }
+        if (queries.Count == 0) queries = new List<string> { keyword };
+        foreach (var query in queries)
+        {
+            var result = MdSearch(query, limit);
+            if (result.Count > 0) return result;
+        }
+        return new List<ComicSearchHit>();
+    }
+
+    public List<ComicChapterHit> Chapters(
+        string mangaId,
+        string source = "mangadex",
+        IReadOnlyList<string>? langs = null)
+    {
+        CheckSource(source);
+        if (source == "copymanga") return CopyMangaChapters(mangaId);
+        if (ComicSources.CimocRuleKeys.Contains(source))
+        {
+            try
+            {
+                return Cimoc(source).Chapters(mangaId);
+            }
+            catch (Exception)
+            {
+                if (source == "dmzj") return DmzjChapters(mangaId);
+                if (source == "manhuadb") return ManhuadbChapters(mangaId);
+                if (source == "ccmh") return CcmhChapters(mangaId);
+                throw;
+            }
+        }
+        if (_sources.FindCustomRule(source) is not null) return Cimoc(source).Chapters(mangaId);
+        return MdChapters(mangaId, langs ?? new[] { "zh", "zh-hk", "zh-cn", "en" });
+    }
+
+    public List<string> Pages(string chapterId, string source = "mangadex", string comicId = "")
+    {
+        CheckSource(source);
+        if (source == "copymanga") return CopyMangaPages(string.IsNullOrEmpty(comicId) ? chapterId : comicId, chapterId);
+        if (ComicSources.CimocRuleKeys.Contains(source))
+        {
+            try
+            {
+                return Cimoc(source).Pages(comicId, chapterId);
+            }
+            catch (Exception)
+            {
+                if (source == "dmzj") return DmzjPages(chapterId);
+                if (source == "manhuadb") return ManhuadbPages(comicId, chapterId);
+                if (source == "ccmh") return CcmhPages(comicId, chapterId);
+                throw;
+            }
+        }
+        if (_sources.FindCustomRule(source) is not null) return Cimoc(source).Pages(comicId, chapterId);
+        return MdPages(chapterId);
+    }
+
+    public JsonObject CheckUpdates(string comicId, string source = "mangadex", string title = "")
+    {
+        List<ComicChapterHit> chapters;
+        try
+        {
+            chapters = Chapters(comicId, source);
+        }
+        catch (Exception ex)
+        {
+            return new JsonObject { ["ok"] = false, ["error"] = FormatError(ex) };
+        }
+        var total = chapters.Count;
+        var have = 0;
+        if (title.Length > 0)
+        {
+            var bookDir = Path.Combine(_paths.ComicOutDir, Downloader.SafeFileName(title));
+            try
+            {
+                if (Directory.Exists(bookDir))
+                {
+                    have = Directory.EnumerateFileSystemEntries(bookDir)
+                        .Count(file => file.ToLowerInvariant().EndsWith(".pdf", StringComparison.Ordinal));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+        return new JsonObject
+        {
+            ["ok"] = true,
+            ["total"] = total,
+            ["have"] = have,
+            ["new"] = Math.Max(0, total - have),
+        };
+    }
+
+    public JsonObject TestSource(string name, string keyword = "slime")
+    {
+        var started = Stopwatch.GetTimestamp();
+        try
+        {
+            var result = Search(keyword, 5, name);
+            return new JsonObject
+            {
+                ["ok"] = true,
+                ["ms"] = ElapsedMilliseconds(started),
+                ["count"] = result.Count,
+            };
+        }
+        catch (Exception ex)
+        {
+            return new JsonObject
+            {
+                ["ok"] = false,
+                ["ms"] = ElapsedMilliseconds(started),
+                ["error"] = FormatError(ex),
+            };
+        }
+    }
+
+    public bool HasCustomCdns() => CustomCdns().Count > 0;
+
+    /// <summary>MangaDex 官方节点图片列表（忽略自定义 CDN），下载失败兜底用。</summary>
+    public List<string> MdPagesOfficial(string chapterId) => MdPagesWithBase(chapterId, useCustomCdn: false).Pages;
+
+    public string ImgReferer(string source = "mangadex")
+    {
+        if (ComicSources.CimocRuleKeys.Contains(source))
+        {
+            try
+            {
+                var rule = Cimoc(source).Rule;
+                return rule.ContainsKey("referer") ? JsonUtil.Str(rule["referer"]) : MdImgReferer;
+            }
+            catch (Exception)
+            {
+            }
+        }
+        return source switch
+        {
+            "mangadex" => MdImgReferer,
+            "copymanga" => CopyImgReferer,
+            "dmzj" => DmzjImgReferer,
+            "manhuadb" => MdbImgReferer,
+            "ccmh" => CcmhImgReferer,
+            _ => MdImgReferer,
+        };
+    }
+
+    public static string? ImgGroup(string source) => source == "copymanga" ? "copymanga-img" : null;
+
+    public static string FormatError(Exception ex) => $"{PyErrorName(ex)}: {ex.Message}";
+
+    /// <summary>Python 侧 {type(exc).__name__} 的近似映射（契约比对会再抹平类型前缀）。</summary>
+    public static string PyErrorName(Exception ex) => ex switch
+    {
+        ComicSourceException => "RuntimeError",
+        ComicHttpException http when http.Status is (>= 400 and < 500) and not 429 => "HTTPError",
+        ComicHttpException => "RuntimeError",
+        CopyBlockedException => "CopyBlocked",
+        ArgumentException => "ValueError",
+        JsonException => "JSONDecodeError",
+        HttpRequestException => "ConnectionError",
+        TaskCanceledException => "ReadTimeout",
+        OperationCanceledException => "DownloadCancelled",
+        IOException => "OSError",
+        _ => ex.GetType().Name,
+    };
+
+    // ---------------- MangaDex ----------------
+    private List<ComicSearchHit> MdSearch(string keyword, int limit)
+    {
+        var query = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["title"] = keyword,
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+            ["includes[]"] = "cover_art",
+        };
+        var response = _http.Get($"{MdApi}/manga", query: query);
+        var root = ParseJson(response.Text) as JsonObject;
+        var output = new List<ComicSearchHit>();
+        if (root?["data"] is not JsonArray data) return output;
+        foreach (var node in data)
+        {
+            if (node is not JsonObject manga) continue;
+            var attributes = manga["attributes"] as JsonObject ?? new JsonObject();
+            var title = PickTitle(attributes["title"]);
+            if (title.Length == 0) continue;
+            var cover = "";
+            if (manga["relationships"] is JsonArray relationships)
+            {
+                foreach (var relNode in relationships)
+                {
+                    if (relNode is not JsonObject relation ||
+                        JsonUtil.Str(relation["type"]) != "cover_art")
+                    {
+                        continue;
+                    }
+                    var fileName = JsonUtil.Str((relation["attributes"] as JsonObject)?["fileName"]);
+                    if (fileName.Length > 0)
+                    {
+                        cover = $"{MdCoverCdn}/{JsonUtil.Str(manga["id"])}/{fileName}";
+                    }
+                    break;
+                }
+            }
+            var description = attributes["description"] as JsonObject;
+            var desc = Truncate(Regex.Replace(JsonUtil.Str(description?["en"]), "<[^>]+>", ""), 200);
+            if (desc.Length == 0 && description is not null)
+            {
+                desc = Truncate(JsonUtil.Str(description["zh"]), 200);
+            }
+            output.Add(new ComicSearchHit(
+                JsonUtil.Str(manga["id"]),
+                title,
+                cover,
+                JsonUtil.Str(attributes["originalLanguage"]),
+                desc));
+        }
+        return output;
+    }
+
+    private List<ComicChapterHit> MdChapters(string mangaId, IReadOnlyList<string> langs)
+    {
+        var output = new List<ComicChapterHit>();
+        var offset = 0;
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        while (true)
+        {
+            var query = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["limit"] = "500",
+                ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
+                ["order[volume]"] = "asc",
+                ["order[chapter]"] = "asc",
+                ["includeExternalUrl"] = "0",
+            };
+            for (var i = 0; i < langs.Count; i++)
+            {
+                query[$"translatedLanguage[{i}]"] = langs[i];
+            }
+            var response = _http.Get($"{MdApi}/manga/{mangaId}/feed", query: query);
+            var data = ParseJson(response.Text) as JsonObject;
+            var list = data?["data"] as JsonArray ?? new JsonArray();
+            foreach (var node in list)
+            {
+                if (node is not JsonObject chapter) continue;
+                var attributes = chapter["attributes"] as JsonObject ?? new JsonObject();
+                if (JsonUtil.Truthy(attributes["externalUrl"])) continue;
+                if (IsZeroNumber(attributes["pages"])) continue;
+                var id = JsonUtil.Str(chapter["id"]);
+                if (!seen.Add(id)) continue;
+                output.Add(new ComicChapterHit(
+                    id,
+                    JsonUtil.Str(attributes["title"]).Trim(),
+                    JsonUtil.Str(attributes["volume"]).Trim(),
+                    JsonUtil.Str(attributes["chapter"]).Trim(),
+                    JsonUtil.Str(attributes["translatedLanguage"])));
+            }
+            var total = JsonUtil.Int(data?["total"], 0);
+            offset += list.Count;
+            if (offset >= total || list.Count == 0) break;
+        }
+
+        var priority = new Dictionary<string, int>(StringComparer.Ordinal)
+        {
+            ["zh"] = 0,
+            ["zh-hk"] = 1,
+            ["zh-cn"] = 2,
+            ["en"] = 3,
+        };
+        var best = new Dictionary<(string Volume, string Chapter), ComicChapterHit>();
+        var order = new List<(string Volume, string Chapter)>();
+        foreach (var chapter in output)
+        {
+            var key = chapter.Volume.Length > 0 || chapter.Chapter.Length > 0
+                ? (chapter.Volume, chapter.Chapter)
+                : ("", chapter.Id);
+            var rank = priority.GetValueOrDefault(chapter.Lang, 99);
+            if (!best.TryGetValue(key, out var existing))
+            {
+                order.Add(key);
+                best[key] = chapter;
+            }
+            else if (rank < priority.GetValueOrDefault(existing.Lang, 99))
+            {
+                best[key] = chapter;
+            }
+        }
+        return order
+            .Select(key => best[key])
+            .OrderBy(chapter => NumericOrSentinel(chapter.Volume))
+            .ThenBy(chapter => NumericOrSentinel(chapter.Chapter))
+            .ThenBy(chapter => chapter.Title, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    private List<string> MdPages(string chapterId) => MdPagesWithBase(chapterId).Pages;
+
+    private (List<string> Pages, string Base) MdPagesWithBase(string chapterId, bool useCustomCdn = true)
+    {
+        var response = _http.Get($"{MdApi}/at-home/server/{chapterId}");
+        var root = ParseJson(response.Text) as JsonObject;
+        var baseUrl = JsonUtil.Str(root?["baseUrl"]);
+        var chapter = root?["chapter"] as JsonObject ?? new JsonObject();
+        var hash = JsonUtil.Str(chapter["hash"]);
+        var files = chapter["data"] as JsonArray ?? new JsonArray();
+        var cdns = useCustomCdn ? CustomCdns() : new List<string>();
+        var useBase = cdns.Count > 0 ? "https://" + cdns[0] : baseUrl;
+        var pages = files.Select(file => $"{useBase}/data/{hash}/{JsonUtil.Str(file)}").ToList();
+        return (pages, baseUrl);
+    }
+
+    private List<string> CustomCdns()
+    {
+        var output = new List<string>();
+        if (_config.LoadSettings()["manga_cdn_custom"] is not JsonArray items) return output;
+        foreach (var item in items)
+        {
+            var normalized = NormalizeCdn(JsonUtil.Str(item));
+            if (normalized.Length > 0 && !output.Contains(normalized)) output.Add(normalized);
+        }
+        return output;
+    }
+
+    private static string NormalizeCdn(string raw)
+    {
+        var text = raw.Trim();
+        if (text.Length == 0) return "";
+        text = Regex.Replace(text, "^https?://", "", RegexOptions.IgnoreCase);
+        text = text.Split('/')[0].Split('?')[0].Trim();
+        return Regex.IsMatch(text, @"^[A-Za-z0-9.\-]+(?::\d+)?$") ? text : "";
+    }
+
+    private static string PickTitle(JsonNode? node)
+    {
+        if (node is not JsonObject title) return "";
+        foreach (var lang in new[] { "zh", "zh-hk", "zh-cn", "en", "ja-ro" })
+        {
+            var value = JsonUtil.Str(title[lang]).Trim();
+            if (value.Length > 0) return value;
+        }
+        foreach (var (_, candidate) in title)
+        {
+            var value = JsonUtil.Str(candidate).Trim();
+            if (value.Length > 0) return value;
+        }
+        return "";
+    }
+
+    // ---------------- 拷贝漫画（HMAC 签名） ----------------
+    private Dictionary<string, string> CopyHeaders()
+    {
+        lock (CopyStateGate)
+        {
+            if (_copyDeviceInfo is null)
+            {
+                var letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+                char Letter() => (char)('A' + Random.Shared.Next(26));
+                char Digit() => (char)('0' + Random.Shared.Next(10));
+                _copyDeviceInfo = $"{Random.Shared.Next(1000000, 10000000)}V-{Random.Shared.Next(1000, 10000)}";
+                _copyDevice =
+                    $"{Letter()}{Letter()}{Digit()}{Letter()}.{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}." +
+                    $"{Digit()}{Digit()}{Digit()}";
+                _copyPseudoId = new string(Enumerable.Range(0, 16)
+                    .Select(_ => letters[Random.Shared.Next(letters.Length)]).ToArray());
+            }
+        }
+        var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var secret = Convert.FromBase64String(CopySecret);
+        var signature = Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(timestamp)))
+            .ToLowerInvariant();
+        var now = DateTime.Now;
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["User-Agent"] = "COPY/3.0.6",
+            ["source"] = "copyApp",
+            ["deviceinfo"] = _copyDeviceInfo!,
+            ["dt"] = $"{now.Year}.{now.Month:00}.{now.Day:00}",
+            ["platform"] = "3",
+            ["referer"] = "com.copymanga.app-3.0.6",
+            ["version"] = "3.0.6",
+            ["device"] = _copyDevice!,
+            ["pseudoid"] = _copyPseudoId!,
+            ["Accept"] = "application/json",
+            ["region"] = "0",
+            ["authorization"] = "Token",
+            ["umstring"] = "b4c89ca4104ea9a97750314d791520ac",
+            ["x-auth-timestamp"] = timestamp,
+            ["x-auth-signature"] = signature,
+        };
+    }
+
+    private JsonNode? CopyGet(string path, Dictionary<string, string>? parameters = null, int retries = 4)
+    {
+        var url = CopyApi + path;
+        Exception? last = null;
+        for (var i = 0; i <= retries; i++)
+        {
+            try
+            {
+                var response = _http.SendRaw(url, "GET", CopyHeaders(),
+                    query: parameters is { Count: > 0 } ? parameters : null,
+                    timeout: 25, group: CopyGroup, interval: 0.35, concurrency: 3);
+                if (response.Status == 210)
+                {
+                    var raw = response.Text;
+                    var bodyMessage = "";
+                    try
+                    {
+                        bodyMessage = JsonUtil.Str((ParseJson(raw) as JsonObject)?["message"]);
+                    }
+                    catch (JsonException)
+                    {
+                    }
+                    var blob = Truncate(bodyMessage + raw, 500);
+                    if (BlockedKeywords.Any(blob.Contains))
+                    {
+                        var message = bodyMessage.Trim();
+                        if (message.Length == 0) message = blob.Trim();
+                        ComicHttp.Penalize(url, CopyGroup, 3, 180.0);
+                        throw new CopyBlockedException(
+                            "拷贝漫画已对该 IP 临时封禁(约 1 小时)并提示需使用正版客户端:\n" +
+                            $"  站点原话:{Truncate(message, 220)}\n" +
+                            "  建议:① 换用其它源(如 MangaDex)继续;② 在设置里配置代理更换出口 IP;" +
+                            "③ 等待约 1 小时后重试(本任务已停止重试,不会加重封禁)。");
+                    }
+                    var wait = 5;
+                    var waitMatch = Regex.Match(raw, @"(\d+)\s*seconds");
+                    if (waitMatch.Success)
+                    {
+                        wait = int.Parse(waitMatch.Groups[1].Value, CultureInfo.InvariantCulture);
+                    }
+                    ComicHttp.Penalize(url, CopyGroup, 3, wait);
+                    last = new ComicSourceException($"拷贝漫画访问过频(210),等待 {wait}s 后重试");
+                    if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(Math.Min(wait, 40)));
+                    continue;
+                }
+                if (response.Status >= 500)
+                {
+                    last = new ComicSourceException($"拷贝漫画 HTTP {response.Status}");
+                    if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
+                    continue;
+                }
+                if (response.Status >= 400)
+                {
+                    if (response.Status is 401 or 403) ComicHttp.Penalize(url, CopyGroup, 3, 2.0);
+                    last = new ComicHttpException($"HTTP {response.Status}: {url}", response.Status);
+                    if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
+                    continue;
+                }
+                return ParseJson(response.Text);
+            }
+            catch (CopyBlockedException)
+            {
+                throw;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException
+                                           or JsonException)
+            {
+                last = ex;
+                if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
+            }
+        }
+        throw last ?? new ComicSourceException("拷贝漫画请求失败");
+    }
+
+    private List<ComicSearchHit> CopyMangaSearch(string keyword, int limit)
+    {
+        var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
+            ["offset"] = "0",
+            ["q"] = keyword,
+            ["q_type"] = "",
+        };
+        var data = CopyGet("/api/v3/search/comic", parameters) as JsonObject;
+        var output = new List<ComicSearchHit>();
+        if ((data?["results"] as JsonObject)?["list"] is not JsonArray list) return output;
+        foreach (var node in list)
+        {
+            if (node is not JsonObject comic) continue;
+            if (comic["comic"] is JsonObject inner) comic = inner;
+            var authors = comic["author"] as JsonArray;
+            var desc = authors is { Count: > 0 } && authors[0] is JsonObject author
+                ? JsonUtil.Str(author["name"])
+                : "";
+            output.Add(new ComicSearchHit(
+                JsonUtil.Str(comic["path_word"]),
+                JsonUtil.Str(comic["name"]),
+                JsonUtil.Str(comic["cover"]),
+                "zh",
+                desc));
+        }
+        return output;
+    }
+
+    private List<ComicChapterHit> CopyMangaChapters(string comicId)
+    {
+        var data = CopyGet($"/api/v3/comic2/{comicId}",
+            new Dictionary<string, string> { ["in_mainland"] = "true", ["platform"] = "3" }) as JsonObject;
+        var output = new List<ComicChapterHit>();
+        if ((data?["results"] as JsonObject)?["groups"] is not JsonObject groups) return output;
+        foreach (var (_, groupNode) in groups)
+        {
+            var path = groupNode is JsonObject group ? JsonUtil.Str(group["path_word"]) : "";
+            if (path.Length == 0) continue;
+            var offset = 0;
+            while (true)
+            {
+                var page = CopyGet($"/api/v3/comic/{comicId}/group/{path}/chapters",
+                    new Dictionary<string, string>
+                    {
+                        ["limit"] = "100",
+                        ["offset"] = offset.ToString(CultureInfo.InvariantCulture),
+                    }) as JsonObject;
+                var results = page?["results"] as JsonObject;
+                var list = results?["list"] as JsonArray ?? new JsonArray();
+                foreach (var node in list)
+                {
+                    if (node is not JsonObject chapter) continue;
+                    var order = chapter["order"];
+                    var orderText = order is not null && JsonUtil.Truthy(order) ? JsonUtil.Str(order) : "";
+                    output.Add(new ComicChapterHit(
+                        JsonUtil.Str(chapter["uuid"]),
+                        JsonUtil.Str(chapter["name"]),
+                        "",
+                        orderText,
+                        "zh"));
+                }
+                var total = JsonUtil.Int(results?["total"], 0);
+                offset += list.Count;
+                if (offset >= total || list.Count == 0) break;
+            }
+        }
+        return output.OrderBy(chapter => NumericOrSentinel(chapter.Chapter)).ToList();
+    }
+
+    private List<string> CopyMangaPages(string comicId, string epId)
+    {
+        var data = CopyGet($"/api/v3/comic/{comicId}/chapter2/{epId}",
+            new Dictionary<string, string> { ["in_mainland"] = "true" }) as JsonObject;
+        var chapter = (data?["results"] as JsonObject)?["chapter"] as JsonObject ?? new JsonObject();
+        var contents = chapter["contents"] as JsonArray ?? new JsonArray();
+        var words = chapter["words"] as JsonArray ?? new JsonArray();
+        var urls = contents.Select(node => node is JsonObject item ? JsonUtil.Str(item["url"]) : "").ToList();
+        var highQuality = urls
+            .Select(url => Regex.Replace(url, "([./])c\\d+x\\.[a-zA-Z]+$", "$1c" + CopyQuality + "x.webp"))
+            .ToList();
+        var count = highQuality.Count;
+        if (count == 0) return new List<string>();
+
+        var validWords = new List<int>();
+        foreach (var node in words)
+        {
+            if (node is JsonValue value && TryGetInt(value, out var word) && word >= 0 && word < count)
+            {
+                validWords.Add(word);
+            }
+        }
+        var isPermutation = validWords.Count == count && validWords.Distinct().Count() == count;
+        List<string> ordered;
+        if (isPermutation)
+        {
+            var images = new string[count];
+            for (var i = 0; i < count; i++)
+            {
+                if (i < words.Count && words[i] is JsonValue value && TryGetInt(value, out var word) &&
+                    word >= 0 && word < count)
+                {
+                    images[word] = highQuality[i];
+                }
+            }
+            ordered = images.Where(image => image.Length > 0).ToList();
+        }
+        else
+        {
+            ordered = highQuality.Where(image => image.Length > 0).ToList();
+        }
+
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return ordered.Where(image => image.Length > 0 && seen.Add(image)).ToList();
+    }
+
+    // ---------------- 动漫之家（手写回退） ----------------
+    private List<ComicSearchHit> DmzjSearch(string keyword, int limit)
+    {
+        var url = $"{DmzjBase}/search/{Uri.EscapeDataString(keyword)}.html";
+        var response = _http.Get(url, timeout: 20);
+        if (response.Status != 200) throw new ComicSourceException($"动漫之家搜索失败 HTTP {response.Status}");
+        var match = Regex.Match(response.Text, @"var\s+serchArry=(\[.*?\])", RegexOptions.Singleline);
+        if (!match.Success) return new List<ComicSearchHit>();
+        if (!TryParse(match.Groups[1].Value, out var parsed) || parsed is not JsonArray array)
+        {
+            return new List<ComicSearchHit>();
+        }
+        var output = new List<ComicSearchHit>();
+        foreach (var node in array.Take(Math.Max(0, limit)))
+        {
+            if (node is not JsonObject item) continue;
+            var cid = StrOrEmpty(item["comic_py"]);
+            if (cid.Length == 0) continue;
+            var cover = StrOrEmpty(item["cover"]);
+            if (cover.Length > 0 && !cover.StartsWith("http", StringComparison.Ordinal))
+            {
+                cover = "https://images.dmzj.com/" + cover;
+            }
+            var title = StrOrEmpty(item["name"]);
+            if (title.Length == 0) title = cid;
+            output.Add(new ComicSearchHit(cid, title, cover, "zh", StrOrEmpty(item["authors"])));
+        }
+        return output;
+    }
+
+    private List<ComicChapterHit> DmzjChapters(string comicId)
+    {
+        var response = _http.Get($"{DmzjBase}/info/{comicId}.html", timeout: 20);
+        if (response.Status != 200) throw new ComicSourceException($"动漫之家目录失败 HTTP {response.Status}");
+        var match = Regex.Match(response.Text, @"initIntroData\((.*)\);", RegexOptions.Singleline);
+        if (!match.Success) return new List<ComicChapterHit>();
+        if (!TryParse(match.Groups[1].Value, out var parsed) || parsed is not JsonArray groups)
+        {
+            return new List<ComicChapterHit>();
+        }
+        var output = new List<ComicChapterHit>();
+        foreach (var groupNode in groups)
+        {
+            if (groupNode is not JsonObject group) continue;
+            var tag = StrOrEmpty(group["title"]);
+            if (group["data"] is not JsonArray chapters) continue;
+            foreach (var chapterNode in chapters)
+            {
+                if (chapterNode is not JsonObject chapter) continue;
+                var chapterId = StrOrEmpty(chapter["id"]);
+                var cid = StrOrEmpty(chapter["comic_id"]);
+                if (cid.Length == 0) cid = comicId;
+                var name = StrOrEmpty(chapter["chapter_name"]);
+                output.Add(new ComicChapterHit(
+                    $"{cid}/{chapterId}",
+                    $"{tag} {name}".Trim(),
+                    tag,
+                    name,
+                    "zh"));
+            }
+        }
+        return output;
+    }
+
+    private List<string> DmzjPages(string epId)
+    {
+        var response = _http.Get($"{DmzjBase}/view/{epId}.html", timeout: 25);
+        if (response.Status != 200) throw new ComicSourceException($"动漫之家图片列表失败 HTTP {response.Status}");
+        var match = Regex.Match(response.Text, "\"page_url\":(\\[.*?\\]),", RegexOptions.Singleline);
+        if (!match.Success) return new List<string>();
+        if (!TryParse(match.Groups[1].Value, out var parsed) || parsed is not JsonArray array)
+        {
+            return new List<string>();
+        }
+        var output = new List<string>();
+        foreach (var node in array)
+        {
+            var url = JsonPathLite.PyStr(node);
+            if (url.StartsWith("http", StringComparison.Ordinal)) output.Add(url);
+        }
+        return output;
+    }
+
+    // ---------------- 漫画DB（手写回退） ----------------
+    private sealed record HtmlLink(string Href, string Title, string Img, string Text);
+
+    private List<ComicSearchHit> ManhuadbSearch(string keyword, int limit)
+    {
+        var url = $"{MdbBase}/search?q={Uri.EscapeDataString(keyword)}";
+        var response = _http.Get(url, timeout: 20);
+        if (response.Status != 200) throw new ComicSourceException($"漫画DB搜索失败 HTTP {response.Status}");
+        var output = new List<ComicSearchHit>();
+        foreach (var link in HtmlListLinks(response.Text, "class=\"[^\"]*d-block"))
+        {
+            var parts = SplitPath(link.Href);
+            if (parts.Count < 2) continue;
+            var cid = parts[1];
+            var title = link.Title;
+            if (title.Length == 0) title = link.Text;
+            if (title.Length == 0) title = cid;
+            output.Add(new ComicSearchHit(cid, title, link.Img, "zh", ""));
+            if (output.Count >= limit) break;
+        }
+        return output;
+    }
+
+    private List<ComicChapterHit> ManhuadbChapters(string comicId)
+    {
+        var response = _http.Get($"{MdbBase}/manhua/{comicId}", timeout: 20);
+        if (response.Status != 200) throw new ComicSourceException($"漫画DB目录失败 HTTP {response.Status}");
+        var output = new List<ComicChapterHit>();
+        foreach (var link in HtmlListLinks(response.Text, "#comic-book-list|class=\"[^\"]*list"))
+        {
+            var parts = SplitPath(link.Href);
+            if (parts.Count < 3) continue;
+            var path = parts[2].Replace(".html", "");
+            var title = link.Title;
+            if (title.Length == 0) title = link.Text;
+            if (title.Length == 0) title = path;
+            var chapter = link.Text.Length > 0 ? link.Text : path;
+            output.Add(new ComicChapterHit(path, title, "", chapter, "zh"));
+        }
+        return output;
+    }
+
+    private List<string> ManhuadbPages(string comicId, string epId)
+    {
+        var response = _http.Get($"{MdbBase}/manhua/{comicId}/{epId}.html", timeout: 25);
+        if (response.Status != 200) throw new ComicSourceException($"漫画DB图片列表失败 HTTP {response.Status}");
+        var html = response.Text;
+        var host = Regex.Match(html, "data-host=\"(.*?)\"");
+        var imgData = Regex.Match(html, "var img_data = '(.*?)';", RegexOptions.Singleline);
+        if (!host.Success || !imgData.Success) return new List<string>();
+        JsonNode? array;
+        try
+        {
+            var json = Encoding.UTF8.GetString(Convert.FromBase64String(imgData.Groups[1].Value));
+            array = JsonNode.Parse(json);
+        }
+        catch (Exception ex) when (ex is FormatException or JsonException or ArgumentException)
+        {
+            return new List<string>();
+        }
+        var pre = Regex.Match(html, "data-img_pre=\"(.*?)\"");
+        var preText = pre.Success ? pre.Groups[1].Value : "";
+        var output = new List<string>();
+        if (array is not JsonArray items) return output;
+        foreach (var node in items)
+        {
+            if (node is not JsonObject item) continue;
+            if (!item.TryGetPropertyValue("img", out var img) || !JsonUtil.Truthy(img)) continue;
+            output.Add(host.Groups[1].Value + preText + JsonPathLite.PyStr(img));
+        }
+        return output;
+    }
+
+    // ---------------- CC漫画（手写回退） ----------------
+    private ComicResponse CcmhGet(string url, int timeout)
+    {
+        return _http.Get(url, headers: new Dictionary<string, string> { ["User-Agent"] = CcmhUserAgent },
+            timeout: timeout);
+    }
+
+    private List<ComicSearchHit> CcmhSearch(string keyword, int limit)
+    {
+        var headers = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["User-Agent"] = CcmhUserAgent,
+            ["Referer"] = $"{CcmhBase}/Search",
+            ["Origin"] = CcmhBase,
+            ["Content-Type"] = "application/x-www-form-urlencoded",
+        };
+        var response = _http.Get($"{CcmhBase}/Search", "POST", headers,
+            new Dictionary<string, string> { ["Key"] = keyword }, timeout: 20);
+        if (response.Status != 200) throw new ComicSourceException($"CC漫画搜索失败 HTTP {response.Status}");
+        var output = new List<ComicSearchHit>();
+        foreach (var link in HtmlListLinks(response.Text, "class=\"[^\"]*list"))
+        {
+            var parts = SplitPath(link.Href);
+            if (parts.Count < 2) continue;
+            var cid = parts[1];
+            string title;
+            if (link.Text.Length > 0)
+            {
+                title = link.Title.Length > 0
+                    ? link.Title
+                    : link.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "";
+            }
+            else
+            {
+                title = cid;
+            }
+            output.Add(new ComicSearchHit(cid, title, link.Img, "zh", ""));
+            if (output.Count >= limit) break;
+        }
+        return output;
+    }
+
+    private List<ComicChapterHit> CcmhChapters(string comicId)
+    {
+        var response = CcmhGet($"{CcmhBase}/manhua/{comicId}", 20);
+        if (response.Status != 200) throw new ComicSourceException($"CC漫画目录失败 HTTP {response.Status}");
+        var output = new List<ComicChapterHit>();
+        foreach (var link in HtmlListLinks(response.Text, "class=\"[^\"]*list"))
+        {
+            var parts = SplitPath(link.Href);
+            if (parts.Count < 3) continue;
+            var path = parts[2].Replace(".html", "");
+            var title = link.Title;
+            if (title.Length == 0) title = link.Text;
+            if (title.Length == 0) title = path;
+            var chapter = link.Text.Length > 0 ? link.Text : path;
+            output.Add(new ComicChapterHit(path, title, "", chapter, "zh"));
+        }
+        output.Reverse();
+        return output;
+    }
+
+    private List<string> CcmhPages(string comicId, string epId)
+    {
+        var baseUrl = $"{CcmhBase}/manhua/{comicId}/{epId}.html";
+        var first = CcmhGet(baseUrl, 25);
+        if (first.Status != 200) throw new ComicSourceException($"CC漫画图片列表失败 HTTP {first.Status}");
+
+        var pageCount = 1;
+        foreach (Match match in Regex.Matches(first.Text, "<a href=\"\\?p=(\\d+)\">\\d+</a>"))
+        {
+            var number = int.Parse(match.Groups[1].Value, CultureInfo.InvariantCulture);
+            pageCount = Math.Max(pageCount, number);
+        }
+        pageCount = Math.Min(pageCount, 120);
+
+        var urls = new List<string>();
+        var missing = new List<int>();
+        var primary = new Regex(
+            "<div class=\"img[^\"]*\"[^>]*>\\s*<img[^>]*\\b(?:src|data-src)\\s*=\\s*[\"']([^\"']+)[\"']",
+            RegexOptions.IgnoreCase);
+        var fallback = new Regex("<img[^>]*\\b(?:src|data-src)\\s*=\\s*[\"']([^\"']+)[\"']",
+            RegexOptions.IgnoreCase);
+        for (var page = 1; page <= pageCount; page++)
+        {
+            string? html;
+            if (page == 1)
+            {
+                html = first.Text;
+            }
+            else
+            {
+                html = null;
+                for (var attempt = 0; attempt < 3; attempt++)
+                {
+                    try
+                    {
+                        var response = CcmhGet($"{baseUrl}?p={page}", 25);
+                        if (response.Status == 200)
+                        {
+                            html = response.Text;
+                            break;
+                        }
+                    }
+                    catch (Exception)
+                    {
+                    }
+                    Thread.Sleep(TimeSpan.FromSeconds(1.5 * (attempt + 1)));
+                }
+                if (html is null)
+                {
+                    missing.Add(page);
+                    continue;
+                }
+            }
+            var match = primary.Match(html);
+            if (!match.Success) match = fallback.Match(html);
+            if (!match.Success) continue;
+            var url = match.Groups[1].Value;
+            if (url.StartsWith("//", StringComparison.Ordinal)) url = "https:" + url;
+            urls.Add(url);
+        }
+        if (missing.Count > 0)
+        {
+            throw new ComicSourceException(
+                $"CC漫画分页拉取失败 {missing.Count} 页: [{string.Join(", ", missing.Take(10))}]");
+        }
+        return urls;
+    }
+
+    // ---------------- 工具 ----------------
+    private static List<HtmlLink> HtmlListLinks(string html, string selector)
+    {
+        var output = new List<HtmlLink>();
+        foreach (Match match in Regex.Matches(html, "<a\\s+([^>]*)>(.*?)</a>",
+                     RegexOptions.Singleline | RegexOptions.IgnoreCase))
+        {
+            var attributes = match.Groups[1].Value;
+            var inner = match.Groups[2].Value;
+            if (selector.Length > 0 && !Regex.IsMatch(attributes, selector)) continue;
+            string Attribute(string name)
+            {
+                var found = Regex.Match(attributes, name + "\\s*=\\s*\"([^\"]*)\"", RegexOptions.IgnoreCase);
+                return found.Success ? found.Groups[1].Value : "";
+            }
+            var img = Regex.Match(inner, "<img[^>]*\\b(?:data-original|src|data-src)\\s*=\\s*[\"']([^\"']+)[\"']",
+                RegexOptions.IgnoreCase);
+            var text = Regex.Replace(inner, "<[^>]+>", " ").Trim();
+            output.Add(new HtmlLink(Attribute("href"), Attribute("title"),
+                img.Success ? img.Groups[1].Value : "", text));
+        }
+        return output;
+    }
+
+    private static List<string> SplitPath(string href) =>
+        href.Split('/').Where(part => part.Length > 0).ToList();
+
+    private static string StrOrEmpty(JsonNode? node) => JsonUtil.Truthy(node) ? JsonUtil.Str(node) : "";
+
+    private static bool TryGetInt(JsonValue value, out int number)
+    {
+        if (value.TryGetValue<int>(out number)) return true;
+        if (value.TryGetValue<long>(out var wide) && wide is >= int.MinValue and <= int.MaxValue)
+        {
+            number = (int)wide;
+            return true;
+        }
+        number = 0;
+        return false;
+    }
+
+    private static bool IsZeroNumber(JsonNode? node)
+    {
+        if (node is not JsonValue value) return false;
+        if (value.TryGetValue<int>(out var number)) return number == 0;
+        if (value.TryGetValue<long>(out var wide)) return wide == 0;
+        if (value.TryGetValue<double>(out var real)) return real == 0;
+        return false;
+    }
+
+    private static JsonNode? ParseJson(string text) => JsonNode.Parse(text);
+
+    private static bool TryParse(string text, out JsonNode? node)
+    {
+        try
+        {
+            node = JsonNode.Parse(text);
+            return true;
+        }
+        catch (JsonException)
+        {
+            node = null;
+            return false;
+        }
+    }
+
+    private static double NumericOrSentinel(string value)
+    {
+        if (!Regex.IsMatch(value, @"^\d+(\.\d+)?$")) return 1e9;
+        return double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 1e9;
+    }
+
+    private static string Truncate(string text, int limit) => text.Length > limit ? text[..limit] : text;
+
+    private static long ElapsedMilliseconds(long started) =>
+        (long)((Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency);
+}
