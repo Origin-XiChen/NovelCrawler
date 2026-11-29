@@ -17,6 +17,7 @@ using NovelCrawler.Backend.Opds;
 using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Runtime;
 using NovelCrawler.Backend.Search;
+using NovelCrawler.Backend.Ssh;
 using NovelCrawler.Backend.Verify;
 using QRCoder;
 
@@ -251,6 +252,8 @@ public sealed partial class ApiRouter
                 "/api/net_probe" when method == "GET" => await NetProbeAsync(context),
                 "/api/tls" when method == "GET" => await TlsInfoAsync(context),
                 "/api/tls" when method == "POST" => await TlsToggleAsync(context),
+                "/api/sshd" when method == "GET" => await SshdInfoAsync(context),
+                "/api/sshd" when method == "POST" => await SshdToggleAsync(context),
                 "/tls/ca.crt" when method == "GET" => await TlsCaAsync(context),
                 "/api/hotspot" when method == "GET" => await HotspotAsync(context),
                 "/api/hotspot/open" when method == "POST" => await HotspotOpenAsync(context),
@@ -1806,7 +1809,9 @@ public sealed partial class ApiRouter
                 // 与 Python 一致：写配置失败不影响生成配对码
             }
         }
-        var result = _auth.StartPair(ServerName(), baseUrl, ordered.Take(5).ToList(), pin: _runtime.TlsPin());
+        var (sshTarget, sshPassword) = PairSshTarget(chosenHost);
+        var result = _auth.StartPair(ServerName(), baseUrl, ordered.Take(5).ToList(), pin: _runtime.TlsPin(),
+            ssh: sshTarget, sshPassword: sshPassword);
         result["base_url"] = baseUrl;
         result["candidates"] = ToJsonArray(ordered.Take(5));
         result["lan_access"] = lan;
@@ -1814,6 +1819,37 @@ public sealed partial class ApiRouter
         result["scheme"] = scheme;
         await WriteJsonAsync(context, 200, result);
         return true;
+    }
+
+    /// <summary>配对二维码里的 SSH 通道：内建 sshd 优先，其次系统 sshd（与 Python 一致）。</summary>
+    private (string Target, string Password) PairSshTarget(string chosenHost)
+    {
+        try
+        {
+            var st = _runtime.Sshd.Status();
+            if (JsonUtil.Truthy(st["running"]))
+            {
+                var user = JsonUtil.Str(st["user"]);
+                if (user.Length == 0) user = SshdService.DefaultUser;
+                var port = JsonUtil.Int(st["port"], 0);
+                return ($"{user}@{chosenHost}:{port}", SshdService.EnsurePassword(_config));
+            }
+            var system = Diagnostics.SshdStatus();
+            if (JsonUtil.Truthy(system["running"]) && JsonUtil.Truthy(system["listening"]) &&
+                JsonUtil.Truthy(system["password_auth"]))
+            {
+                var user = Environment.GetEnvironmentVariable("USERNAME") ??
+                           Environment.GetEnvironmentVariable("USER") ?? "";
+                if (user.Length > 0)
+                {
+                    return ($"{user}@{chosenHost}:{JsonUtil.Int(system["port"], 22)}", "");
+                }
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return ("", "");
     }
 
     private async Task<bool> MobilePairConfirmAsync(HttpContext context)
@@ -2234,6 +2270,153 @@ public sealed partial class ApiRouter
         context.Response.Headers.CacheControl = "no-store";
         context.Response.ContentLength = body.Length;
         await context.Response.Body.WriteAsync(body, context.RequestAborted);
+        return true;
+    }
+
+    private async Task<bool> SshdInfoAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机查看",
+            });
+            return true;
+        }
+        JsonObject cfg;
+        try
+        {
+            cfg = _config.LoadSettings();
+        }
+        catch (Exception)
+        {
+            cfg = new JsonObject();
+        }
+        var st = _runtime.Sshd.Status();
+        var port = JsonUtil.Int(cfg["sshd_port"], 0);
+        if (port <= 0) port = SshdService.DefaultPort;
+        var user = JsonUtil.Str(cfg["sshd_user"]).Trim();
+        if (user.Length == 0) user = SshdService.DefaultUser;
+        var targetPort = JsonUtil.Int(st["target_port"], 0);
+        if (targetPort <= 0) targetPort = _runtime.BasePort;
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["enabled"] = JsonUtil.Truthy(cfg["sshd_enabled"]),
+            ["running"] = JsonUtil.Truthy(st["running"]),
+            ["port"] = port,
+            ["user"] = user,
+            ["password"] = SshdService.EnsurePassword(_config),
+            ["target_port"] = targetPort,
+            ["error"] = JsonUtil.Str(st["error"]),
+            ["available"] = true,
+        });
+        return true;
+    }
+
+    private async Task<bool> SshdToggleAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机修改",
+            });
+            return true;
+        }
+        JsonObject body;
+        try
+        {
+            body = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            body = new JsonObject();
+        }
+        var cfg = _config.LoadSettings();
+        var enabled = body.ContainsKey("enabled")
+            ? JsonUtil.Truthy(body["enabled"])
+            : JsonUtil.Truthy(cfg["sshd_enabled"]);
+        var rawPort = body.ContainsKey("port") && JsonUtil.Truthy(body["port"]) ? body["port"] : null;
+        rawPort ??= JsonUtil.Truthy(cfg["sshd_port"]) ? cfg["sshd_port"] : null;
+        int port;
+        if (rawPort is JsonValue portValue && portValue.TryGetValue<bool>(out var portFlag))
+        {
+            // 与 Python int(True/False) 一致
+            port = portFlag ? 1 : 0;
+        }
+        else if (rawPort is JsonValue textValue && textValue.TryGetValue<string>(out var portText))
+        {
+            // Python int("abc") 会抛错落到 500 兜底，这里同样不接受非整数文本
+            if (!int.TryParse(portText.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out port))
+            {
+                throw new FormatException($"端口不是整数: {portText}");
+            }
+        }
+        else
+        {
+            port = JsonUtil.Int(rawPort, SshdService.DefaultPort);
+        }
+        var rawUser = body.ContainsKey("user") && JsonUtil.Truthy(body["user"]) ? body["user"] : null;
+        rawUser ??= JsonUtil.Truthy(cfg["sshd_user"]) ? cfg["sshd_user"] : null;
+        var user = JsonUtil.Str(rawUser).Trim();
+        if (user.Length == 0) user = SshdService.DefaultUser;
+        if (port < 1 || port > 65535)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "端口需在 1~65535 之间",
+            });
+            return true;
+        }
+        var payload = new JsonObject
+        {
+            ["sshd_enabled"] = enabled,
+            ["sshd_port"] = port,
+            ["sshd_user"] = user,
+        };
+        if (JsonUtil.Truthy(body["reset_password"])) payload["sshd_password"] = "";
+        try
+        {
+            _config.SaveSettings(payload);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = ex.Message,
+            });
+            return true;
+        }
+        var result = _runtime.ApplySshdRuntime();
+        if (!JsonUtil.Truthy(result["running"]) && enabled)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = JsonUtil.Str(result["error"]) is { Length: > 0 } error
+                    ? error
+                    : "内建 SSH 未能启动",
+                ["enabled"] = enabled,
+                ["running"] = false,
+            });
+            return true;
+        }
+        _runtime.InvalidateLanCache();
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["enabled"] = enabled,
+            ["running"] = JsonUtil.Truthy(result["running"]),
+            ["port"] = port,
+            ["user"] = user,
+            ["password"] = SshdService.EnsurePassword(_config),
+            ["error"] = JsonUtil.Str(result["error"]),
+        });
         return true;
     }
 

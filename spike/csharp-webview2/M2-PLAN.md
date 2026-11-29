@@ -39,7 +39,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
-| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a 已完成（2026-11-29，network 契约 MATCH；全量二十六场景回归 MATCH）；S8b–S8d 待做，需真机回归 |
+| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b 已完成（2026-11-29，network/sshd 契约 MATCH；全量二十七场景回归 MATCH）；S8c–S8d 待做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
 
 ## 4. 第一切片（S1）路由与依赖
@@ -203,6 +203,28 @@ source_candidates.json
   网卡顺序与探测错误文案统一归一化。全量二十六场景回归 MATCH。
 - 已知差距：`/api/hotspot`、`/api/firewall_allow` 依赖真实系统工具（netsh/PowerShell），不进契约；
   `POST /api/settings` 的 TLS 副作用已接管，但隧道副作用仍待 S8c；TLS1.3 未支持。
+
+### S8b 实现注记（2026-11-29）
+
+- 路由（2 条）：`/api/sshd` 的 GET/POST，均仅本机回环。GET 返回
+  `enabled/running/port/user/password/target_port/error/available`，**即使 sshd 关闭也会生成并回写密码**；
+  POST 按 `enabled/port/user/reset_password` 启停、改端口/用户、重置密码；端口越界 400
+  `端口需在 1~65535 之间`，启动失败 500，非整数端口文本落 500 兜底（对齐 Python `int()` 抛错）。
+- 配对：`POST /api/mobile/pair/start` 在内建 sshd 运行中时追加 `ssh=user@host:port` 与 `ssh_password`，
+  二维码带 `&ssh=`/`&sshp=`；未运行时沿用系统 sshd（不传密码）。
+- 代码：`Ssh/SshdService.cs`（FxSsh 1.4.0）——主机密钥落 `<数据目录>/sshd/host_rsa`（RSA2048，非 Windows 设 0600）、
+  只开密码认证、只放行 direct-tcpip 且目标限 `127.0.0.1/localhost/::1`、实际一律转发到本程序主端口；
+  密码 14 位（字母表与 Python 一致）存 settings `sshd_password`。`BackendPaths` 增加 SshdDir/SshdHostKeyPath，
+  `BackendRuntime` 启动时 `ApplySshdRuntime()`、释放时停服务；`BackendRuntime.Apply` 在密码变化时重起监听，
+  使 `reset_password` 立即生效。
+- 与 Python 的已知差异（安全结果等价）：FxSsh 先确认 direct-tcpip 通道再回调，非回环目标只能「确认后立即关闭」，
+  Python 在 open 阶段直接拒绝；FxSsh 会接受 session 通道，但未订阅 exec/shell，命令一律失败（Python 直接拒绝 session）。
+  Python `sshd.stop()` 只清状态、不断监听 socket，C# 会真正关闭；契约因此不比对停用后的连接行为。
+- 契约：新增 `sshd` 场景 17 请求（GET 初始 → 端口 400/500 校验 → 启用 → 配对 SSH 字段 →
+  paramiko 错密码/错用户/正确登录 → direct-tcpip 到 `127.0.0.1:1` 仍拿到 `/api/ping` 200 →
+  非回环阻断 → shell 阻断 → 重置密码 → 停用）；动态端口/密码/配对码归一化，密码额外校验 14 位与字母表。
+  全量二十七场景回归 MATCH。
+- 已知差距：内建 sshd 不提供 shell/sftp（与 Python 一致）；真实手机 SSH 隧道仍需真机回归。
 
 ### 已知取舍
 

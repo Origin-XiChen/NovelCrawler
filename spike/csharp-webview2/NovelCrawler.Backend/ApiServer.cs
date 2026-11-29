@@ -44,6 +44,14 @@ public sealed class ApiServer : IAsyncDisposable
         {
             Console.Error.WriteLine($"  HTTPS 启动失败: {ex.Message}");
         }
+        try
+        {
+            runtime.ApplySshdRuntime();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"  内建 SSH 启动失败: {ex.Message}");
+        }
         return new ApiServer(app, runtime);
     }
 

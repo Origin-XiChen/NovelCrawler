@@ -23,6 +23,8 @@ public sealed class BackendPaths
     public string ServerCertPath { get; }
     public string ServerKeyPath { get; }
     public string TlsMetaPath { get; }
+    public string SshdDir { get; }
+    public string SshdHostKeyPath { get; }
 
     public BackendPaths(string dataDir)
     {
@@ -47,6 +49,8 @@ public sealed class BackendPaths
         ServerCertPath = Path.Combine(TlsDir, "server.crt");
         ServerKeyPath = Path.Combine(TlsDir, "server.key");
         TlsMetaPath = Path.Combine(TlsDir, "meta.json");
+        SshdDir = Path.Combine(DataDir, "sshd");
+        SshdHostKeyPath = Path.Combine(SshdDir, "host_rsa");
         Directory.CreateDirectory(DataDir);
     }
 }

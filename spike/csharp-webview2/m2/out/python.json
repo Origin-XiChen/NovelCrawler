@@ -18090,6 +18090,371 @@
           "kind": "keep"
         }
       ]
+    },
+    {
+      "scenario": "sshd",
+      "requests": [
+        {
+          "method": "GET",
+          "path": "/api/sshd[initial]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": false,
+            "running": false,
+            "port": 2222,
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "target_port": "<PORT>",
+            "error": "",
+            "available": true
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[port-high]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "端口需在 1~65535 之间"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[port-low]",
+          "status": 400,
+          "body": {
+            "ok": false,
+            "error": "端口需在 1~65535 之间"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[port-text]",
+          "status": 500,
+          "body": {
+            "ok": false,
+            "error": "服务端处理请求时出错,详情见电脑端日志",
+            "code": "<SECRET>"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[enable]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": true,
+            "running": true,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "error": ""
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sshd[enabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": true,
+            "running": true,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "target_port": "<PORT>",
+            "error": "",
+            "available": true
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/mobile/pair/start[sshd]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "code": "<SECRET>",
+            "ttl": 300,
+            "expires_at": "<TIME>",
+            "uri": "http://192.168.50.9:<PORT>/m?pair=<CODE>&v=1&name=LAPTOP-031JC26O&alt=10.144.79.157:<PORT>,26.186.140.176:<PORT>,10.9.251.116:<PORT>&ssh=novelist@192.168.50.9:<SSH_PORT>&sshp=<SSH_PASSWORD>",
+            "legacy_uri": "http://192.168.50.9:<PORT>/mobile?pair=<CODE>&v=1&name=LAPTOP-031JC26O",
+            "api": 1,
+            "pin": "",
+            "ssh": "novelist@192.168.50.9:<SSH_PORT>",
+            "ssh_password": "<SSH_PASSWORD>",
+            "base_url": "http://192.168.50.9:<PORT>",
+            "candidates": [
+              "http://192.168.50.9:<PORT>",
+              "http://10.144.79.157:<PORT>",
+              "http://26.186.140.176:<PORT>",
+              "http://10.9.251.116:<PORT>"
+            ],
+            "lan_access": true,
+            "lan_auto_enabled": true,
+            "scheme": "http"
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[bad-password]",
+          "status": 200,
+          "body": {
+            "auth": "rejected"
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[bad-user]",
+          "status": 200,
+          "body": {
+            "auth": "rejected"
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[login]",
+          "status": 200,
+          "body": {
+            "auth": "accepted"
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[forward]",
+          "status": 200,
+          "body": {
+            "http_status": 200,
+            "ping": 1
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[forward-blocked]",
+          "status": 200,
+          "body": {
+            "result": "blocked"
+          }
+        },
+        {
+          "method": "SSH",
+          "path": "ssh[shell]",
+          "status": 200,
+          "body": {
+            "result": "blocked"
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[reset]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": true,
+            "running": true,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "error": ""
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sshd[after-reset]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": true,
+            "running": true,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "target_port": "<PORT>",
+            "error": "",
+            "available": true
+          }
+        },
+        {
+          "method": "POST",
+          "path": "/api/sshd[disable]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": false,
+            "running": false,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "error": ""
+          }
+        },
+        {
+          "method": "GET",
+          "path": "/api/sshd[disabled]",
+          "status": 200,
+          "body": {
+            "ok": true,
+            "enabled": false,
+            "running": false,
+            "port": "<SSH_PORT>",
+            "user": "novelist",
+            "password": "<SSH_PASSWORD>",
+            "target_port": "<PORT>",
+            "error": "",
+            "available": true
+          }
+        }
+      ],
+      "files": {
+        "config.json": {
+          "sources": [
+            {
+              "name": "测试源",
+              "base": "https://example.test",
+              "charset": "utf-8",
+              "search": {
+                "method": "GET",
+                "path": "/search",
+                "param": "q"
+              },
+              "search_interval": 3,
+              "book_href_pattern": "/book//d+/",
+              "chapter_href_pattern": "/chapter//d+/",
+              "content_selector": "#content",
+              "custom": true,
+              "enabled": true
+            }
+          ],
+          "source_states": {
+            "经典书库": false
+          },
+          "settings": {
+            "proxy": "http://127.0.0.1:9",
+            "delay": 0.5,
+            "search_timeout": 12,
+            "out_dir": "downloads",
+            "verify_ssl": false,
+            "lan_access": true,
+            "https_enabled": false,
+            "https_only": false,
+            "sshd_enabled": false,
+            "sshd_port": "<SSH_PORT>",
+            "sshd_user": "novelist",
+            "sshd_password": "<SECRET>",
+            "clean_rules": [
+              {
+                "pattern": "广告",
+                "replace": ""
+              }
+            ],
+            "tunnel_cmd": "",
+            "tunnel_args": "",
+            "tunnel_url_regex": "",
+            "tunnel_autostart": false,
+            "comic_sources": {},
+            "pdf_quality": "eco",
+            "task_fab_pos": "bl",
+            "task_fab_pos_x": 6,
+            "task_fab_pos_y": 6,
+            "task_fab_mode": "task",
+            "task_fab_auto_collapse": true,
+            "task_fab_finish_hold": 0,
+            "task_notify_success": true,
+            "task_notify_fail": true,
+            "task_panel_max": 77,
+            "task_dl_concurrency": 3,
+            "task_fab_poll_ms": 3000,
+            "manga_cdn_custom": [
+              "cdn.example.test"
+            ]
+          }
+        },
+        "bookshelf.json": [
+          {
+            "title": "演示书",
+            "url": "https://example.test/book/1/",
+            "source": "测试源",
+            "cover": "",
+            "added": "<TIME>",
+            "checked_chapters": 10,
+            "have": 2
+          },
+          {
+            "title": "另一本",
+            "url": "https://example.test/book/2/",
+            "source": "经典书库",
+            "cover": "https://img.test/2.jpg",
+            "added": "<TIME>"
+          }
+        ],
+        "reading_progress.json": {
+          "novel:演示书.txt": {
+            "book": "novel:演示书.txt",
+            "kind": "novel",
+            "title": "演示书",
+            "total": 4,
+            "ch": 2,
+            "chapterTitle": "第二章",
+            "scroll": 0.5,
+            "chapters": {
+              "1": 1.0,
+              "2": 0.5
+            },
+            "updated": "<TIME>"
+          },
+          "url:https://example.test/book/3/": {
+            "book": "url:https://example.test/book/3/",
+            "kind": "url",
+            "title": "在线书",
+            "total": 2,
+            "ch": 2,
+            "scroll": 1,
+            "chapters": {
+              "1": 1.0,
+              "2": 1.0
+            },
+            "updated": "<TIME>"
+          }
+        },
+        "notes.json": {
+          "演示书": {
+            "bookmarks": [
+              1,
+              3
+            ],
+            "notes": [
+              {
+                "id": "<ID>",
+                "ch": 2,
+                "text": "批注内容",
+                "quote": "原文摘录",
+                "ts": "<TIME>"
+              }
+            ]
+          }
+        },
+        "task_history.json": null,
+        "mobile_devices.json": null,
+        "mobile_progress.json": null,
+        "mobile_imports/_state.json": null,
+        "comic_shelf.json": null,
+        "comic_subs.json": null,
+        "comic_sources_custom.json": null,
+        "comic_base_overrides.json": null,
+        "verify_cookies.json": null,
+        "verify_pending.json": null,
+        "opds_cookies.json": null
+      },
+      "artifacts": [
+        {
+          "path": "downloads/comic/.keep",
+          "kind": "keep"
+        },
+        {
+          "path": "downloads/novel/.keep",
+          "kind": "keep"
+        }
+      ]
     }
   ]
 }

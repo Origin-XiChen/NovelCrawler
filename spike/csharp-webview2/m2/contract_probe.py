@@ -43,6 +43,8 @@ from fixture_server import (  # noqa: E402
 )
 
 FIXTURE_BASE: str | None = None
+# 内建 sshd 的监听端口每次运行不同；runner 设置后由 normalize 在快照里占位
+SSHD_PORT: int | None = None
 SEARCH_KEYWORD = "星海"
 SEARCH_ASCII = "slime"  # 错误文案含 URL 查询串时用 ASCII，避开 %XX 大小写差异
 COMIC_BUILTIN_KEYS = (
@@ -75,7 +77,7 @@ TIME_KEYS = {
     "expires_at", "requested_at", "done_at", "created", "last_seen", "first_seen",
     "t0", "t1", "generated", "mtime", "cover_mtime", "src_mtime", "last_sync",
 }
-SECRET_KEYS = {"token", "token_hash", "code"}
+SECRET_KEYS = {"token", "token_hash", "code", "sshd_password"}
 HEX_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
@@ -855,6 +857,8 @@ def normalize(value: Any, data_dir: Path) -> Any:
                 out[key] = "<BYTES>"
             elif key in SECRET_KEYS and isinstance(item, str) and item:
                 out[key] = "<SECRET>"
+            elif key == "sshd_port" and SSHD_PORT is not None and item == SSHD_PORT:
+                out[key] = "<SSH_PORT>"
             elif key in TIME_KEYS and isinstance(item, (int, float)) and item >= 1_000_000_000:
                 out[key] = "<TIME>"
             elif key == "id" and isinstance(item, str) and HEX_ID.match(item):
@@ -890,6 +894,8 @@ def normalize(value: Any, data_dir: Path) -> Any:
         fixed = fixed.replace(text, "<DATA_DIR>")
         if FIXTURE_BASE:
             fixed = fixed.replace(FIXTURE_BASE, "<FIXTURE>")
+        if SSHD_PORT is not None:
+            fixed = re.sub(rf"(?<!\d){SSHD_PORT}(?!\d)", "<SSH_PORT>", fixed)
         # OPDS 轮询里的「已等 12s」随调度抖动
         fixed = re.sub(r"已等 \d+s", "已等 <S>s", fixed)
         for prefix in ("内容不是合法 JSON: ", "图片加载失败: ", "拉取失败: ",
@@ -1225,6 +1231,8 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "source_health", "fixture": True, "seed_health": True, "runner": "source_health"},
     # S8a：地址表/体检/TLS 热启停/CA 下载（动态端口、指纹、二维码规范化后比对）
     {"name": "network", "runner": "network"},
+    # S8b：内建 sshd（动态端口/密码、真实 SSH 登录与 direct-tcpip 转发）
+    {"name": "sshd", "runner": "sshd"},
 ]
 
 
@@ -2774,6 +2782,253 @@ def run_network(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def run_sshd(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S8b 内建 SSH：状态/参数校验 → 启用 → 配对 SSH 字段 → 登录与转发 → 重置密码 → 停用。
+
+    动态值（监听端口/密码/配对码）不属契约，统一占位，密码额外校验长度与字母表。
+    Python 的 sshd.stop() 只清状态、不断监听，所以停用后不再探测「连不上」。
+    """
+    global SSHD_PORT
+    import paramiko  # noqa: PLC0415
+
+    port = urllib.parse.urlsplit(base).port or 0
+    ssh_port = free_port()
+    while ssh_port in (port, 2222):
+        ssh_port = free_port()
+    SSHD_PORT = ssh_port
+    alphabet = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    passwords: set[str] = set()
+    records: list[dict[str, Any]] = []
+
+    def note_password(value: Any) -> None:
+        if not isinstance(value, str) or len(value) != 14 or any(ch not in alphabet for ch in value):
+            raise AssertionError(f"sshd 密码不合规: {value!r}")
+        passwords.add(value)
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            out: dict[str, Any] = {}
+            for key, item in value.items():
+                if key == "port" and isinstance(item, int) and item == ssh_port:
+                    out[key] = "<SSH_PORT>"
+                elif key == "target_port" and isinstance(item, int):
+                    out[key] = "<PORT>"
+                elif key in ("password", "ssh_password") and isinstance(item, str) and item:
+                    out[key] = "<SSH_PASSWORD>"
+                else:
+                    out[key] = scrub(item)
+            return out
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        if isinstance(value, str):
+            text = value
+            for secret in passwords:
+                text = text.replace(secret, "<SSH_PASSWORD>")
+            text = re.sub(r"pair=\d{6}", "pair=<CODE>", text)
+            text = text.replace(f":{ssh_port}", ":<SSH_PORT>")
+            return text.replace(f":{port}", ":<PORT>")
+        return value
+
+    def rec(method: str, path: str, payload: Any = None, label: str | None = None) -> dict[str, Any]:
+        response = request(base, method, path, payload)
+        body = normalize_response(label or path, response["body"], data_dir)
+        if isinstance(body, dict):
+            for key in ("password", "ssh_password"):
+                item = body.get(key)
+                if isinstance(item, str) and item:
+                    note_password(item)
+            target = body.get("target_port")
+            if isinstance(target, int) and target != port:
+                raise AssertionError(f"sshd 转发目标异常: {target} != {port}")
+        records.append({
+            "method": method,
+            "path": label or path,
+            "status": response["status"],
+            "body": scrub(body),
+        })
+        return response
+
+    def connect() -> "paramiko.Transport":
+        transport = paramiko.Transport(("127.0.0.1", ssh_port))
+        transport.start_client(timeout=15)
+        if not (transport.remote_version or "").startswith("SSH-2.0"):
+            raise AssertionError(f"SSH 版本串异常: {transport.remote_version!r}")
+        return transport
+
+    def auth(transport: "paramiko.Transport", user: str, password: str) -> str:
+        try:
+            transport.auth_password(user, password)
+            return "accepted"
+        except paramiko.AuthenticationException:
+            return "rejected"
+
+    def channel_state(transport: "paramiko.Transport", host: str, dest_port: int) -> str:
+        try:
+            chan = transport.open_channel(
+                "direct-tcpip", (host, dest_port), ("127.0.0.1", 0), timeout=15)
+        except Exception:  # noqa: BLE001
+            return "blocked"
+        try:
+            chan.settimeout(10)
+            try:
+                data = chan.recv(64)
+            except Exception:  # noqa: BLE001
+                data = b""
+            return "blocked" if not data else "open"
+        finally:
+            try:
+                chan.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ---- 初始状态 / 参数校验 ----
+    initial = rec("GET", "/api/sshd", label="/api/sshd[initial]")["body"]
+    assert initial["ok"] is True and initial["enabled"] is False
+    assert initial["running"] is False and initial["port"] == 2222
+    assert initial["user"] == "novelist" and initial["available"] is True
+    assert initial["error"] == "" and initial["target_port"] == port
+    password = initial["password"]
+
+    for label, value in (("port-high", 70000), ("port-low", -1)):
+        bad = rec("POST", "/api/sshd", {"enabled": True, "port": value},
+                  f"/api/sshd[{label}]")
+        assert bad["status"] == 400 and bad["body"]["error"] == "端口需在 1~65535 之间", bad
+    text = rec("POST", "/api/sshd", {"enabled": True, "port": "abc"}, "/api/sshd[port-text]")
+    assert text["status"] == 500 and text["body"].get("code") == "internal_error", text
+
+    # ---- 启用 ----
+    enable = rec("POST", "/api/sshd", {"enabled": True, "port": ssh_port}, "/api/sshd[enable]")["body"]
+    assert enable["ok"] is True and enable["enabled"] is True and enable["running"] is True
+    assert enable["port"] == ssh_port and enable["user"] == "novelist" and enable["error"] == ""
+    assert enable["password"] == password
+
+    enabled = rec("GET", "/api/sshd", label="/api/sshd[enabled]")["body"]
+    assert enabled["enabled"] is True and enabled["running"] is True
+    assert enabled["port"] == ssh_port and enabled["target_port"] == port
+    assert enabled["password"] == password
+
+    # ---- 配对二维码带内建 SSH 通道 ----
+    pair = rec("POST", "/api/mobile/pair/start", {"base_url": "http://192.168.50.9:9999/"},
+               "/api/mobile/pair/start[sshd]")["body"]
+    expected_ssh = f"novelist@192.168.50.9:{ssh_port}"
+    assert pair["ssh"] == expected_ssh, pair["ssh"]
+    assert pair["ssh_password"] == password
+    assert f"&ssh={expected_ssh}" in pair["uri"], pair["uri"]
+    assert f"&sshp={password}" in pair["uri"]
+
+    # ---- 真实登录与转发（目标端口一律被改写到本程序服务端口）----
+    wrong = connect()
+    try:
+        records.append({
+            "method": "SSH", "path": "ssh[bad-password]", "status": 200,
+            "body": {"auth": auth(wrong, "novelist", "wrong-password-0000")},
+        })
+    finally:
+        wrong.close()
+
+    wrong_user = connect()
+    try:
+        records.append({
+            "method": "SSH", "path": "ssh[bad-user]", "status": 200,
+            "body": {"auth": auth(wrong_user, "someone", password)},
+        })
+    finally:
+        wrong_user.close()
+
+    client = connect()
+    try:
+        records.append({
+            "method": "SSH", "path": "ssh[login]", "status": 200,
+            "body": {"auth": auth(client, "novelist", password)},
+        })
+        forward: dict[str, Any] = {"http_status": 0, "ping": None}
+        try:
+            chan = client.open_channel(
+                "direct-tcpip", ("127.0.0.1", 1), ("127.0.0.1", 0), timeout=15)
+        except Exception:  # noqa: BLE001
+            pass
+        else:
+            try:
+                chan.settimeout(20)
+                chan.sendall(b"GET /api/ping HTTP/1.0\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n")
+                raw = b""
+                try:
+                    while len(raw) < 65536:
+                        chunk = chan.recv(4096)
+                        if not chunk:
+                            break
+                        raw += chunk
+                except Exception:  # noqa: BLE001
+                    pass
+                head, _, payload = raw.partition(b"\r\n\r\n")
+                match = re.match(rb"HTTP/1\.[01] (\d{3})", head)
+                if match:
+                    forward["http_status"] = int(match.group(1))
+                try:
+                    forward["ping"] = json.loads(payload.decode("utf-8")).get("ok")
+                except ValueError:
+                    pass
+            finally:
+                try:
+                    chan.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        records.append({
+            "method": "SSH", "path": "ssh[forward]", "status": 200, "body": forward,
+        })
+        records.append({
+            "method": "SSH", "path": "ssh[forward-blocked]", "status": 200,
+            "body": {"result": channel_state(client, "8.8.8.8", 80)},
+        })
+        shell = "blocked"
+        try:
+            session = client.open_session(timeout=15)
+        except Exception:  # noqa: BLE001
+            pass
+        else:
+            try:
+                session.settimeout(10)
+                try:
+                    session.exec_command("echo probe-ok")
+                    output = session.recv(64)
+                except Exception:  # noqa: BLE001
+                    output = b""
+                if b"probe-ok" in output:
+                    shell = "open"
+            finally:
+                try:
+                    session.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        records.append({
+            "method": "SSH", "path": "ssh[shell]", "status": 200, "body": {"result": shell},
+        })
+    finally:
+        client.close()
+
+    # ---- 重置密码 / 停用（重置后不依赖运行中的旧闭包，重新启停才验证新密码）----
+    reset = rec("POST", "/api/sshd", {"enabled": True, "reset_password": True},
+                "/api/sshd[reset]")["body"]
+    assert reset["ok"] is True and reset["running"] is True and reset["error"] == ""
+    assert reset["port"] == ssh_port and reset["user"] == "novelist"
+    new_password = reset["password"]
+    assert new_password != password
+
+    after_reset = rec("GET", "/api/sshd", label="/api/sshd[after-reset]")["body"]
+    assert after_reset["running"] is True and after_reset["password"] == new_password
+
+    disable = rec("POST", "/api/sshd", {"enabled": False}, "/api/sshd[disable]")["body"]
+    assert disable["ok"] is True and disable["enabled"] is False and disable["running"] is False
+    assert disable["port"] == ssh_port and disable["user"] == "novelist"
+    assert disable["password"] == new_password and disable["error"] == ""
+
+    disabled = rec("GET", "/api/sshd", label="/api/sshd[disabled]")["body"]
+    assert disabled["enabled"] is False and disabled["running"] is False
+    assert disabled["port"] == ssh_port and disabled["target_port"] == port
+
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -2791,6 +3046,7 @@ DOWN_RUNNERS = {
     "verify": run_verify,
     "source_health": run_source_health,
     "network": run_network,
+    "sshd": run_sshd,
 }
 
 

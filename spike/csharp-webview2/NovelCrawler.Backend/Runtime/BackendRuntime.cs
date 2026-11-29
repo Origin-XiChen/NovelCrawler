@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Mobile;
+using NovelCrawler.Backend.Ssh;
 using NovelCrawler.Backend.Tls;
 
 namespace NovelCrawler.Backend.Runtime;
@@ -25,6 +26,8 @@ public sealed class BackendRuntime : IAsyncDisposable
 
     public TlsStore Tls { get; }
 
+    public SshdService Sshd { get; }
+
     public BackendRuntime(BackendPaths paths, int basePort, string httpBindHost = "127.0.0.1")
     {
         _paths = paths;
@@ -32,6 +35,7 @@ public sealed class BackendRuntime : IAsyncDisposable
         BasePort = basePort;
         HttpBindHost = httpBindHost;
         Tls = new TlsStore(paths);
+        Sshd = new SshdService(paths, _config);
     }
 
     public string HttpsBindHost
@@ -199,9 +203,13 @@ public sealed class BackendRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>按当前设置启停内建 SSH 服务端（对应 Python apply_sshd_runtime）。</summary>
+    public JsonObject ApplySshdRuntime() => Sshd.Apply(BasePort);
+
     public async ValueTask DisposeAsync()
     {
         await StopTlsAsync();
+        Sshd.Dispose();
     }
 
     private static bool IsLoopback(IPAddress? address)
