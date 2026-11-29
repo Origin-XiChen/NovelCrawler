@@ -1,15 +1,19 @@
+using System.Net;
+using System.Net.Sockets;
 using System.Windows.Forms;
+using NovelCrawler.Backend;
 
 namespace NovelCrawler.Host;
 
 /// <summary>
-/// 启动编排：先出 splash，后台拉起后端与静态服务，主窗口首屏完成后再收起 splash。
+/// 启动编排：先出 splash，后台启动内置 C# 服务，主窗口首屏完成后再收起 splash。
+/// 静态站点与 API 共用同一端口，TLS/SSH/WebRTC 的端口推导才能与手机端一致。
 /// </summary>
 internal sealed class StartupContext : ApplicationContext
 {
     private readonly HostOptions _options;
-    private readonly string _repoRoot;
     private readonly string _webRoot;
+    private readonly string _iconRoot;
     private readonly string _userDataDir;
     private readonly string _dataDir;
     private readonly string _logDir;
@@ -17,8 +21,7 @@ internal sealed class StartupContext : ApplicationContext
     private readonly bool _packaged;
     private readonly SplashForm _splash;
     private readonly System.Windows.Forms.Timer _fallback;
-    private BackendProcess? _backend;
-    private StaticServer? _server;
+    private ApiServer? _api;
     private HostForm? _form;
     private bool _splashClosed;
     private bool _cleaned;
@@ -34,8 +37,8 @@ internal sealed class StartupContext : ApplicationContext
         bool packaged)
     {
         _options = options;
-        _repoRoot = repoRoot;
         _webRoot = webRoot;
+        _iconRoot = HostPaths.ResolveIconRoot(repoRoot);
         _userDataDir = userDataDir;
         _dataDir = dataDir;
         _logDir = logDir;
@@ -55,36 +58,47 @@ internal sealed class StartupContext : ApplicationContext
 
     private async Task InitializeAsync()
     {
-        BackendProcess? backend = null;
-        StaticServer? server = null;
+        ApiServer? api = null;
         try
         {
-            backend = await Task.Run(() => Program.ResolveBackend(_options, _repoRoot, _dataDir, _logDir));
-            var backendUri = ResolveBackendUri(backend);
+            SetStatus("正在启动本地服务…");
+            var port = ResolvePort();
+            var info = new BackendInfo
+            {
+                AppVersion = _version,
+                WebRoot = _webRoot,
+                IconRoot = _iconRoot,
+                HostShim = context => ShimScript.Build(
+                    $"{context.Request.Scheme}://{context.Request.Host}", _version, _packaged),
+                TransformAppHtml = (_, html) => html.Replace(
+                    "<head>",
+                    "<head><script src=\"/app/__host_shim.js\"></script>",
+                    StringComparison.OrdinalIgnoreCase),
+            };
+            api = await Task.Run(() => ApiServer.StartAsync(
+                _dataDir, port, loopbackOnly: false, info, httpBindHost: "0.0.0.0"));
 
             SetStatus("正在准备界面…");
-            server = await Task.Run(() => StaticServer.Start(_webRoot, backendUri, _version, _packaged));
-            ShowMain(backend, server, backendUri);
+            ShowMain(api, $"http://127.0.0.1:{port}");
         }
         catch (Exception ex)
         {
-            Fail(ex, backend, server);
+            Fail(ex, api);
         }
     }
 
-    private void ShowMain(BackendProcess? backend, StaticServer server, Uri? backendUri)
+    private void ShowMain(ApiServer server, string url)
     {
         try
         {
-            _backend = backend;
-            _server = server;
+            _api = server;
             Program.Log(
                 _logDir,
-                $"host url={server.Url} webRoot={_webRoot} backend={backendUri?.ToString() ?? "(none)"} packaged={_packaged} devtools={_options.DevToolsPort?.ToString() ?? "(off)"}");
+                $"host url={url} webRoot={_webRoot} dataDir={_dataDir} packaged={_packaged} devtools={_options.DevToolsPort?.ToString() ?? "(off)"}");
 
             _form = new HostForm(
-                server.Url,
-                backendUri,
+                url,
+                new Uri(url),
                 _userDataDir,
                 _dataDir,
                 _logDir,
@@ -99,7 +113,7 @@ internal sealed class StartupContext : ApplicationContext
         }
         catch (Exception ex)
         {
-            Fail(ex, backend, server);
+            Fail(ex, server);
         }
     }
 
@@ -112,16 +126,23 @@ internal sealed class StartupContext : ApplicationContext
         }
     }
 
-    private Uri? ResolveBackendUri(BackendProcess? backend)
+    private int ResolvePort()
     {
-        if (backend is not null)
+        if (_options.Port is { } configured && configured is > 0 and <= 65535)
         {
-            return backend.BaseUri;
+            return configured;
         }
 
-        return string.IsNullOrWhiteSpace(_options.BackendUrl)
-            ? null
-            : new Uri(_options.BackendUrl.TrimEnd('/'));
+        var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        try
+        {
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+        finally
+        {
+            listener.Stop();
+        }
     }
 
     private void SetStatus(string status)
@@ -157,29 +178,25 @@ internal sealed class StartupContext : ApplicationContext
         _fallback.Dispose();
         try
         {
-            _server?.Dispose();
+            var api = _api;
+            _api = null;
+            if (api is not null)
+            {
+                Task.Run(() => api.DisposeAsync().AsTask()).Wait(TimeSpan.FromSeconds(8));
+            }
         }
-        catch
+        catch (Exception ex)
         {
-        }
-
-        Program.Log(_logDir, "cleanup: server disposed");
-        try
-        {
-            _backend?.Dispose();
-        }
-        catch
-        {
+            Program.Log(_logDir, $"cleanup: server dispose failed: {ex.Message}");
         }
 
         Program.Log(_logDir, "cleanup: done");
     }
 
-    private void Fail(Exception ex, BackendProcess? backend, StaticServer? server)
+    private void Fail(Exception ex, ApiServer? api)
     {
         Program.Log(_logDir, $"host start failed: {ex}");
-        _backend ??= backend;
-        _server ??= server;
+        _api ??= api;
         Cleanup();
         MessageBox.Show(
             $"宿主启动失败：{ex.Message}{Environment.NewLine}{Environment.NewLine}" +

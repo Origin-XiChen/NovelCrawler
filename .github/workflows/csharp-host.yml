@@ -1,13 +1,13 @@
 name: C# Host Spike
 
-# 只构建 C# 宿主 + NSIS 安装包并上传 artifact，供真机验证更新/安装链路；
-# 不创建 release，也不修改正式发布链路（release.yml 保持原样）。
+# 只构建 C# 宿主 + NSIS 安装包并上传 artifact，供真机验证安装/更新链路；
+# 不创建 release。正式发布由 release.yml 负责。
 on:
   workflow_dispatch:
   push:
     branches:
       - spike/csharp-webview2
-    # HANDOFF 等纯文档改动不必重跑 7 分钟的打包
+    # HANDOFF 等纯文档改动不必重跑打包
     paths-ignore:
       - 'spike/csharp-webview2/HANDOFF.md'
 
@@ -30,60 +30,58 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-          cache: pip
-
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
 
       - name: Install Node dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
 
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-
-      # build:backend 会检查两个前端产物，所以 web 与 mobile 都要先构建。
       - name: Build frontends
         run: |
           npm run build:web
           npm run build:mobile
 
-      - name: Build backend (PyInstaller)
-        run: npm run build:backend
-
-      - name: Install NSIS
-        run: choco install nsis -y --no-progress
+      - name: Ensure NSIS
+        shell: pwsh
+        run: |
+          $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            choco install nsis --no-progress -y
+            $env:Path += ';C:\Program Files (x86)\NSIS'
+          }
+          $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          if (-not $makensis) { throw 'makensis 不可用' }
+          Write-Host "makensis: $($makensis.Source)"
+          Split-Path -Parent $makensis.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
 
       - name: Pack C# host installer
         shell: pwsh
-        run: |
-          # choco 装完不会刷新当前 job 后续步骤的 PATH，显式补 NSIS 目录。
-          $env:PATH = "C:\Program Files (x86)\NSIS;$env:PATH"
-          Push-Location spike/csharp-webview2/installer
-          try {
-            ./pack.ps1
-          } finally {
-            Pop-Location
-          }
+        run: ./spike/csharp-webview2/installer/pack.ps1
+
+      - name: Generate latest.yml and blockmap
+        run: node scripts/make-update-info.mjs
 
       - name: Verify artifact
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $exe = "spike/csharp-webview2/installer/out/NovelCrawler-Setup-$version.exe"
-          if (-not (Test-Path $exe)) { throw "未找到 $exe" }
-          $size = (Get-Item $exe).Length / 1MB
-          Write-Host "installer: $exe ($([math]::Round($size, 1)) MB)"
-          if ($size -lt 20) { throw "安装包过小（$size MB），可能缺少 web/backend 载荷" }
+          $out = "spike/csharp-webview2/installer/out"
+          foreach ($name in @("NovelCrawler-Setup-$version.exe", "NovelCrawler-Setup-$version.exe.blockmap", "latest.yml")) {
+            if (-not (Test-Path "$out/$name")) { throw "未找到 $out/$name" }
+          }
+          $size = (Get-Item "$out/NovelCrawler-Setup-$version.exe").Length / 1MB
+          Write-Host "installer: $size MB"
+          if ($size -lt 20) { throw "安装包过小（$size MB），可能缺少 web 载荷" }
 
       - uses: actions/upload-artifact@v4
         with:
           name: NovelCrawler-CSharpHost-Setup-${{ github.run_number }}
-          path: spike/csharp-webview2/installer/out/NovelCrawler-Setup-*.exe
+          path: |
+            spike/csharp-webview2/installer/out/NovelCrawler-Setup-*.exe
+            spike/csharp-webview2/installer/out/NovelCrawler-Setup-*.exe.blockmap
+            spike/csharp-webview2/installer/out/latest.yml
           if-no-files-found: error
           retention-days: 7

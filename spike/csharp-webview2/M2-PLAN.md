@@ -1,7 +1,7 @@
 # M2：后端迁 C#（执行计划）
 
-> 分支 `spike/csharp-webview2` · 2026-11-28 起 · **不触碰正式发布链路**（`release.yml`、版本号、tag）。
-> 目标：用 C# 替换 Python/PyInstaller 后端，最终安装包不再携带 `backend/NovelCrawlerBackend.exe`。
+> 分支 `feat/csharp-host-release` · 2026-11-28 起 · S9 已在该分支切换发布链路（`release.yml` 改 .NET 10 + NSIS），**未推送、未打 tag、未发版**。
+> 目标：用 C# 替换 Python/PyInstaller 后端，最终安装包不再携带 `backend/NovelCrawlerBackend.exe`（S9 已达成）。
 
 ## 1. 总策略
 
@@ -13,7 +13,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 
 - **同源单端口**保持不变；前端、手机 Web、离线包路径全部继续由 C# 宿主托管。
 - 每个切片必须满足：Python 契约基线 → C# 实现 → 同一 fixture 对比通过 → 才允许把该路由从反代名单移除。
-- 后端进程在全部路由迁完前保留；`BackendProcess` 与 `--no-backend` 调试模式不变。
+- 后端进程在全部路由迁完前保留；`BackendProcess` 与 `--no-backend` 调试模式仅在 S9 前有效（S9 已删除，全部路由运行在 Host 进程内）。
 - 迁移期 C# 只接管**本机回环**请求中的已迁移路由；局域网/手机请求暂时继续走 Python，避免在 C# 侧重复实现鉴权前扩大攻击面。
 - 数据目录完全沿用现有布局（`NOVEL_DATA_DIR` → `%APPDATA%\NovelCrawler\data`），不迁移、不改名、不双写副本。
 
@@ -40,7 +40,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
 | S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b/S8c/S8d 已完成（2026-11-29，network/tunnel/sshd/webrtc 契约 MATCH；全量二十九场景回归 MATCH）；真实手机直连、公共 MQTT 与摄像头扫码需真机回归 |
-| S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
+| S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 已完成（2026-11-29，分支 `feat/csharp-host-release`）：Host 进程内后端、安装器无 `backend/`、`release.yml` 改 .NET 10 + NSIS + latest.yml/blockmap；四阶段冒烟与安装态启动通过，真实更新与真机回归待做 |
 
 ## 4. 第一切片（S1）路由与依赖
 
@@ -270,6 +270,14 @@ S1 阶段暂不接管（后续切片陆续迁移；WebRTC 已在 S8d 接管）�
 - 已知差距：SDP/ICE/DTLS 字节、公共 broker 在线状态、真实 MQTT 往返与摄像头帧率依赖外部环境，
   不进契约；SIPSorcery 与 aiortc 的 ICE 行为差异、真实手机扫码/自动回传需真机回归。
 
+### S9 发布链路切换（2026-11-29）
+
+- Host 改为 `<ProjectReference>` 引用 `NovelCrawler.Backend`，启动时在进程内用同一 Kestrel 托管 API 与静态站点；删除 `BackendProcess.cs` / `StaticServer.cs` 与 `--backend` / `--python` / `--no-backend` 参数。静态路由由 `Backend/ApiRouter.Web.cs` 实现：`/`→`/app/`、`/app`（注入 shim）、`/m`（index 回退）、`/static`、`/icon`、`/downloads`（PDF Range 206/416、附件文件名 RFC5987）、`/direct?dl=1`、`/offline-mobile` 410。
+- `BackendInfo` 增加 `WebRoot` / `IconRoot` / `HostShim` / `TransformAppHtml`，由 Host 注入版本与打包态；`HostPaths` 安装态识别 `web/app/index.html`，`pack.ps1` 复制整个 `static` 到 `payload/web` 并复制 `icon`。
+- 安装器保持旧 GUID/目录/文件名；`smoke.ps1` 新增「未安装 Python 后端目录」断言，四阶段（覆盖旧 Electron/过期记录//D=/仓库目录安全阀）全部通过。
+- 发布：`release.yml` 改为 `setup-node` + `setup-dotnet 10.0.x` + `pack.ps1`，`scripts/make-update-info.mjs` 用 `app-builder-lib` 的 `buildBlockMap` 生成 `.exe.blockmap` 与 `latest.yml`（sha512/size/releaseDate），`gh release` 上传三件套；`android` job 不动。`csharp-host.yml` 保留为 artifact 试运行并同步去掉 Python 步骤。
+- 本地验证：安装态启动窗口正常；`/api/ping`、`/`、`/app/`、`/m/`、`/icon` 通过；PDF Range 206/416 正确；`latest.yml` sha512 与 openssl 一致，blockmap 为 gzip v2。CI 未实际运行（分支未推送）。
+
 ### 已知取舍
 
 - `_api_shelf_list` 的 `local_chapters` 依赖下载目录扫描；S1 先把空目录语义做对，S4 接管 `/api/files` 时复用同一套扫描器。
@@ -298,7 +306,7 @@ python spike/csharp-webview2/m2/compare_contracts.py \
   --csharp spike/csharp-webview2/m2/out/csharp.json
 ```
 
-CI 仍走独立 workflow（`.github/workflows/csharp-host.yml`）：只构建 artifact，不建 release；契约测试在 M2 工具稳定后加入该 workflow。
+发布走 `.github/workflows/release.yml`（tag 触发，.NET 10 + NSIS）；`.github/workflows/csharp-host.yml` 只构建 artifact，不建 release。契约对比脚本仍保留作回归基线，尚未加入 CI。
 
 ## 6. 风险
 

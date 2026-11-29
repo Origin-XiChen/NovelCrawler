@@ -1,13 +1,13 @@
 # C# + WebView2 宿主探针（spike/csharp-webview2）
 
-> 2026-11-27 · 独立分支，未合并、未提交。**后端仍是现有 Python**，本阶段只验证「换掉 Electron 外壳」是否可行。
+> 2026-11-29 · 分支 `feat/csharp-host-release`（S9）· **安装包与 CI 已切换为 C# 宿主 + 内置后端**，不再携带 Python；分支尚未推送、未打 tag、未发版。
 
 ## 结论
 
 - **可行**：React 前端只依赖 `window.desktop` 这一层桥。用同源 shim + JSON-RPC 重新实现后，页面渲染、API 调用、窗口控制、最大化事件均正常，观感与 Electron 版一致。
-- **启动/内存**（本机实测，自包含宿主 + 真实 Python 后端）：冷启动到首屏 **1.4–1.5 s**；私有内存约 **337 MB**（宿主 33 + Python 60 + WebView2 244）。
-- **体积**：宿主框架依赖 **2.3 MB**（需预装 .NET 10 Desktop + ASP.NET Core Runtime）；自包含 **147 MB**（WinForms 不允许裁剪）。当前 Electron 安装包为 **246 MB（压缩）**。
-- **判断**：只换壳能甩掉 Electron，但装体积的大头仍会是 Python/Playwright 后端。要同时解决体积与 PyInstaller 杀软成本，下一步必须把后端按切片迁到 C#；换壳可以先作为低风险的第一阶段。
+- **启动/内存**（S9 后，安装态）：宿主进程内置 Kestrel + 全部业务路由，无 Python 子进程；实测窗口正常创建并响应，`/api/ping`、`/app/`、`/m/`、`/icon/` 均可用。冷启动与内存未重新采样。
+- **体积**：自包含安装包 **~121 MB**（`NovelCrawler-Setup-1.7.12.exe` = 126,577,665 字节）；旧 Electron 安装包约 246 MB（压缩）。
+- **判断**：M2 已把后端全部切到 C#，安装包不再有 PyInstaller/Python；发布链路已改为 .NET 10 + NSIS（见 S9 注记）。
 
 ## 已实现
 
@@ -15,7 +15,7 @@
 - **窗口观感与原生动效**：窗口使用原生 overlapped 样式（`WS_CAPTION | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU`）承载无边框客户区（`WM_NCCALCSIZE`），最大化时客户区精确钉到工作区（1920×1032，不外溢、不扣标题栏）。由此恢复全套原生行为：DWM 最大化/还原缩放动画、最小化任务栏动画、Aero Snap（拖到顶边 / Win+↑↓）、拖边缩放、最大化后向下拖拽自动还原；Win11 DWM 圆角 + 投影，最大化自动切方角并保留任务栏；最小尺寸 1024×680 由系统约束；双击标题栏由 shim 转发 `window:toggle-maximize`（`SC_MAXIMIZE`/`SC_RESTORE`）。
 - **`window.desktop` 全量桥**：窗口最小化/最大化/关闭、`openDir`、`pickExe`、`openDataDir`、`notify`、`openExternal`，更新器接口先占位。
 - **Kestrel 前置服务**：`/app/` 静态资源与 shim 注入（同源脚本，避开 CSP）；其余路径流式反代 Python；无后端时提供 `/api/ping` 占位。
-- **后端进程管理**：源码模式依次找 `--python` / `NOVEL_PYTHON` / `bundle314` / `.venv` / `python`；打包模式找宿主同级 `backend/NovelCrawlerBackend.exe`；ping 等待 60 s；退出时杀进程树。
+- **内置 C# 后端（S9）**：Host 直接引用 `NovelCrawler.Backend`，在同一 Kestrel 上托管全部 API 与静态站点（`/app`、`/m`、经典页面、`/downloads`、`/icon`），不再有 `BackendProcess`、`--python`、`--backend` 或 `--no-backend`。`--data-dir` / `NOVEL_USER_DATA_DIR` 仍可覆盖用户数据根。
 - **数据布局对齐 Electron**：安装态用户数据根 = `%APPDATA%\NovelCrawler`（与 Electron `userData` 一致，升级不丢书架），开发态仍为 `%LOCALAPPDATA%\NovelCrawler-Spike`；`--data-dir` / `NOVEL_USER_DATA_DIR` 可覆盖。其下 `data/`（NOVEL_DATA_DIR）、`logs/`、`window-state.json`（屏幕可见性校验 + 300 ms 防抖）、`webview2/`。
 - **生产打包与安装器（Phase 1）**：宿主程序名改为 `NovelCrawler.exe`（与旧版同名，升级时一次 taskkill 覆盖），嵌入图标，版本由发布参数注入。新增 `installer/NovelCrawler.nsi` 与 `pack.ps1`：按用户安装、目录页、桌面/开始菜单快捷方式、`/S` 静默与 `/D=` 指定目录、复用旧卸载 GUID `51d5281e-…f3bcdf`；升级钩子依次「杀旧进程 → 清旧自启 → 执行旧 QuietUninstallString（缺失则跳过）→ 清理 Electron 残留」；安装目录写 `.novelcrawler` 标记，卸载仅在标记存在时整体删除；**卸载器从不触碰 `%APPDATA%\NovelCrawler`**。产物名保持 `NovelCrawler-Setup-X.Y.Z.exe`，兼容旧更新器匹配规则。
 - **应用内更新器（C# 移植）**：`UpdateService` 对齐 `desktop/updates.js` + `updater.js`——Releases 查询（稳定/Dev 双通道、按版本号取最高、忽略 draft、资产名版本必须等于 tag）、`Range` 断点续传（手动跟 302，Range 原样保留）、sha256 校验、进度只增不减、复用已下完的安装包、旧包清理、`installAttempted` 防止「装完版本没变还反复提示」；`updater.json` 与 Electron 同路径同字段；拉起 NSIS 后 1.2 s 退出应用。状态事件形状与前端 `UpdaterStatus` 完全一致。
@@ -28,7 +28,7 @@
 - **行为对齐**：关闭后台节流；`/app` 内导航放行、站外链接交给系统浏览器；下载落 `Downloads` 并自动避让重名；权限只放行 `clipboard-read`。
 - **边缘缩放**：WebView2 子窗口铺满客户区，Form 的 `WM_NCHITTEST` 收不到边缘命中，导致窗口无法拖动改大小。改为 shim 在页面注入 6px 透明覆盖层（四边 + 四角，带对应 resize 光标），`mousedown` 经 `window:resize` 交给宿主 `ReleaseCapture + WM_NCLBUTTONDOWN(HT*)` 进入系统缩放循环；最大化时隐藏覆盖层、宿主侧也拒绝缩放。实测右边缘 1280→1377、上边缘 840→792（含 y 位移）。
 - **冒烟隔离**：`--data-dir` 必须指向临时目录；默认 `%LOCALAPPDATA%\NovelCrawler-Spike`，不碰真实数据。
-- **CI 试运行（独立 workflow）**：`.github/workflows/csharp-host.yml` 仅在 `spike/csharp-webview2` 分支 push 或手动触发时运行——构建 web + mobile 前端、PyInstaller 后端、自包含 C# 宿主与 NSIS 安装包，产物上传为 artifact（保留 7 天）；不创建 release、不改 `release.yml`。首次运行已通过（run 45989406147，7m30s，artifact 164.6 MB）。
+- **CI（S9）**：`.github/workflows/release.yml` 的 `windows` job 已改为 Node 构建前端 → .NET 10 发布 C# 宿主 → NSIS 打包 → 生成 `latest.yml`/`.blockmap` → `gh release` 发布；Android job 保持不变。`.github/workflows/csharp-host.yml` 保留为手动/分支触发的 artifact 试运行（同样不再构建 Python 后端）。
 
 ## 验证记录（2026-11-27 ~ 11-29）
 
@@ -72,13 +72,14 @@
 | M2 S8b 内建 SSH 契约（2026-11-29） | 新增 `sshd` 场景 17 请求：GET 初始（关闭时也生成 14 位密码）→ 端口 70000/-1 返回 400、非整数端口 500 兜底 → 启用（动态端口）→ 配对二维码带 `ssh`/`ssh_password` → paramiko 实测错密码/错用户拒绝、正确登录、direct-tcpip 目标 `127.0.0.1:1` 仍被改写转发到主端口拿到 `/api/ping` 200、非回环阻断、shell/exec 阻断 → 重置密码 → 停用；动态端口/密码/配对码归一化、密码额外校验长度与字母表后 **MATCH**，全量 27 场景回归 **MATCH**。C# 新增 `Ssh/SshdService.cs`（FxSsh 1.4.0：密码认证 + 仅 direct-tcpip + 目标固定主端口，主机密钥 `sshd/host_rsa`），接管 `/api/sshd` 与配对 SSH 字段，启动/释放并入 `BackendRuntime`。已知差异：FxSsh 先确认再立即关闭非回环通道、session 通道被接受但 exec/shell 必失败（安全结果等价）；`reset_password` C# 立即重起监听，Python 需重启进程，故契约不在线比对重置后的旧密码。 |
 | M2 S8c 隧道契约（2026-11-29） | 新增 `tunnel` 场景 18 请求：GET 初始（默认正则/空配置）→ `/api/tunnel_presets`（providers + 本机客户端扫描）→ 坏 JSON/空体/未知 action → 缺路径/找不到客户端 → 假客户端（本解释器脚本）启动抓地址 → 日志顺序/厂商横幅过滤/末尾斜杠剥离 → 已运行再启动 → 配对候选 base→公网→局域网 置顶 → 停止 → 用已保存配置回退启动 → 非法正则回退默认 → 停止；pid/uptime/端口/路径归一化后 **MATCH**，全量 28 场景回归 **MATCH**。C# 新增 `Network/TunnelManager.cs`（进程守护/300 行环形日志/URL 提取与厂商过滤/世代防旧线程/3s 退避重启/shlex 非 POSIX 拆参/ssh 预设/客户端扫描），接管 `/api/tunnel`、`/api/tunnel_presets`，启动自启并入 `BackendRuntime`+`ApiServer`，`MobileCandidates` 隧道 URL 置顶。已知差距：`start_auto` 依赖公网 ssh 服务不进契约；真实厂商客户端与断线重启需真机回归。 |
 | M2 S8d WebRTC 契约（2026-11-29） | 新增 `webrtc` 场景 20 请求：初始状态 → cam 无会话/未知 action/坏 JSON → 首个 offer（`novelist-wrtc://v1/` 前缀、SDP 可解、hints 含 STUN+TURN、topic 由 offer 派生、QR 非空、事件）→ answer 空体/坏 JSON/缺字段/未知会话/坏 base64 → 第二个 offer（清理未连接会话）→ stop 单会话 → status → stop 全部/缺会话 → cam 停；session/时间戳/age/activity/frames/online/QR/topic 归一化后 **MATCH**，全量 29 场景回归 **MATCH**。C# 新增 `Network/WrtcManager.cs`（SIPSorcery 10.0.17）、`SignalBus.cs`（MQTT over WSS + 三个公共 broker）、`CamScanner.cs`（OpenCvSharp4），接管 5 条 `/api/webrtc/*` 并接入 `BackendRuntime`/`ApiServer`。已知差距：SDP/ICE 字节、公共 broker 在线状态与摄像头帧率不进契约；真实手机直连、自动回传与 PC 扫码需真机回归。 |
+| M2 S9 发布链路（2026-11-29） | Host 改为进程内引用 `NovelCrawler.Backend`，单 Kestrel 托管 API + 静态站点，删除 `BackendProcess`/`StaticServer` 与 Python 相关参数。隔离数据目录实测：`/api/ping` 200、`/`→`/app/` 302、`/app/` 注入 shim、`/m/` 200、`/icon/app.png` 200；PDF Range `bytes=0-9` → 206（`0-9/48`），越界 `bytes=9999-10000` → 416（`*/48`）。补齐 `/api/open_dir`（对齐 Python：out_dir→comic→旧版 downloads 回退、拒绝 `..`/盘符，`HostForm` 恢复走该路由）。`pack.ps1` 自包含产物 126,577,665 字节，安装器冒烟四阶段全过（新增「未安装 Python 后端目录」断言）；安装态实际启动窗口正常（`MainWindowTitle=NovelCrawler`、Responding），页面与 API 可用。`scripts/make-update-info.mjs` 生成 `latest.yml`（sha512 与 openssl 一致）与 gzip blockmap（v2；与 1.7.12 官方 blockmap 同为 `name:"file"` 结构）。CI workflow 已改完并通过 YAML 解析，但分支未推送、未实际运行。 |
 
 ## 未完成（按优先级）
 
 ### M1：换壳到可合并
 1. ~~C# 更新器~~（已完成，见上）：仍需真机验证真实更新链路（302 + Range、NSIS 向导、退出重启）。
 2. 单实例锁 + 二次启动聚焦（已完成）；按运行布局设置 `packaged`（已完成）；图标/AUMID（已完成）；启动 splash（已完成）。
-3. 发布布局与打包：本地已完成 `NovelCrawler.exe + web/ + backend/` 与 NSIS（`pack.ps1` 自包含产物 43.5 MB，未含后端）；WebView2 Runtime 检测与引导（已完成，宿主 + 安装器提示）；CI 试运行 workflow 已加并首次跑通（`.github/workflows/csharp-host.yml`，run 45989406147，只出 artifact、不建 release、不动 `release.yml`），**正式发布链路切换仍需真机确认后再做**。
+3. 发布布局与打包：S9 已切换为 `NovelCrawler.exe + web/ + icon/`（无 `backend/`），`release.yml` 改为 .NET 10 + NSIS；真实更新链路（旧客户端 latest.yml、NSIS 向导、重启换版）仍需真机确认后再合并/发版。
 4. 真机清单：真实更新下载（302+Range）、安装器拉起、通知、下载目录、外部链接、长时间后台轮询。
 
 ### M2：后端迁 C#
@@ -96,7 +97,7 @@
 12. ~~第十刀（S8b，内建 SSH）~~（已完成，2026-11-29）：实现 `Ssh/SshdService.cs`（FxSsh 1.4.0）并接管 `/api/sshd` GET/POST 与配对二维码的 `ssh`/`ssh_password` 字段；密码 14 位存 settings、主机密钥落数据目录 `sshd/host_rsa`，只允许密码认证、direct-tcpip 且目标固定主端口。`sshd` 场景（17 请求，含 paramiko 真实登录/转发/阻断）与 Python 基线 **MATCH**（全量二十七场景回归 MATCH）。已知差异：FxSsh 的非回环通道「先确认再关闭」、session 通道被接受但命令必失败（安全等价）；`reset_password` 在 C# 立即生效（Python 需重启）。真实手机 SSH 隧道仍需真机回归。
 13. ~~第十一刀（S8c，隧道）~~（已完成，2026-11-29）：实现 `Network/TunnelManager.cs`（对齐 `novel/tunnel.py`：进程守护/环形日志/URL 提取与厂商过滤/世代防旧线程/3s 退避重启/非 POSIX 拆参/ssh 预设/客户端扫描），接管 `/api/tunnel` GET/POST 与 `/api/tunnel_presets`，启动自启并入 `BackendRuntime`/`ApiServer`，配对候选把隧道 URL 置顶；`tunnel` 场景（18 请求，假客户端脚本）与 Python 基线 **MATCH**（全量二十八场景回归 MATCH）。已知差距：`start_auto` 依赖公网 ssh 服务不进契约；真实厂商客户端与断线重启需真机回归。
 14. ~~第十二刀（S8d，WebRTC/MQTT/摄像头）~~（已完成，2026-11-29）：实现 `Network/WrtcManager.cs`（对齐 `novel/webrtc.py`：offer 无 trickle、连接码压缩、ICE hints、DataChannel HTTP 桥接、会话过期清理）、`SignalBus.cs`（MQTT-over-WSS，三个公共 broker，主题由 offer 派生）、`CamScanner.cs`（OpenCvSharp4 扫码），接管 `/api/webrtc/offer|status|answer|stop|cam`；`webrtc` 场景（20 请求）与 Python 基线 **MATCH**（全量二十九场景回归 MATCH）。已知差距：SDP/ICE 字节与公共 broker/摄像头帧率不进契约；真实手机直连、自动回传与 PC 扫码需真机回归。
-15. 剩余：S9 拆 Python、切换发布链路（需人类确认）。
+15. ~~第十三刀（S9，拆 Python/发布链路）~~（已完成，2026-11-29，分支 `feat/csharp-host-release`）：Host 进程内引用 Backend，删除 Python 子进程/反代；`installer/pack.ps1` 只拼装 `web/` + `icon/`，安装器复用旧 GUID/目录并清理 Electron 残留；`release.yml` 改 .NET 10 + NSIS，新增 `scripts/make-update-info.mjs` 产出 `latest.yml` + `.blockmap` 兼容旧 electron-updater 客户端。本地已完成四阶段安装器冒烟、安装态启动与 API/静态/PDF Range 实测。剩余：真实旧版→新版自动更新、真机 WebRTC/SSH/隧道回归；分支未推送、未打 tag。
 
 ## 运行
 
@@ -112,23 +113,22 @@ cd spike/csharp-webview2
 dotnet publish NovelCrawler.Host/NovelCrawler.Host.csproj -c Release -r win-x64 \
   --self-contained true -p:DebugType=None -o publish/sc
 
-# 生产安装包（makensis 走 Tauri/electron-builder 缓存；产物在 installer/out/）
+# 生产安装包（makensis 走 Tauri/electron-builder 缓存或 Program Files；产物在 installer/out/）
 cd spike/csharp-webview2/installer
-powershell -File pack.ps1                 # 自包含，需先有 static/app 与 dist-backend/NovelCrawlerBackend
+powershell -File pack.ps1                 # 自包含，需先有 static/app 与 static/mobile-app
 powershell -File pack.ps1 -Smoke          # 独立 GUID/名称的冒烟包
-powershell -File smoke.ps1                # 隔离三阶段冒烟（自动构建 + 清理）
+powershell -File smoke.ps1                # 隔离四阶段冒烟（自动构建 + 清理）
+node ../../../scripts/make-update-info.mjs  # 生成 latest.yml + .exe.blockmap（CI 同样执行）
 
 # 安装器行为
 NovelCrawler-Setup-X.Y.Z.exe /S /D=C:\path\to\install   # 静默指定目录
 
 
 # 参数
---web-root <dir>      指定 web 产物目录（默认 exe 同级 web/，回退仓库 static/app）
---backend <url>       直接接已运行的后端
---data-dir <dir>      用户数据根（其下自动建 data/logs/webview2）
---python <exe>        指定 Python
+--web-root <dir>      指定 static 根目录（含 app/、mobile-app/；默认 exe 同级 web/，回退仓库 static）
+--data-dir <dir>      用户数据根（其下自动建 data/logs/webview2；别名 --user-data-dir）
+--port <n>            固定主端口（默认随机回环端口）
 --devtools-port <n>   开 CDP 调试端口
---no-backend          不拉后端（只有 /api/ping 占位）
 
 # 更新器调试（仅 Debug 构建读取，发布版忽略）
 NOVEL_UPDATE_API=http://127.0.0.1:PORT   假 GitHub 服务地址（本机 E2E 用）
@@ -140,20 +140,21 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 ## 关键文件
 
 - `NovelCrawler.Host/Program.cs`：启动入口、数据目录、AUMID、日志。
-- `NovelCrawler.Host/StartupContext.cs`：splash → 后端/静态服务 → 主窗口的启动编排与清理。
+- `NovelCrawler.Host/StartupContext.cs`：splash → 内置 Kestrel 启动 → 主窗口的启动编排与清理。
+- `NovelCrawler.Backend/BackendInfo.cs`：宿主注入的版本、静态根、图标根、shim 与首页 HTML 变换。
 - `NovelCrawler.Host/SplashForm.cs`：自绘启动页（深色、书字标记、滑动进度条）。
 - `NovelCrawler.Host/HostForm.cs`：WebView2、窗口控制、桥方法、下载/导航/权限、窗态、Runtime 检测。
 - `NovelCrawler.Host/ShimScript.cs`：注入前端的 `window.desktop` 与 JSON-RPC。
-- `NovelCrawler.Host/StaticServer.cs`：Kestrel 静态托管 + shim 注入 + Python 反代。
-- `NovelCrawler.Host/BackendProcess.cs`：Python/打包后端拉起与回收。
+- `NovelCrawler.Backend/ApiRouter.Web.cs`：静态站点（`/app`、`/m`、经典页面、`/icon`、`/downloads`、PDF Range、附件下载）与 shim 注入。
 - `NovelCrawler.Host/UpdateService.cs`：更新检查/下载/校验/安装（对齐 Electron 版语义）。
 - `NovelCrawler.Host/HostPaths.cs` / `HostOptions.cs`：路径解析与命令行。
 - `NovelCrawler.Host/NativeMethods.cs`：标题栏拖动。
 - `installer/NovelCrawler.nsi`：按用户安装、升级钩子、卸载器（复用旧 GUID）。
-- `installer/pack.ps1`：发布宿主、拼装 `web/`+`backend/`、调 makensis。
-- `installer/smoke.ps1`：独立 GUID 的三阶段隔离冒烟。
+- `installer/pack.ps1`：发布宿主、拼装 `web/`（static 全量）+ `icon/`、调 makensis。
+- `installer/smoke.ps1`：独立 GUID 的四阶段隔离冒烟。
+- `scripts/make-update-info.mjs`：生成 `latest.yml` 与 `.exe.blockmap`。
 - `.github/workflows/csharp-host.yml`：仅构建 artifact 的试运行 workflow（不发布）。
-- `NovelCrawler.Backend/ApiRouter.cs`：已迁移路由（S1–S7 与 S8a/S8b/S8c/S8d；漫画/OPDS 任务并入状态/面板/控制路由；`GuardAsync` 鉴权与 HTTPS-only 301）。
+- `NovelCrawler.Backend/ApiRouter.cs`：全部已迁移路由（S1–S9；漫画/OPDS 任务并入状态/面板/控制路由；`GuardAsync` 鉴权与 HTTPS-only 301）。
 - `NovelCrawler.Backend/Ssh/SshdService.cs`：内建 SSH 服务端（FxSsh 1.4.0，密码认证 + 仅 direct-tcpip + 目标固定主端口，主机密钥 `sshd/host_rsa`）；`BackendRuntime` 启动/释放时启停。
 - `NovelCrawler.Backend/Runtime/BackendRuntime.cs`：主端口、TLS 热启停、地址缓存、TLS 反代来源识别、隧道自启，以及 WebRTC/云端信令/摄像头扫码实例的创建与释放。
 - `NovelCrawler.Backend/Tls/`：`TlsStore`（CA + 网卡 SAN 重签 + pin/meta）、`HttpsTerminator`（BouncyCastle TLS1.2 终止器，转发回环）。
@@ -173,11 +174,10 @@ NOVEL_HOST_PACKAGED=1                    强制打包态（否则 check() 一律
 - 有本地崩溃日志（`host.log`）与 UI 线程兜底对话框，但**无远程崩溃上报**；真机遇到 WebView2 进程崩溃时目前只记录，不会自动重建页面。
 - 最大化/还原动画跟随系统「最小化/最大化时动画」设置（本机已开启）；系统关闭该效果时原生窗口同样无动画。拖拽还原已用真实鼠标验证（含最大化 → 拖出 → 1280×840）。
 - Win11「悬停最大化按钮弹出 Snap Layouts」未实现（自定义标题栏按钮位于 WebView 内，拿不到 `HTMAXBUTTON`）；Electron 现行自绘标题栏同样没有，非回退项。
-- 真实更新链路（下载→校验→NSIS 向导→重启换版）在真机确认前，**不能替换正式发布链路**；CI 接入亦未做。
+- 真实更新链路（1.7.12 Electron → 新 C# 安装包）尚未真机走通：本地只验证了安装器升级钩子、静默安装/卸载与 C# 更新器假 GitHub E2E；`latest.yml`/blockmap 的 electron-updater 兼容性只做了格式与哈希校验，未用旧客户端实际升级。
 - **本机环境限制**：从仓库目录直接运行 NSIS 安装器会立即退出 2（复制到 `%TEMP%`/桌面即正常，已排除 MOTW、Smart App Control、Defender ASR；疑为第三方安全软件对工作区路径的拦截）。冒烟脚本因此把安装包暂存到 `%TEMP%\NovelCrawlerSmoke` 再运行，与真实更新器「下载到临时目录再执行」一致；CI 构建目录为 ASCII 路径，不受影响。
 - **本机沙箱（Qoder 终端）限制**：宿主进程在 `%TEMP%` 下 `Directory.CreateDirectory` 会被拒（UnauthorizedAccessException），冒烟数据目录因此放仓库内 `.tmp_verify/`（已 gitignore）；从资源管理器正常启动不受影响。
-- CI 试运行 workflow 已首次跑通（`windows` job 7m30s，artifact 164.6 MB）；artifact 只含安装包，更新器链路仍依赖正式 GitHub Release，无法用 artifact 验证。
+- CI 发布链路已改造但**未实际运行**（分支未推送）；首次跑通前不要把 tag 当作可发布。artifact 试运行 workflow 仍可手动触发，只出安装包/更新元数据。
+- 新安装包为自包含 .NET 10（~121 MB）。如需缩小，可改框架依赖版（要求预装 .NET 10 Desktop + ASP.NET Core Runtime），但升级用户缺运行时会直接打不开。
 - 更新器 E2E 用的是假 GitHub API 与本机 stub「安装器」，真实链路（302+Range 续传、NSIS 向导、安装后重启、SmartScreen 提示）仍需真机确认；更新设置与 Electron 共用 `<userData>/updater.json`，字段已兼容。
 - 安装包未签名：用户从浏览器下载触发 MOTW 时仍可能出现 SmartScreen 提示（与现有 Electron 包一致）；后续若要消除需代码签名。
-- 手动双击安装包升级时会直接 `taskkill` 运行中的旧版；自带更新器应先在应用内优雅退出再拉起安装器（C# 更新器阶段处理）。
-- `pack.ps1` 在缺少 `dist-backend/NovelCrawlerBackend` 时会打占位后端并在输出告警，这种包只能用于安装链路冒烟，不能发布。

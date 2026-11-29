@@ -11,8 +11,8 @@ internal static class HostPaths
             var directory = new DirectoryInfo(start);
             while (directory is not null)
             {
-                if (File.Exists(Path.Combine(directory.FullName, "gui_server.py")) &&
-                    Directory.Exists(Path.Combine(directory.FullName, "static")))
+                if (File.Exists(Path.Combine(directory.FullName, "static", "app", "index.html")) &&
+                    File.Exists(Path.Combine(directory.FullName, "package.json")))
                 {
                     return directory.FullName;
                 }
@@ -26,7 +26,7 @@ internal static class HostPaths
 
     public static bool IsInstalledLayout()
     {
-        return File.Exists(Path.Combine(AppContext.BaseDirectory, "web", "index.html"));
+        return File.Exists(Path.Combine(AppContext.BaseDirectory, "web", "app", "index.html"));
     }
 
     public static string ReadVersion(string repoRoot)
@@ -56,31 +56,40 @@ internal static class HostPaths
         return "0.0.0";
     }
 
+    /// <summary>返回 static 根目录（含 app/、mobile-app/ 与经典页面）。</summary>
     public static string ResolveWebRoot(string repoRoot, string? configured)
     {
         if (!string.IsNullOrWhiteSpace(configured))
         {
             var path = Path.GetFullPath(configured);
-            if (File.Exists(Path.Combine(path, "gui_server.py")))
+            if (Directory.Exists(Path.Combine(path, "app")) &&
+                File.Exists(Path.Combine(path, "app", "index.html")))
             {
-                return Path.Combine(path, "static", "app");
+                return path;
             }
 
-            if (Directory.Exists(Path.Combine(path, "static", "app")) &&
-                !File.Exists(Path.Combine(path, "index.html")))
+            // 兼容把 static/app 直接传给 --web-root 的旧用法。
+            if (File.Exists(Path.Combine(path, "index.html")) &&
+                Directory.Exists(Path.Combine(path, "assets")))
             {
-                return Path.Combine(path, "static", "app");
+                return Directory.GetParent(path)?.FullName ?? path;
             }
 
             return path;
         }
 
         var besideExe = Path.Combine(AppContext.BaseDirectory, "web");
-        if (File.Exists(Path.Combine(besideExe, "index.html")))
+        if (File.Exists(Path.Combine(besideExe, "app", "index.html")))
         {
             return besideExe;
         }
 
-        return Path.Combine(repoRoot, "static", "app");
+        return Path.Combine(repoRoot, "static");
+    }
+
+    public static string ResolveIconRoot(string repoRoot)
+    {
+        var besideExe = Path.Combine(AppContext.BaseDirectory, "icon");
+        return Directory.Exists(besideExe) ? besideExe : Path.Combine(repoRoot, "icon");
     }
 }

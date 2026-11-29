@@ -1,4 +1,4 @@
-﻿# 组装 host.exe + web/ + backend/ 并编译 NSIS 安装包。
+﻿# 组装 C# 宿主 + web/（静态站点）+ icon/ 并编译 NSIS 安装包。
 # 用法：powershell -File pack.ps1 [-Version 1.7.12] [-Smoke] [-FrameworkDependent] [-ReuseStage] [-KeepStage]
 [CmdletBinding()]
 param(
@@ -44,21 +44,18 @@ if (-not $ReuseStage) {
 
     Copy-Item (Join-Path $appOut '*') $payload -Recurse -Force
 
-    $webSrc = Join-Path $repoRoot 'static\app'
-    if (-not (Test-Path (Join-Path $webSrc 'index.html'))) {
+    $webSrc = Join-Path $repoRoot 'static'
+    if (-not (Test-Path (Join-Path $webSrc 'app\index.html'))) {
         throw '缺少 static/app，请先在仓库根目录运行 npm run build:web'
+    }
+    if (-not (Test-Path (Join-Path $webSrc 'mobile-app\index.html'))) {
+        throw '缺少 static/mobile-app，请先在仓库根目录运行 npm run build:mobile'
     }
     Copy-Item $webSrc (Join-Path $payload 'web') -Recurse -Force
 
-    $backendSrc = Join-Path $repoRoot 'dist-backend\NovelCrawlerBackend'
-    $backendDst = Join-Path $payload 'backend'
-    if (Test-Path $backendSrc) {
-        Copy-Item $backendSrc $backendDst -Recurse -Force
-    }
-    else {
-        New-Item -ItemType Directory -Path $backendDst -Force | Out-Null
-        Set-Content (Join-Path $backendDst 'PLACEHOLDER.txt') '后端未构建：本包仅供安装链路冒烟，不含 NovelCrawlerBackend.exe。'
-        Write-Warning '未找到 dist-backend/NovelCrawlerBackend，安装包将缺失后端（仅供冒烟）。'
+    $iconSrc = Join-Path $repoRoot 'icon'
+    if (Test-Path $iconSrc) {
+        Copy-Item $iconSrc (Join-Path $payload 'icon') -Recurse -Force
     }
 }
 
@@ -66,6 +63,12 @@ $makensisCandidates = @(
     (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\Bin\makensis.exe'),
     (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe')
 )
+if (${env:ProgramFiles(x86)}) {
+    $makensisCandidates += Join-Path ${env:ProgramFiles(x86)} 'NSIS\makensis.exe'
+}
+if ($env:ProgramFiles) {
+    $makensisCandidates += Join-Path $env:ProgramFiles 'NSIS\makensis.exe'
+}
 $makensisCandidates += Get-ChildItem (Join-Path $env:LOCALAPPDATA 'electron-builder\Cache') -Filter 'makensis.exe' -Recurse -ErrorAction SilentlyContinue |
     ForEach-Object { $_.FullName }
 $makensisCandidates += (Get-Command makensis -ErrorAction SilentlyContinue | ForEach-Object { $_.Source })

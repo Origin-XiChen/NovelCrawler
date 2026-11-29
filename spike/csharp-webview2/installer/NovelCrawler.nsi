@@ -270,10 +270,9 @@ Section "Uninstall"
     Delete "$INSTDIR\.novelcrawler"
     RMDir /r "$INSTDIR"
   ${Else}
+    ; 无标记（例如装进代码仓库）时只删程序文件：web/ 可能是用户源码，绝不能递归删除。
     DetailPrint "未找到安装标记，仅删除本程序文件。"
     Delete "$INSTDIR\${APP_EXE}"
     Delete "$INSTDIR\${UNINST_EXE}"
-    RMDir /r "$INSTDIR\web"
-    RMDir /r "$INSTDIR\backend"
   ${EndIf}
 SectionEnd

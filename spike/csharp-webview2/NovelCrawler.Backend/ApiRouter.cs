@@ -267,7 +267,8 @@ public sealed partial class ApiRouter
                 "/api/webrtc/cam" when method == "POST" => await WebRtcCamAsync(context),
                 "/api/qr" when method == "GET" => await QrAsync(context),
                 "/api/firewall_allow" when method == "POST" => await FirewallAllowAsync(context),
-                _ => false,
+                "/api/open_dir" when method == "POST" => await OpenDirAsync(context),
+                _ => await HandleWebAsync(context),
             };
             return handled;
         }
@@ -2874,6 +2875,80 @@ public sealed partial class ApiRouter
             return true;
         }
         await WriteJsonAsync(context, 200, Diagnostics.AllowFirewall(_runtime.BasePort));
+        return true;
+    }
+
+    private async Task<bool> OpenDirAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            data = new JsonObject();
+        }
+
+        var name = JsonUtil.Str(data["name"]).Trim();
+        var outDir = Path.GetFullPath(_files.GetOutDir());
+        Directory.CreateDirectory(outDir);
+        var rel = name.Replace('\\', '/').Trim('/');
+        var segments = rel.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (segments.Any(segment => segment == "..") ||
+            (segments.Length > 0 && segments[0].Contains(':')))
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = false, ["error"] = "非法路径" });
+            return true;
+        }
+
+        var local = rel.Replace('/', Path.DirectorySeparatorChar);
+        var target = rel.Length > 0 ? Path.Combine(outDir, local) : outDir;
+        if (rel.Length > 0)
+        {
+            var comicTarget = Path.Combine(_paths.ComicOutDir, local);
+            if (Directory.Exists(comicTarget) || File.Exists(comicTarget))
+            {
+                target = comicTarget;
+                outDir = File.Exists(comicTarget) ? Path.GetDirectoryName(comicTarget) ?? outDir : comicTarget;
+            }
+            else if (!File.Exists(target))
+            {
+                var legacyTarget = Path.Combine(_paths.DefaultOut, local);
+                if (File.Exists(legacyTarget))
+                {
+                    target = legacyTarget;
+                    outDir = Path.GetDirectoryName(legacyTarget) ?? outDir;
+                }
+            }
+        }
+
+        try
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Process.Start(File.Exists(target)
+                    ? new ProcessStartInfo("explorer.exe", $"/select,\"{target}\"") { UseShellExecute = true }
+                    : new ProcessStartInfo(outDir) { UseShellExecute = true });
+            }
+            else if (OperatingSystem.IsMacOS())
+            {
+                Process.Start(File.Exists(target)
+                    ? new ProcessStartInfo("open", $"-R \"{target}\"")
+                    : new ProcessStartInfo("open", $"\"{outDir}\""));
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo("xdg-open", $"\"{outDir}\""));
+            }
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = false, ["error"] = ex.Message });
+            return true;
+        }
+
+        await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = true });
         return true;
     }
 

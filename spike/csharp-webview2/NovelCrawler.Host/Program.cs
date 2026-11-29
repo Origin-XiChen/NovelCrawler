@@ -35,10 +35,11 @@ internal static class Program
 
         var repoRoot = HostPaths.FindRepoRoot();
         var webRoot = HostPaths.ResolveWebRoot(repoRoot, options.WebRoot);
-        if (!File.Exists(Path.Combine(webRoot, "index.html")))
+        if (!File.Exists(Path.Combine(webRoot, "app", "index.html")))
         {
             MessageBox.Show(
-                $"找不到前端构建产物：{webRoot}{Environment.NewLine}请先在仓库根目录运行 npm run build:web",
+                $"找不到前端构建产物：{Path.Combine(webRoot, "app", "index.html")}{Environment.NewLine}" +
+                "请先在仓库根目录运行 npm run build:web",
                 "NovelCrawler",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Error);
@@ -147,16 +148,6 @@ internal static class Program
             ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
             : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
         return Path.Combine(root, installed ? "NovelCrawler" : "NovelCrawler-Spike");
-    }
-
-    internal static BackendProcess? ResolveBackend(HostOptions options, string repoRoot, string dataDir, string logDir)
-    {
-        if (!string.IsNullOrWhiteSpace(options.BackendUrl) || options.NoBackend)
-        {
-            return null;
-        }
-
-        return BackendProcess.TryStart(repoRoot, dataDir, logDir, options.PythonPath);
     }
 
     internal static void Log(string logDir, string line)

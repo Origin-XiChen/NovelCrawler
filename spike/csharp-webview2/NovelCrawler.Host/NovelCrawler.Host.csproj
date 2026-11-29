@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.*" />
+    <ProjectReference Include="..\NovelCrawler.Backend\NovelCrawler.Backend.csproj" />
   </ItemGroup>
 
 </Project>

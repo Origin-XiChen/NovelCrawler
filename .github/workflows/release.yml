@@ -48,10 +48,9 @@ jobs:
           node-version: 22
           cache: npm
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-dotnet@v4
         with:
-          python-version: '3.12'
-          cache: pip
+          dotnet-version: '10.0.x'
 
       - name: Verify version matches tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -61,7 +60,7 @@ jobs:
           DESKTOP=$(node -p "require('./desktop/package.json').version")
           WEB=$(node -p "require('./web/package.json').version")
           MOBILE=$(node -p "require('./web-mobile/package.json').version")
-          BACKEND=$(python -c "from novel import __version__; print(__version__)")
+          BACKEND=$(node -p "require('fs').readFileSync('novel/__init__.py','utf8').match(/__version__\s*=\s*\"([^\"]+)/)[1]")
           TAG=${GITHUB_REF_NAME#v}
           echo "package=$PKG desktop=$DESKTOP web=$WEB mobile=$MOBILE backend=$BACKEND tag=$TAG"
           if [ "$PKG" != "$TAG" ] || [ "$DESKTOP" != "$TAG" ] || [ "$WEB" != "$TAG" ] || [ "$MOBILE" != "$TAG" ] || [ "$BACKEND" != "$TAG" ]; then
@@ -69,22 +68,38 @@ jobs:
             exit 1
           fi
 
-      - name: Install Python dependencies
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt pyinstaller
-
       - name: Install Node dependencies
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
         run: npm ci
 
-      # 只构建，不发布：electron-builder 26 的 GitHub publisher 会对同一个 release
-      # 并发创建两次（两个 publisher 实例都判定“release 不存在”），其中一个必然 422
-      # already_exists，整条发布链路失败。发布改由下面一步用 gh 显式完成。
-      # `--publish never` 仍会写出 latest.yml（update info 任务与发布开关无关）。
-      - name: Build
-        run: npm run dist
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Build web UIs
+        run: |
+          npm run build:web
+          npm run build:mobile
+
+      - name: Ensure NSIS
+        shell: pwsh
+        run: |
+          $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          if (-not $makensis) {
+            choco install nsis --no-progress -y
+            $env:Path += ';C:\Program Files (x86)\NSIS'
+          }
+          $makensis = Get-Command makensis.exe -ErrorAction SilentlyContinue
+          if (-not $makensis) { throw 'makensis 不可用' }
+          Write-Host "makensis: $($makensis.Source)"
+          Split-Path -Parent $makensis.Source | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+
+      # 安装包由 C# 宿主 + 静态站点组成，不再打包 Python 后端。
+      - name: Build C# host installer
+        shell: pwsh
+        run: ./spike/csharp-webview2/installer/pack.ps1
+
+      # 1.7.10+ 客户端只认 Setup.exe + GitHub digest；latest.yml 与 blockmap 留给
+      # 仍在用 electron-updater 的旧客户端（≤1.7.9）。
+      - name: Generate latest.yml and blockmap
+        run: node scripts/make-update-info.mjs
 
       - name: Publish release assets
         if: startsWith(github.ref, 'refs/tags/v')
@@ -94,9 +109,10 @@ jobs:
         run: |
           TAG="${GITHUB_REF_NAME}"
           VERSION="${TAG#v}"
-          ls -lh release/latest.yml \
-            "release/NovelCrawler-Setup-${VERSION}.exe" \
-            "release/NovelCrawler-Setup-${VERSION}.exe.blockmap"
+          OUT=spike/csharp-webview2/installer/out
+          ls -lh "$OUT/latest.yml" \
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe" \
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe.blockmap"
           # 清理之前失败运行留下的同名 release（不动 tag），否则无法重建
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release delete "$TAG" --yes
@@ -114,9 +130,9 @@ jobs:
               --notes-file release-notes-empty.md --verify-tag --latest
           fi
           gh release upload "$TAG" \
-            release/latest.yml \
-            "release/NovelCrawler-Setup-${VERSION}.exe" \
-            "release/NovelCrawler-Setup-${VERSION}.exe.blockmap" \
+            "$OUT/latest.yml" \
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe" \
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe.blockmap" \
             --clobber
 
       - name: Sign release notes
