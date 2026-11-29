@@ -257,6 +257,9 @@ public sealed partial class ApiRouter
                 "/tls/ca.crt" when method == "GET" => await TlsCaAsync(context),
                 "/api/hotspot" when method == "GET" => await HotspotAsync(context),
                 "/api/hotspot/open" when method == "POST" => await HotspotOpenAsync(context),
+                "/api/tunnel" when method == "GET" => await TunnelInfoAsync(context),
+                "/api/tunnel" when method == "POST" => await TunnelControlAsync(context),
+                "/api/tunnel_presets" when method == "GET" => await TunnelPresetsAsync(context),
                 "/api/qr" when method == "GET" => await QrAsync(context),
                 "/api/firewall_allow" when method == "POST" => await FirewallAllowAsync(context),
                 _ => false,
@@ -1642,6 +1645,15 @@ public sealed partial class ApiRouter
     {
         var (scheme, port) = MobileBaseScheme(context);
         var outList = new List<string>();
+        try
+        {
+            // 穿透运行时公网地址排最前：手机往往不在同一局域网，局域网候选只能兜底
+            var tunnelUrl = JsonUtil.Str(_runtime.Tunnel.Status()["url"]).Trim().TrimEnd('/');
+            if (tunnelUrl.StartsWith("http", StringComparison.Ordinal)) outList.Add(tunnelUrl);
+        }
+        catch (Exception)
+        {
+        }
         foreach (var node in NetInfo.Candidates(port, scheme))
         {
             if (node is not JsonObject item) continue;
@@ -2453,6 +2465,155 @@ public sealed partial class ApiRouter
                 ["error"] = ex.Message,
             });
         }
+        return true;
+    }
+
+    private async Task<bool> TunnelInfoAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, _runtime.Tunnel.Status());
+        return true;
+    }
+
+    private async Task<bool> TunnelPresetsAsync(HttpContext context)
+    {
+        if (!IsTrustedLocal(context))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "仅限电脑本机",
+            });
+            return true;
+        }
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["providers"] = TunnelManager.Providers.DeepClone(),
+            ["clients"] = TunnelManager.DetectClients(),
+        });
+        return true;
+    }
+
+    private async Task<bool> TunnelControlAsync(HttpContext context)
+    {
+        JsonObject body;
+        try
+        {
+            body = context.Request.ContentLength is null or <= 0
+                ? new JsonObject()
+                : await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var action = JsonUtil.Str(body.ContainsKey("action") ? body["action"] : null);
+        if (action == "start_auto")
+        {
+            var errors = new List<string>();
+            foreach (var preset in TunnelManager.GetSshPresets(_runtime.BasePort))
+            {
+                _runtime.Tunnel.Stop();
+                var result = _runtime.Tunnel.Start(preset.Cmd, TunnelManager.ParseArgs(preset.Args), "");
+                if (!JsonUtil.Truthy(result["ok"]))
+                {
+                    errors.Add($"{preset.Name}: {JsonUtil.Str(result["error"])}");
+                    continue;
+                }
+                // 最多等 12 秒抓公网地址（客户端横幅打到 stdout 后由读线程捕获）
+                for (var i = 0; i < 24; i++)
+                {
+                    var st = _runtime.Tunnel.Status();
+                    var url = JsonUtil.Str(st["url"]);
+                    if (url.Length > 0)
+                    {
+                        try
+                        {
+                            _config.SaveSettings(new JsonObject
+                            {
+                                ["tunnel_cmd"] = preset.Cmd,
+                                ["tunnel_args"] = preset.Args,
+                                ["tunnel_url_regex"] = "",
+                                ["tunnel_autostart"] = false,
+                            });
+                        }
+                        catch (Exception)
+                        {
+                        }
+                        await WriteJsonAsync(context, 200, new JsonObject
+                        {
+                            ["ok"] = true,
+                            ["url"] = url,
+                            ["preset"] = preset.Name,
+                            ["running"] = true,
+                        });
+                        return true;
+                    }
+                    if (!JsonUtil.Truthy(st["running"])) break;
+                    await Task.Delay(500);
+                }
+                errors.Add($"{preset.Name}: 未获得公网地址");
+                _runtime.Tunnel.Stop();
+            }
+            await WriteJsonAsync(context, 502, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = "免费免注册隧道服务当前都连不上(校园网常拦出站 22 端口," +
+                            "部分服务已改为需注册)。可用替代:点「📥 下载连接文件」发给手机," +
+                            "或配置 natapp/cpolar 后在「公网穿透」页签启动。详情: " +
+                            string.Join(" | ", errors),
+            });
+            return true;
+        }
+        if (action == "start")
+        {
+            var cmd = JsonUtil.Trimmed(body.ContainsKey("cmd") ? body["cmd"] : null);
+            var argsNode = body.ContainsKey("args") ? body["args"] : null;
+            var argsText = argsNode is null ? "" : JsonUtil.Str(argsNode);
+            var regexNode = body.ContainsKey("url_regex") ? body["url_regex"] : null;
+            var regexText = regexNode is null ? "" : JsonUtil.Str(regexNode);
+            if (cmd.Length == 0)
+            {
+                var cur = _config.LoadSettings();
+                cmd = JsonUtil.Str(cur["tunnel_cmd"]);
+                argsText = JsonUtil.Str(cur["tunnel_args"]);
+                regexText = JsonUtil.Str(cur["tunnel_url_regex"]);
+            }
+            var result = _runtime.Tunnel.Start(cmd, TunnelManager.ParseArgs(argsText), regexText);
+            if (JsonUtil.Truthy(result["ok"]))
+            {
+                try
+                {
+                    _config.SaveSettings(new JsonObject
+                    {
+                        ["tunnel_cmd"] = cmd,
+                        ["tunnel_args"] = argsText,
+                        ["tunnel_url_regex"] = regexText,
+                        ["tunnel_autostart"] = true,
+                    });
+                }
+                catch (Exception)
+                {
+                }
+            }
+            await WriteJsonAsync(context, 200, result);
+            return true;
+        }
+        if (action == "stop")
+        {
+            var result = _runtime.Tunnel.Stop();
+            try
+            {
+                _config.SaveSettings(new JsonObject { ["tunnel_autostart"] = false });
+            }
+            catch (Exception)
+            {
+            }
+            await WriteJsonAsync(context, 200, result);
+            return true;
+        }
+        await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "未知 action" });
         return true;
     }
 

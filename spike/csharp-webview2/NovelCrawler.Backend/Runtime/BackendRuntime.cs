@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Mobile;
+using NovelCrawler.Backend.Network;
 using NovelCrawler.Backend.Ssh;
 using NovelCrawler.Backend.Tls;
 
@@ -28,6 +29,8 @@ public sealed class BackendRuntime : IAsyncDisposable
 
     public SshdService Sshd { get; }
 
+    public TunnelManager Tunnel { get; }
+
     public BackendRuntime(BackendPaths paths, int basePort, string httpBindHost = "127.0.0.1")
     {
         _paths = paths;
@@ -36,6 +39,7 @@ public sealed class BackendRuntime : IAsyncDisposable
         HttpBindHost = httpBindHost;
         Tls = new TlsStore(paths);
         Sshd = new SshdService(paths, _config);
+        Tunnel = new TunnelManager();
     }
 
     public string HttpsBindHost
@@ -206,10 +210,29 @@ public sealed class BackendRuntime : IAsyncDisposable
     /// <summary>按当前设置启停内建 SSH 服务端（对应 Python apply_sshd_runtime）。</summary>
     public JsonObject ApplySshdRuntime() => Sshd.Apply(BasePort);
 
+    /// <summary>按配置自动拉起隧道客户端（对应 Python start_remote_services）。</summary>
+    public void StartTunnelAutostart()
+    {
+        JsonObject cfg;
+        try
+        {
+            cfg = _config.LoadSettings();
+        }
+        catch (Exception)
+        {
+            return;
+        }
+        if (!JsonUtil.Truthy(cfg["tunnel_autostart"]) || !JsonUtil.Truthy(cfg["tunnel_cmd"])) return;
+        Tunnel.Start(JsonUtil.Str(cfg["tunnel_cmd"]),
+            TunnelManager.ParseArgs(JsonUtil.Str(cfg["tunnel_args"])),
+            JsonUtil.Str(cfg["tunnel_url_regex"]));
+    }
+
     public async ValueTask DisposeAsync()
     {
         await StopTlsAsync();
         Sshd.Dispose();
+        Tunnel.Dispose();
     }
 
     private static bool IsLoopback(IPAddress? address)

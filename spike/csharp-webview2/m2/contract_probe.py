@@ -1231,6 +1231,9 @@ SCENARIOS: list[dict[str, Any]] = [
     {"name": "source_health", "fixture": True, "seed_health": True, "runner": "source_health"},
     # S8a：地址表/体检/TLS 热启停/CA 下载（动态端口、指纹、二维码规范化后比对）
     {"name": "network", "runner": "network"},
+    # S8c：隧道守护（假客户端输出地址、启停/日志/配置持久化、配对候选置顶）
+    # start_auto 会真的去连公网 ssh 服务，不稳定的外部依赖不进契约
+    {"name": "tunnel", "runner": "tunnel"},
     # S8b：内建 sshd（动态端口/密码、真实 SSH 登录与 direct-tcpip 转发）
     {"name": "sshd", "runner": "sshd"},
 ]
@@ -3029,6 +3032,182 @@ def run_sshd(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def run_tunnel(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S8c 隧道：状态/预设 → 启停/已运行/缺路径 → 日志与地址抓取 → 配置持久化 → 配对候选置顶。
+
+    用本解释器跑一个假客户端（输出厂商横幅 + 转发地址后驻留），不依赖外网。
+    动态值（pid/uptime/端口/路径）占位；日志顺序由"Other link"标记行收敛后再取。
+    """
+    port = urllib.parse.urlsplit(base).port or 0
+    script = data_dir / "fake_tunnel.py"
+    script.write_text(
+        "import time\n"
+        "print('Fake tunnel console', flush=True)\n"
+        "print('Dashboard: https://natapp.cn/console', flush=True)\n"
+        "print('Forwarding HTTP traffic from https://abc-def.example.net/', flush=True)\n"
+        "print('Other link https://later.example.org/path/', flush=True)\n"
+        "time.sleep(600)\n",
+        encoding="utf-8",
+    )
+    py = sys.executable
+    args_text = f'-u {script.as_posix()} "arg with space" -tag=值'
+    records: list[dict[str, Any]] = []
+
+    def scrub(value: Any) -> Any:
+        if isinstance(value, dict):
+            out: dict[str, Any] = {}
+            for key, item in value.items():
+                if key == "pid" and isinstance(item, int):
+                    out[key] = "<PID>"
+                elif key == "uptime":
+                    out[key] = "<S>"
+                elif key == "clients" and isinstance(item, list):
+                    out[key] = sorted(
+                        (scrub(entry) for entry in item),
+                        key=lambda entry: str(entry.get("path") if isinstance(entry, dict) else entry),
+                    )
+                else:
+                    out[key] = scrub(item)
+            return out
+        if isinstance(value, list):
+            return [scrub(item) for item in value]
+        if isinstance(value, str):
+            text = re.sub(r"(pid=)\d+", r"\1<PID>", value)
+            if port:
+                text = re.sub(rf"(?<!\d){port}(?!\d)", "<PORT>", text)
+            return text
+        return value
+
+    def rec(method: str, path: str, label: str, payload: Any = None,
+            raw: bytes | None = None) -> dict[str, Any]:
+        response = request(base, method, path, payload, raw=raw)
+        body = scrub(normalize_response(label, response["body"], data_dir))
+        records.append({
+            "method": method,
+            "path": label,
+            "status": response["status"],
+            "body": body,
+        })
+        return response
+
+    def wait_status(marker_count: int) -> dict[str, Any]:
+        deadline = time.time() + 20
+        last: dict[str, Any] = {}
+        while time.time() < deadline:
+            body = request(base, "GET", "/api/tunnel")["body"]
+            if isinstance(body, dict):
+                last = body
+                tail = body.get("log_tail") or []
+                marks = sum(1 for line in tail if isinstance(line, str) and "Other link" in line)
+                if str(body.get("url") or "") and marks >= marker_count:
+                    return body
+            time.sleep(0.1)
+        raise AssertionError(f"隧道未在时限内抓到地址/日志: marker={marker_count} state={last}")
+
+    def set_status(body: dict[str, Any], label: str) -> None:
+        records.append({
+            "method": "GET",
+            "path": label,
+            "status": 200,
+            "body": scrub(normalize_response(label, body, data_dir)),
+        })
+
+    # ---- 初始状态 / 厂商预设 ----
+    initial = rec("GET", "/api/tunnel", "/api/tunnel[initial]")["body"]
+    assert initial["running"] is False and initial["url"] == ""
+    assert initial["cmd"] == "" and initial["args"] == [] and initial["pid"] is None
+    assert initial["restart_count"] == 0 and initial["uptime"] == 0
+    assert initial["log_tail"] == []
+    assert initial["config"] == {
+        "cmd": "",
+        "args": [],
+        "url_regex": (
+            r"(?:https?://[a-zA-Z0-9][a-zA-Z0-9._-]*\.[a-zA-Z]{2,}"
+            r"(?::\d{1,5})?(?:/[^\s\"']*)?)"
+        ),
+    }, initial["config"]
+
+    presets = rec("GET", "/api/tunnel_presets", "/api/tunnel_presets")["body"]
+    assert presets["ok"] is True
+    assert set(presets["providers"]) == {"sakura", "cpolar", "natapp", "frp", "custom"}
+    for item in presets["clients"]:
+        assert set(item) == {"path", "name", "provider"}, item
+
+    # ---- 参数校验 ----
+    rec("POST", "/api/tunnel", "/api/tunnel[bad-json]", raw=b"{not json")
+    rec("POST", "/api/tunnel", "/api/tunnel[no-body]", raw=None)
+    rec("POST", "/api/tunnel", "/api/tunnel[unknown]", {"action": "zzz"})
+    empty = rec("POST", "/api/tunnel", "/api/tunnel[start-empty]", {"action": "start"})["body"]
+    assert empty["ok"] is False and "未填写隧道客户端路径" in empty["error"]
+    missing = rec("POST", "/api/tunnel", "/api/tunnel[start-missing]",
+                  {"action": "start", "cmd": str(data_dir / "no-such-tunnel.exe")})["body"]
+    assert missing["ok"] is False and missing["error"].startswith("找不到客户端:")
+
+    # ---- 启动：地址抓取（厂商横幅排除 / forwarding 覆盖 / 末尾斜杠剥离）----
+    started = rec("POST", "/api/tunnel", "/api/tunnel[start]",
+                  {"action": "start", "cmd": py, "args": args_text})["body"]
+    assert started["ok"] is True and started["running"] is True
+    assert started["url"] == "" and isinstance(started["pid"], int)
+    running = wait_status(1)
+    assert running["running"] is True
+    assert running["url"] == "https://abc-def.example.net", running["url"]
+    assert running["restart_count"] == 0
+    assert running["cmd"] == py and running["args"] == ["-u", script.as_posix(),
+                                                       '"arg with space"', "-tag=值"]
+    assert running["config"]["cmd"] == py
+    assert running["config"]["url_regex"].startswith("(?:https?://")
+    set_status(running, "/api/tunnel[running]")
+
+    # 已运行时再启动：返回当前地址，不重启
+    # （注意：路由在 ok 时会持久化本次请求参数，所以这里重复传 args，避免覆盖已保存配置）
+    again = rec("POST", "/api/tunnel", "/api/tunnel[already]",
+                {"action": "start", "cmd": py, "args": args_text})["body"]
+    assert again["ok"] is True and again["running"] is True
+    assert again["url"] == "https://abc-def.example.net"
+    assert again["error"] == "隧道已在运行" and "pid" not in again
+
+    # 配对候选：base 地址在前，隧道公网地址紧随其后（手机不在局域网时的首选）
+    pair = request(base, "POST", "/api/mobile/pair/start",
+                   {"base_url": "http://192.168.50.9:9999/"})["body"]
+    candidates = pair.get("candidates") if isinstance(pair, dict) else None
+    assert isinstance(candidates, list) and len(candidates) >= 2, pair
+    assert candidates[1] == "https://abc-def.example.net", candidates
+    records.append({
+        "method": "POST",
+        "path": "/api/mobile/pair/start[tunnel-first]",
+        "status": 200,
+        "body": {"first": scrub(normalize_response("x", candidates[0], data_dir)),
+                 "second": candidates[1]},
+    })
+
+    rec("GET", "/api/settings", "/api/settings[after-start]")
+
+    # ---- 停止 / 保存的配置回退启动 ----
+    stop = rec("POST", "/api/tunnel", "/api/tunnel[stop]", {"action": "stop"})["body"]
+    assert stop == {"ok": True, "running": False}, stop
+    stopped = rec("GET", "/api/tunnel", "/api/tunnel[stopped]")["body"]
+    assert stopped["running"] is False and stopped["url"] == "" and stopped["pid"] is None
+    assert stopped["uptime"] == 0 and stopped["restart_count"] == 0
+    assert stopped["config"]["cmd"] == py and stopped["config"]["args"][0] == "-u"
+
+    resumed = rec("POST", "/api/tunnel", "/api/tunnel[resume]", {"action": "start"})["body"]
+    assert resumed["ok"] is True and resumed["running"] is True and resumed["url"] == ""
+    set_status(wait_status(2), "/api/tunnel[resumed]")
+    rec("POST", "/api/tunnel", "/api/tunnel[stop2]", {"action": "stop"})
+
+    # ---- 非法正则回退默认值 ----
+    bad_regex = rec("POST", "/api/tunnel", "/api/tunnel[bad-regex]",
+                    {"action": "start", "cmd": py, "args": args_text,
+                     "url_regex": "["})["body"]
+    assert bad_regex["ok"] is True
+    third = wait_status(3)
+    assert third["config"]["url_regex"].startswith("(?:https?://"), third["config"]
+    set_status(third, "/api/tunnel[bad-regex-running]")
+    final = rec("POST", "/api/tunnel", "/api/tunnel[stop3]", {"action": "stop"})["body"]
+    assert final == {"ok": True, "running": False}, final
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -3046,6 +3225,7 @@ DOWN_RUNNERS = {
     "verify": run_verify,
     "source_health": run_source_health,
     "network": run_network,
+    "tunnel": run_tunnel,
     "sshd": run_sshd,
 }
 

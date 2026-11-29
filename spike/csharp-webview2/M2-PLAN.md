@@ -39,7 +39,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
 | S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
-| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b 已完成（2026-11-29，network/sshd 契约 MATCH；全量二十七场景回归 MATCH）；S8c–S8d 待做，需真机回归 |
+| S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | S8a/S8b/S8c 已完成（2026-11-29，network/tunnel/sshd 契约 MATCH；全量二十八场景回归 MATCH）；S8d 待做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
 
 ## 4. 第一切片（S1）路由与依赖
@@ -202,7 +202,8 @@ source_candidates.json
   地址表/体检切 https → 关闭 → ping `pin`/`scheme` 对比；动态端口、fingerprint/pin、二维码、证书字节、
   网卡顺序与探测错误文案统一归一化。全量二十六场景回归 MATCH。
 - 已知差距：`/api/hotspot`、`/api/firewall_allow` 依赖真实系统工具（netsh/PowerShell），不进契约；
-  `POST /api/settings` 的 TLS 副作用已接管，但隧道副作用仍待 S8c；TLS1.3 未支持。
+  `POST /api/settings` 的 TLS 副作用已接管；隧道设置的运行期拉起由 S8c 的 `/api/tunnel` 与启动自启负责；
+  TLS1.3 未支持。
 
 ### S8b 实现注记（2026-11-29）
 
@@ -225,6 +226,25 @@ source_candidates.json
   非回环阻断 → shell 阻断 → 重置密码 → 停用）；动态端口/密码/配对码归一化，密码额外校验 14 位与字母表。
   全量二十七场景回归 MATCH。
 - 已知差距：内建 sshd 不提供 shell/sftp（与 Python 一致）；真实手机 SSH 隧道仍需真机回归。
+
+### S8c 实现注记（2026-11-29）
+
+- 路由（3 条）：`/api/tunnel` GET（状态/日志/配置）、POST（`start|start_auto|stop`）、`/api/tunnel_presets`
+  GET（仅本机，403 `仅限电脑本机`，返回厂商 `providers` + 扫描到的 `clients`）。
+- 代码：`Network/TunnelManager.cs`（对齐 `novel/tunnel.py`）——拉起第三方客户端（无窗口、stdin DEVNULL、
+  stdout/stderr 合并进 300 行环形日志、状态返回末 120 行）、默认 URL 正则/厂商域名排除/`forwarding|traffic`
+  覆盖、`_wanted + 世代` 防旧读线程误杀新进程、退出后 3 秒退避重启并清空地址、`shlex.split(posix=False)`
+  等价拆参、ssh 预设绝对路径解析、`detect_clients` 六目录一层扫描。
+- 接线：`BackendRuntime.Tunnel` + `StartTunnelAutostart()`（启动时按 `tunnel_autostart && tunnel_cmd` 拉起，
+  对应 Python `start_remote_services`）；`ApiServer` 在 sshd 之后调用，释放时停止；`MobileCandidates`
+  把运行中隧道 URL **置顶**（配对二维码的候选顺序 base → 公网 → 局域网）。`POST /api/settings` 对 `tunnel_*`
+  仅持久化，行为与 Python 一致。
+- 契约：新增 `tunnel` 场景（18 请求）：GET 初始/预设 → 坏 JSON/空体/未知 action → 缺路径/找不到客户端 →
+  假客户端（本解释器 + 脚本）启动抓地址 → 日志顺序/厂商横幅过滤/斜杠剥离 → 已运行再启动 → 配对候选置顶 →
+  停止 → 用已保存配置回退启动 → 非法正则回退默认 → 停止；pid/uptime/端口/路径归一化。全量二十八场景回归 MATCH。
+- 已知差距：`start_auto` 会真的连公网 ssh 服务（pinggy/serveo/localhost.run），外部依赖不稳定不进契约；
+  `detect_clients` 结果取决于本机安装情况（契约同机排序后比对）；真实 natapp/cpolar/frp 客户端的输出差异
+  与断线重启仍需真机回归。
 
 ### 已知取舍
 

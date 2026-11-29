@@ -52,6 +52,14 @@ public sealed class ApiServer : IAsyncDisposable
         {
             Console.Error.WriteLine($"  内建 SSH 启动失败: {ex.Message}");
         }
+        try
+        {
+            runtime.StartTunnelAutostart();
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"  隧道自启失败: {ex.Message}");
+        }
         return new ApiServer(app, runtime);
     }
 
