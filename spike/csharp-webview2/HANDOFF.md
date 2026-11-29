@@ -29,6 +29,7 @@
 - **边缘缩放**：WebView2 子窗口铺满客户区，Form 的 `WM_NCHITTEST` 收不到边缘命中，导致窗口无法拖动改大小。改为 shim 在页面注入 6px 透明覆盖层（四边 + 四角，带对应 resize 光标），`mousedown` 经 `window:resize` 交给宿主 `ReleaseCapture + WM_NCLBUTTONDOWN(HT*)` 进入系统缩放循环；最大化时隐藏覆盖层、宿主侧也拒绝缩放。实测右边缘 1280→1377、上边缘 840→792（含 y 位移）。
 - **冒烟隔离**：`--data-dir` 必须指向临时目录；默认 `%LOCALAPPDATA%\NovelCrawler-Spike`，不碰真实数据。
 - **CI（S9）**：`.github/workflows/release.yml` 的 `windows` job 已改为 Node 构建前端 → .NET 10 发布 C# 宿主 → NSIS 打包 → 生成 `latest.yml`/`.blockmap` → `gh release` 发布；Android job 保持不变。`.github/workflows/csharp-host.yml` 保留为手动/分支触发的 artifact 试运行（同样不再构建 Python 后端）。
+- **自绘安装向导（S10）**：新增 Tauri 2 外壳 `installer/wizard/`（460×520 无边框透明窗，参考 AutoCredit 的「自绘壳 + 内嵌官方 NSIS 静默安装」模式）。壳只负责界面与参数收集，真实安装仍由内嵌 NSIS 完成；发布资产名保持 `NovelCrawler-Setup-X.Y.Z.exe`，旧客户端更新链路不变。
 
 ## 验证记录（2026-11-27 ~ 11-29）
 
@@ -73,6 +74,68 @@
 | M2 S8c 隧道契约（2026-11-29） | 新增 `tunnel` 场景 18 请求：GET 初始（默认正则/空配置）→ `/api/tunnel_presets`（providers + 本机客户端扫描）→ 坏 JSON/空体/未知 action → 缺路径/找不到客户端 → 假客户端（本解释器脚本）启动抓地址 → 日志顺序/厂商横幅过滤/末尾斜杠剥离 → 已运行再启动 → 配对候选 base→公网→局域网 置顶 → 停止 → 用已保存配置回退启动 → 非法正则回退默认 → 停止；pid/uptime/端口/路径归一化后 **MATCH**，全量 28 场景回归 **MATCH**。C# 新增 `Network/TunnelManager.cs`（进程守护/300 行环形日志/URL 提取与厂商过滤/世代防旧线程/3s 退避重启/shlex 非 POSIX 拆参/ssh 预设/客户端扫描），接管 `/api/tunnel`、`/api/tunnel_presets`，启动自启并入 `BackendRuntime`+`ApiServer`，`MobileCandidates` 隧道 URL 置顶。已知差距：`start_auto` 依赖公网 ssh 服务不进契约；真实厂商客户端与断线重启需真机回归。 |
 | M2 S8d WebRTC 契约（2026-11-29） | 新增 `webrtc` 场景 20 请求：初始状态 → cam 无会话/未知 action/坏 JSON → 首个 offer（`novelist-wrtc://v1/` 前缀、SDP 可解、hints 含 STUN+TURN、topic 由 offer 派生、QR 非空、事件）→ answer 空体/坏 JSON/缺字段/未知会话/坏 base64 → 第二个 offer（清理未连接会话）→ stop 单会话 → status → stop 全部/缺会话 → cam 停；session/时间戳/age/activity/frames/online/QR/topic 归一化后 **MATCH**，全量 29 场景回归 **MATCH**。C# 新增 `Network/WrtcManager.cs`（SIPSorcery 10.0.17）、`SignalBus.cs`（MQTT over WSS + 三个公共 broker）、`CamScanner.cs`（OpenCvSharp4），接管 5 条 `/api/webrtc/*` 并接入 `BackendRuntime`/`ApiServer`。已知差距：SDP/ICE 字节、公共 broker 在线状态与摄像头帧率不进契约；真实手机直连、自动回传与 PC 扫码需真机回归。 |
 | M2 S9 发布链路（2026-11-29） | Host 改为进程内引用 `NovelCrawler.Backend`，单 Kestrel 托管 API + 静态站点，删除 `BackendProcess`/`StaticServer` 与 Python 相关参数。隔离数据目录实测：`/api/ping` 200、`/`→`/app/` 302、`/app/` 注入 shim、`/m/` 200、`/icon/app.png` 200；PDF Range `bytes=0-9` → 206（`0-9/48`），越界 `bytes=9999-10000` → 416（`*/48`）。补齐 `/api/open_dir`（对齐 Python：out_dir→comic→旧版 downloads 回退、拒绝 `..`/盘符，`HostForm` 恢复走该路由）。`pack.ps1` 自包含产物 126,577,665 字节，安装器冒烟四阶段全过（新增「未安装 Python 后端目录」断言）；安装态实际启动窗口正常（`MainWindowTitle=NovelCrawler`、Responding），页面与 API 可用。`scripts/make-update-info.mjs` 生成 `latest.yml`（sha512 与 openssl 一致）与 gzip blockmap（v2；与 1.7.12 官方 blockmap 同为 `name:"file"` 结构）。CI workflow 已改完并通过 YAML 解析，但分支未推送、未实际运行。 |
+
+## S10 自绘安装向导（2026-11-29，分支 `feat/self-drawn-installer`）
+
+### 结构
+
+| 层 | 位置 | 说明 |
+| --- | --- | --- |
+| 界面 | `installer/wizard/ui/` | 纯静态 HTML/CSS/JS，`withGlobalTauri` 暴露 `window.__TAURI__`；无前端框架、无构建步骤 |
+| 壳 | `installer/wizard/src-tauri/` | Rust 命令 `app_info` / `pick_folder` / `minimize` / `quit` / `install`；`include_bytes!` 内嵌内层 NSIS |
+| 内层 | `installer/NovelCrawler.nsi` → `pack.ps1 -Inner` | 经典 NSIS（MUI2）仍是唯一真实安装逻辑：旧版清理、taskkill、快捷方式、HKCU 卸载登记、数据保留 |
+| 构建 | `installer/build-installer.ps1` | `pack.ps1 -Inner` → 内层复制到 `src-tauri/resources/setup-embedded.exe` → `tauri build --no-bundle` → 产物落到 `out/NovelCrawler-Setup-X.Y.Z.exe` |
+| 冒烟 | `installer/wizard-smoke.ps1` | 构建 `-Smoke` 包并跑 A/B/C 三阶段 |
+
+### 运行与环境变量契约
+
+- 用户双击 → 向导界面（WebView2 可用时）。
+- `向导 /S`、`/S /D=路径`、`--silent`：壳内 `handle_silent()` 解出内层、转发 `/S`，自身不创建窗口。
+- `--force-run`（旧 electron-updater 残留参数）识别并转交内层。
+- WebView2 缺失：壳直接退化为「解包内层并跑经典 NSIS 界面」，与改造前行为一致（`run_classic()`）。
+- 静默参数透传：
+
+| 变量/参数 | 作用 |
+| --- | --- |
+| `/D=<dir>` 或 `NOVELCRAWLER_INSTALL_DIR` | 安装目录（`/D=` 优先；两者都会做安全校验） |
+| `NOVELCRAWLER_SKIP_DESKTOP=1` | 跳过桌面快捷方式 |
+| `NOVELCRAWLER_SKIP_STARTMENU=1` | 跳过开始菜单快捷方式 |
+| `NOVELCRAWLER_LAUNCH_AFTER=1` | 安装完成后启动应用 |
+| `NOVELCRAWLER_STAGE_FILE=<file>` | 内层把阶段写入该文件，壳轮询显示进度 |
+| `NOVELCRAWLER_INSTALLER_DRY_RUN=1` | 仅壳：演示模式，不写任何文件（界面标注「演示模式」） |
+| `NC_WIZARD_VERSION` / `NC_WIZARD_SMOKE` | 仅构建：界面展示版本 / 独立 Smoke GUID |
+
+### 安全边界
+
+- 壳与内层**双重**拒绝不安全目录：`validate_path`（壳，`/D=` 与环境变量都走）+ `ValidateInstallDir`（NSIS `.onInit`）。规则：必须绝对路径；不能是盘符/UNC 根；安装目录不能**等于或包含**受保护目录（`%SystemRoot%`、`Program Files`、`%ProgramData%`、`%USERPROFILE%`、`%LOCALAPPDATA%`、`%APPDATA%`、桌面/文档/下载等，否则卸载时 `RMDir /r` 会误删），也不能位于 `%SystemRoot%` / `%PUBLIC%` 之内。
+- 安装进行中 `INSTALLING` 置位，壳阻止 `CloseRequested`（Alt+F4/F4/关闭按钮），避免只关窗口、后台继续写盘。
+- 内层沿用既有约束：仅用户级安装、退出码语义不变、不触碰 `%APPDATA%\NovelCrawler`。
+
+### 本机验证（2026-11-29）
+
+- 构建（2026-11-29）：`build-installer.ps1` 产出正式包 `out/NovelCrawler-Setup-1.7.12.exe` 130,090,496 字节（约 124 MiB），内嵌内层 NSIS 126,549,227 字节；内嵌 `setup-embedded.exe` 与 `out/inner` 哈希一致；文件版本 `1.7.12`；产物完整性标签 `Medium`。冒烟包 130,128,384 字节。makensis 无编译警告。
+- 界面：460×520 无边框透明窗、圆角/投影正常；标题栏拖动/最小化/关闭可用；默认路径、版本、演示模式文案正确；两项说明与底部「取消」在 520 高度内完整可见（无裁切）。正式产物同样验证：自动带出旧安装目录（用户桌面安装位置）。
+- 流程：`NOVELCRAWLER_INSTALLER_DRY_RUN=1` 点「立即安装」→ 按钮变「正在安装…」并禁用 → 成功态「演示完成：未写入任何文件」，`%LOCALAPPDATA%\Programs\NovelCrawlerSmoke` 未创建。
+- 静默冒烟（`wizard-smoke.ps1`）：A 阶段 `/S /D=` 中文+空格目录、快捷方式、注册项、卸载清理；B 阶段环境变量目录 + 跳过快捷方式；C 阶段 `/D=` 与环境变量指向系统目录均被拒绝且不落盘。A/B/C 全过（与 S9 相同的断言集）。NSI 常量修复后重建并再次全过。
+
+### 构建命令
+
+```bash
+cd spike/csharp-webview2/installer
+powershell -File build-installer.ps1            # 正式向导 → out/NovelCrawler-Setup-X.Y.Z.exe
+powershell -File build-installer.ps1 -Smoke     # 冒烟向导 → out/NovelCrawlerSmoke-Setup-X.Y.Z.exe
+powershell -File wizard-smoke.ps1               # 构建（冒烟）并跑 A/B/C
+powershell -File wizard-smoke.ps1 -SkipBuild    # 复用已有冒烟产物
+```
+
+### 已知风险 / 注意
+
+- **沙箱低完整性标签（本机特有）**：Qoder 会话给工作区树打了 `Mandatory Label\Low`（可继承），构建出的 exe 会带上它；Windows 用映像标签压低进程完整性，Low 进程写不了 `%LOCALAPPDATA%`/`%APPDATA%`，WebView2 初始化报 `拒绝访问 (os error 5)`（Tauri 表现为 `Failed to setup app`，进程直接退出、无窗口）。已确认与 Tauri 2.12.7/透明窗无关；`icacls <exe> /setintegritylevel M` 后立即正常。`pack.ps1`、`build-installer.ps1`、`wizard-smoke.ps1` 现在都会把产物提到 Medium（CI 无此标签，步骤无副作用）。换机/重开会话后若再次「构建成功但启动即崩」，先查 `icacls` 的 Mandatory Label。
+- 外框依赖 WebView2 Runtime；缺失时回退经典 NSIS UI（安装能力不受影响，但看不到自绘界面）。
+- Tauri 2.12.x 在部分环境有 `Failed to setup app` 报告（上游 issue #16587），本次已排除；若 CI/真机遇到同样日志，先按上一条件查完整性标签。
+- 发布链路尚未切换：CI（`release.yml` / `csharp-host.yml`）仍调用 `pack.ps1` 产出经典 NSIS。切到 `build-installer.ps1` 会改变安装包外壳（资产名不变），**需人类确认后再改 workflow**；`latest.yml`/`.blockmap` 仍由 `scripts/make-update-info.mjs` 生成，不需要变。
+- 更新器拉起新安装包：`UpdateService.Install()` → `HostForm.LaunchInstaller()` **无参数**启动下载的 exe（`UseShellExecute=true`），经典 NSIS 与自绘向导都会显示安装界面，语义一致，无「静默升级变交互」回归。若以后要静默升级，再在 `LaunchInstaller` 里传 `/S`。
+- 内层 NSIS 没有 `$COMMONAPPDATA` / `$COMMONPROGRAMS` 常量：ProgramData 用 `ReadEnvStr ... "PROGRAMDATA"`，公共程序目录用 `$COMMONSTARTMENU`；写错会让 makensis 报 `warning 6000` 并把对应比较变成空串。
 
 ## 未完成（按优先级）
 

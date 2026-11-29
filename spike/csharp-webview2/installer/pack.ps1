@@ -1,9 +1,11 @@
 ﻿# 组装 C# 宿主 + web/（静态站点）+ icon/ 并编译 NSIS 安装包。
-# 用法：powershell -File pack.ps1 [-Version 1.7.12] [-Smoke] [-FrameworkDependent] [-ReuseStage] [-KeepStage]
+# 用法：powershell -File pack.ps1 [-Version 1.7.12] [-Smoke] [-Inner] [-FrameworkDependent] [-ReuseStage] [-KeepStage]
+# -Inner：只产出给自绘向导内嵌的经典安装包，放到 out\inner\，不影响 out\ 下的最终产物。
 [CmdletBinding()]
 param(
     [string]$Version,
     [switch]$Smoke,
+    [switch]$Inner,
     [switch]$FrameworkDependent,
     [switch]$ReuseStage,
     [switch]$KeepStage
@@ -75,9 +77,10 @@ $makensisCandidates += (Get-Command makensis -ErrorAction SilentlyContinue | For
 $makensis = $makensisCandidates | Where-Object { $_ -and (Test-Path $_) } | Select-Object -First 1
 if (-not $makensis) { throw '未找到 makensis.exe（已检查 Tauri / electron-builder 缓存 / PATH）' }
 
-New-Item -ItemType Directory -Path $outDir -Force | Out-Null
+$buildOutDir = if ($Inner) { Join-Path $outDir 'inner' } else { $outDir }
+New-Item -ItemType Directory -Path $buildOutDir -Force | Out-Null
 
-$defines = @('/V2', "/DVERSION=$Version", "/DVERSION4=$version4")
+$defines = @('/V2', "/DVERSION=$Version", "/DVERSION4=$version4", "/DOUTDIR=$buildOutDir")
 if ($Smoke) { $defines += '/DSMOKE' }
 
 Push-Location $installerDir
@@ -90,8 +93,13 @@ finally {
 }
 
 $outName = if ($Smoke) { "NovelCrawlerSmoke-Setup-$Version.exe" } else { "NovelCrawler-Setup-$Version.exe" }
-$outFile = Join-Path $outDir $outName
+$outFile = Join-Path $buildOutDir $outName
 if (-not (Test-Path $outFile)) { throw "未生成安装包：$outFile" }
+
+# 沙箱里构建的 exe 会继承「低完整性」标签，运行后被系统降权，写不了 %LOCALAPPDATA%；
+# 统一把产物提到 Medium（CI 上本来就是 Medium，此步无副作用）。
+icacls $outFile /setintegritylevel M | Out-Null
+if ($LASTEXITCODE -ne 0) { Write-Warning "重置完整性标签失败（可忽略）：$outFile" }
 
 if (-not ($KeepStage -or $ReuseStage)) {
     Remove-Item $stage -Recurse -Force

@@ -1,6 +1,14 @@
 ﻿; NovelCrawler 安装器（按用户安装，复刻 electron-builder 的升级/卸载路径）
-; 编译：makensis /DVERSION=x.y.z /DVERSION4=x.y.z.0 [/DSMOKE] NovelCrawler.nsi
+; 编译：makensis /DVERSION=x.y.z /DVERSION4=x.y.z.0 [/DSMOKE] [/DOUTDIR=out] NovelCrawler.nsi
 ; 冒烟版使用独立 GUID / 产品名，绝不污染真实卸载记录与快捷方式。
+;
+; 自绘向导（installer/wizard）用它做静默安装后端，通过环境变量传参：
+;   NOVELCRAWLER_INSTALL_DIR        目标目录（避免 /D= 带空格时被引号破坏）
+;   NOVELCRAWLER_SKIP_DESKTOP=1     不创建桌面快捷方式
+;   NOVELCRAWLER_SKIP_STARTMENU=1   不创建开始菜单快捷方式
+;   NOVELCRAWLER_STAGE_FILE=<path>  写入安装阶段，供向导轮询显示进度
+;   NOVELCRAWLER_LAUNCH_AFTER=1     安装结束后启动应用（旧 electron-updater 静默升级）
+; 直接运行或 /S 直装时这些变量不存在，行为与旧版完全一致。
 
 Unicode true
 ManifestDPIAware true
@@ -38,8 +46,12 @@ ${StrLoc}
 !define UNINST_EXE "Uninstall NovelCrawler.exe"
 !define UNINST_ROOT "Software\Microsoft\Windows\CurrentVersion\Uninstall"
 
+!ifndef OUTDIR
+  !define OUTDIR "out"
+!endif
+
 Name "${PRODUCT_NAME} ${VERSION}"
-OutFile "out\${OUT_BASE}-${VERSION}.exe"
+OutFile "${OUTDIR}\${OUT_BASE}-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
 InstallDirRegKey HKCU "${UNINST_ROOT}\${UNINST_GUID}" "InstallLocation"
 RequestExecutionLevel user
@@ -107,6 +119,80 @@ Function DetectLegacyInstallDir
     ${IfNot} ${FileExists} "$R0\${UNINST_EXE}"
       StrCpy $R0 ""
     ${EndIf}
+  ${EndIf}
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; 环境变量传入的目录兜底校验：拒绝盘符/共享根、系统与个人目录的根部。
+; 卸载器按 .novelcrawler 标记整目录删除，装到这些位置会造成灾难性后果。
+; 输入 $R1，结果 $R0=1 合法。
+; ---------------------------------------------------------------------------
+Function ValidateInstallDir
+  StrCpy $R0 "1"
+  ${If} $R1 == ""
+    StrCpy $R0 "0"
+    Return
+  ${EndIf}
+  StrCpy $R2 $R1 1 -1
+  ${If} $R2 == "\"
+  ${OrIf} $R2 == "/"
+    StrCpy $R0 "0"
+    Return
+  ${EndIf}
+  StrCpy $R2 $R1 2
+  StrCpy $R3 $R2 1 -1
+  ${If} $R3 == ":"
+    StrCpy $R3 $R1 1 2
+    ${If} $R3 != "\"
+    ${AndIf} $R3 != "/"
+      StrCpy $R0 "0"
+      Return
+    ${EndIf}
+  ${EndIf}
+  StrCpy $R2 $R1 2
+  ${If} $R2 == "\\"
+    StrCpy $R4 0
+    StrCpy $R5 0
+    vd_unc_loop:
+      StrCpy $R6 $R1 1 $R5
+      ${If} $R6 == ""
+        Goto vd_unc_done
+      ${EndIf}
+      ${If} $R6 == "\"
+        IntOp $R4 $R4 + 1
+      ${EndIf}
+      IntOp $R5 $R5 + 1
+      Goto vd_unc_loop
+    vd_unc_done:
+    ${If} $R4 < 4
+      StrCpy $R0 "0"
+      Return
+    ${EndIf}
+  ${EndIf}
+  ${GetParent} "$PROFILE" $R2
+  ${GetParent} "$LOCALAPPDATA" $R3
+  ${GetParent} "$APPDATA" $R4
+  ; NSIS 没有 $COMMONAPPDATA / $COMMONPROGRAMS，ProgramData 走环境变量，公共程序目录用 $COMMONSTARTMENU。
+  ReadEnvStr $R5 "PROGRAMDATA"
+  ${If} $R1 == "$WINDIR"
+  ${OrIf} $R1 == "$PROGRAMFILES"
+  ${OrIf} $R1 == "$PROGRAMFILES32"
+  ${OrIf} $R1 == "$PROGRAMFILES64"
+  ${OrIf} $R1 == "$COMMONFILES"
+  ${OrIf} $R1 == $R5
+  ${OrIf} $R1 == "$COMMONSTARTMENU"
+  ${OrIf} $R1 == "$COMMONDESKTOP"
+  ${OrIf} $R1 == "$PROFILE"
+  ${OrIf} $R1 == "$LOCALAPPDATA"
+  ${OrIf} $R1 == "$LOCALAPPDATA\Programs"
+  ${OrIf} $R1 == "$APPDATA"
+  ${OrIf} $R1 == "$DESKTOP"
+  ${OrIf} $R1 == "$DOCUMENTS"
+  ${OrIf} $R1 == "$TEMP"
+  ${OrIf} $R1 == $R2
+  ${OrIf} $R1 == $R3
+  ${OrIf} $R1 == $R4
+    StrCpy $R0 "0"
   ${EndIf}
 FunctionEnd
 
@@ -191,12 +277,46 @@ Function CheckWebView2Runtime
   done:
 FunctionEnd
 
+; ---------------------------------------------------------------------------
+; 向导进度：把当前阶段写进 NOVELCRAWLER_STAGE_FILE，没有该变量时什么都不做。
+; ---------------------------------------------------------------------------
+Function WriteStage
+  ReadEnvStr $R8 "NOVELCRAWLER_STAGE_FILE"
+  ${If} $R8 == ""
+    Return
+  ${EndIf}
+  ClearErrors
+  FileOpen $R7 "$R8" w
+  IfErrors ws_done
+  FileWrite $R7 "$R9"
+  FileClose $R7
+  ws_done:
+FunctionEnd
+
 Function .onInit
   SetRegView 64
-  ; /D= 优先级最高，出现时不改写目标目录。
+  ; /D= 优先级最高，出现时不改写目标目录（NSIS 在 .onInit 之后应用）。
   ${StrLoc} $0 "$CMDLINE" "/D=" ">"
   ${If} $0 == ""
-    ${If} $INSTDIR == "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
+    ReadEnvStr $R1 "NOVELCRAWLER_INSTALL_DIR"
+    ${If} $R1 != ""
+      ; 只接受盘符路径或 UNC；其余忽略，继续走旧目录探测。
+      StrCpy $R2 $R1 2
+      StrCpy $R3 $R2 1 -1
+      ${If} $R3 == ":"
+      ${OrIf} $R2 == "\\"
+        Call ValidateInstallDir
+        ${If} $R0 == "1"
+          StrCpy $INSTDIR "$R1"
+        ${Else}
+          DetailPrint "拒绝不安全的安装目录：$R1"
+          SetErrorLevel 2
+          Abort
+        ${EndIf}
+      ${Else}
+        DetailPrint "忽略无效的安装目录：$R1"
+      ${EndIf}
+    ${ElseIf} $INSTDIR == "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
       Call DetectLegacyInstallDir
       ${If} $R0 != ""
         StrCpy $INSTDIR "$R0"
@@ -209,6 +329,9 @@ Section "Install"
   SetShellVarContext current
   SetRegView 64
 
+  StrCpy $R9 "stopping"
+  Call WriteStage
+
   DetailPrint "正在关闭正在运行的 ${PRODUCT_NAME}…"
   nsExec::ExecToLog 'taskkill /IM ${APP_EXE} /F /T'
   Pop $0
@@ -217,9 +340,13 @@ Section "Install"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "NovelCrawler"
   DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "electron.app.NovelCrawler"
 
+  StrCpy $R9 "uninstalling"
+  Call WriteStage
   Call RunLegacyUninstaller
   Call CleanLegacyFiles
 
+  StrCpy $R9 "installing"
+  Call WriteStage
   SetOutPath "$INSTDIR"
   File /r "_stage\payload\*"
   WriteUninstaller "$INSTDIR\${UNINST_EXE}"
@@ -233,9 +360,18 @@ Section "Install"
     SetFileAttributes "$INSTDIR\.novelcrawler" HIDDEN
   ${EndIf}
 
-  CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
-  CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
-  CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  StrCpy $R9 "configuring"
+  Call WriteStage
+
+  ReadEnvStr $R6 "NOVELCRAWLER_SKIP_STARTMENU"
+  ${If} $R6 != "1"
+    CreateDirectory "$SMPROGRAMS\${PRODUCT_NAME}"
+    CreateShortCut "$SMPROGRAMS\${PRODUCT_NAME}\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  ${EndIf}
+  ReadEnvStr $R6 "NOVELCRAWLER_SKIP_DESKTOP"
+  ${If} $R6 != "1"
+    CreateShortCut "$DESKTOP\${SHORTCUT_NAME}.lnk" "$INSTDIR\${APP_EXE}" "" "$INSTDIR\${APP_EXE}" 0
+  ${EndIf}
 
   WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "DisplayName" "${PRODUCT_NAME}"
   WriteRegStr HKCU "${UNINST_ROOT}\${UNINST_GUID}" "DisplayVersion" "${VERSION}"
@@ -250,6 +386,14 @@ Section "Install"
   WriteRegDWORD HKCU "${UNINST_ROOT}\${UNINST_GUID}" "EstimatedSize" $0
 
   Call CheckWebView2Runtime
+
+  StrCpy $R9 "done"
+  Call WriteStage
+
+  ReadEnvStr $R6 "NOVELCRAWLER_LAUNCH_AFTER"
+  ${If} $R6 == "1"
+    Exec '"$INSTDIR\${APP_EXE}"'
+  ${EndIf}
 SectionEnd
 
 Section "Uninstall"

@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>NovelCrawler 安装程序</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="window">
+      <header class="titlebar" data-tauri-drag-region>
+        <span class="mark"><img src="icon.png" alt="NC" /></span>
+        <span class="title" data-tauri-drag-region>NovelCrawler 安装程序</span>
+        <span class="spacer" data-tauri-drag-region></span>
+        <button id="menuBtn" class="winbtn menu" type="button" aria-label="更多设置" title="更多设置">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M2 4h12M2 8h12M2 12h12" />
+          </svg>
+        </button>
+        <button id="minBtn" class="winbtn" type="button" aria-label="最小化" title="最小化">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+            <path d="M3 8h10" />
+          </svg>
+        </button>
+        <button class="winbtn" type="button" aria-label="最大化" disabled>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4">
+            <rect x="3.5" y="3.5" width="9" height="9" rx="1" />
+          </svg>
+        </button>
+        <button id="closeBtn" class="winbtn close" type="button" aria-label="关闭" title="关闭">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+            <path d="M4 4l8 8M12 4l-8 8" />
+          </svg>
+        </button>
+
+        <div id="menu" class="menu-panel" hidden>
+          <p class="menu-title">更多设置</p>
+          <label class="option"><input id="optShortcut" type="checkbox" checked /> 创建桌面快捷方式</label>
+          <label class="option"><input id="optStartMenu" type="checkbox" checked /> 创建开始菜单快捷方式</label>
+          <label class="option"><input id="optLaunch" type="checkbox" checked /> 安装完成后启动</label>
+          <label class="option"><input type="checkbox" checked disabled /> 保留书架、阅读记录与设置</label>
+          <div class="divider"></div>
+          <div class="lang"><span>安装语言</span><span>简体中文</span></div>
+        </div>
+      </header>
+
+      <main class="content">
+        <img class="applogo" src="icon.png" alt="NovelCrawler" width="58" height="58" />
+        <h1>NovelCrawler</h1>
+        <p class="version" id="version">正在读取版本…</p>
+
+        <button id="installBtn" class="install" type="button" disabled>立即安装</button>
+
+        <div id="status" class="status" hidden aria-live="polite">
+          <span class="status-icon"></span>
+          <span id="statusText" class="status-text"></span>
+          <span class="status-bar"><span></span></span>
+        </div>
+
+        <p class="field-label">安装位置</p>
+        <div class="pathrow">
+          <input id="pathInput" class="path" spellcheck="false" autocomplete="off" />
+          <button id="browseBtn" class="browse" type="button">浏览…</button>
+        </div>
+        <p class="note">升级安装会自动关闭正在运行的旧版本，并保留书架、阅读记录与设置。</p>
+        <p class="note sub">数据保存在 %APPDATA%\NovelCrawler，卸载不会删除。</p>
+      </main>
+
+      <footer class="footer">
+        <button id="cancelBtn" class="cancel" type="button">取消</button>
+      </footer>
+    </div>
+    <script src="main.js" defer></script>
+  </body>
+</html>

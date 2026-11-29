@@ -1,0 +1,12 @@
+{
+  "name": "novelcrawler-installer",
+  "private": true,
+  "version": "0.0.0",
+  "description": "NovelCrawler 自绘安装向导（Tauri 2 外壳，内嵌经典 NSIS 安装包）",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.12.6"
+  }
+}

@@ -57,6 +57,11 @@ spike/**/publish/
 spike/csharp-webview2/installer/_stage/
 spike/csharp-webview2/installer/_smoke/
 spike/csharp-webview2/installer/out/
+spike/csharp-webview2/installer/wizard/.build/
+spike/csharp-webview2/installer/wizard/src-tauri/gen/
+spike/csharp-webview2/installer/wizard/src-tauri/target/
+spike/csharp-webview2/installer/wizard/src-tauri/resources/setup-embedded.exe
+spike/csharp-webview2/installer/wizard/ui/icon.png
 
 # ================= Node / Electron =================
 node_modules/
