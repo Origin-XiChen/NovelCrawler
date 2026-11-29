@@ -11,8 +11,10 @@ using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Comic;
 using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Mobile;
+using NovelCrawler.Backend.Opds;
 using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Search;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend;
 
@@ -68,6 +70,10 @@ public sealed partial class ApiRouter
     private readonly ComicService _comic;
     private readonly ComicTasks _comicTasks;
     private readonly ComicSearchTasks _comicSearchTasks;
+    private readonly VerifyStore _verify;
+    private readonly BrowserService _browser;
+    private readonly OpdsTasks _opdsTasks;
+    private readonly SourceHealth _health;
     private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
     private readonly object _tocGate = new();
@@ -103,6 +109,10 @@ public sealed partial class ApiRouter
         _comicTasks = new ComicTasks(_downloadTasks, _comicSubs, _comic, _comicShelf,
             paths, _config, _taskLog);
         _comicSearchTasks = new ComicSearchTasks(_comic);
+        _verify = new VerifyStore(paths.VerifyPath, paths.VerifyPendingPath);
+        _browser = new BrowserService(paths);
+        _opdsTasks = new OpdsTasks(_downloadTasks, _shelf, _covers, _taskLog, paths, _verify);
+        _health = new SourceHealth(_config);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -211,6 +221,20 @@ public sealed partial class ApiRouter
                 "/api/comic_shelf/refresh" when method == "POST" => await ComicShelfRefreshAsync(context),
                 "/api/comic_subscriptions" when method == "DELETE" => await ComicSubsDeleteAsync(context),
                 "/api/comic_source" when method == "DELETE" => await ComicSourceDeleteAsync(context),
+                "/api/opds" when method == "GET" => await OpdsAsync(context),
+                "/api/opds_download" when method == "POST" => await OpdsDownloadAsync(context),
+                "/api/opds_challenge" when method == "POST" => await OpdsChallengeAsync(context),
+                "/api/verify_status" when method == "GET" => await VerifyStatusAsync(context),
+                "/api/verify_pending" when method == "GET" => await VerifyPendingAsync(context),
+                "/api/verify_pending" when method == "DELETE" => await VerifyPendingDeleteAsync(context),
+                "/api/verify_capability" when method == "GET" => await VerifyCapabilityAsync(context),
+                "/api/verify" when method == "POST" => await VerifyAsync(context),
+                "/api/verify" when method == "DELETE" => await VerifyDeleteAsync(context),
+                "/api/verify_open" when method == "POST" => await VerifyOpenAsync(context),
+                "/api/verify_cookie" when method == "POST" => await VerifyCookieAsync(context),
+                "/api/source_health" when method == "POST" => await SourceHealthStartAsync(context),
+                "/api/source_health" when method == "GET" => await SourceHealthStartAsync(context),
+                "/api/source_health_status" when method == "GET" => await SourceHealthStatusAsync(context),
                 _ => false,
             };
             return handled;
@@ -951,7 +975,7 @@ public sealed partial class ApiRouter
     private async Task<bool> StatusAsync(HttpContext context)
     {
         var tid = FirstQuery(context, "id").Trim();
-        var body = _downloadTasks.Status(tid) ?? _comicTasks.Status(tid);
+        var body = _downloadTasks.Status(tid) ?? _comicTasks.Status(tid) ?? _opdsTasks.Status(tid);
         if (body is null)
         {
             await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "task not found" });
@@ -969,11 +993,16 @@ public sealed partial class ApiRouter
         {
             kinds[kind] = JsonUtil.Int(kinds[kind]) + JsonUtil.Int(value);
         }
+        var (opdsCount, opdsKinds) = _opdsTasks.CountActive();
+        foreach (var (kind, value) in opdsKinds)
+        {
+            kinds[kind] = JsonUtil.Int(kinds[kind]) + JsonUtil.Int(value);
+        }
         var runningSearch = _searchTasks.RunningCount();
         if (runningSearch > 0) kinds["search"] = runningSearch;
         await WriteJsonAsync(context, 200, new JsonObject
         {
-            ["count"] = count + comicCount + runningSearch,
+            ["count"] = count + comicCount + opdsCount + runningSearch,
             ["kinds"] = kinds,
         });
         return true;
@@ -987,9 +1016,11 @@ public sealed partial class ApiRouter
         _downloadTasks.Prune();
         _comicTasks.Prune();
         _searchTasks.Prune();
+        _opdsTasks.Prune();
         var items = _downloadTasks.PanelItems();
         items.AddRange(_comicTasks.PanelItems());
         items.AddRange(_searchTasks.PanelItems());
+        items.AddRange(_opdsTasks.PanelItems());
         items.Sort((left, right) =>
             JsonUtil.Double(right["added"]).CompareTo(JsonUtil.Double(left["added"])));
         var tasks = new JsonArray();
@@ -1027,6 +1058,12 @@ public sealed partial class ApiRouter
         {
             var (comicStatus, comicBody) = _comicTasks.Control(tid, action);
             await WriteJsonAsync(context, comicStatus, comicBody);
+            return true;
+        }
+        if (_opdsTasks.Find(tid) is not null)
+        {
+            var (opdsStatus, opdsBody) = _opdsTasks.Control(tid, action);
+            await WriteJsonAsync(context, opdsStatus, opdsBody);
             return true;
         }
         var (status, body) = _downloadTasks.Control(tid, action);

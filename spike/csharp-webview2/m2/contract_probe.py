@@ -64,6 +64,10 @@ DATA_FILES = (
     "comic_subs.json",
     "comic_sources_custom.json",
     "comic_base_overrides.json",
+    # S7 验证中心 / OPDS cookies
+    "verify_cookies.json",
+    "verify_pending.json",
+    "opds_cookies.json",
 )
 TIME_KEYS = {
     "t", "added", "updated", "ts", "started", "_last_read",
@@ -750,6 +754,92 @@ def seed_books(data_dir: Path) -> None:
     )
 
 
+def seed_opds_state(data_dir: Path) -> None:
+    """OPDS cookie 兜底：need-cookie.xml 只有带 cf_clearance=ok-cookie 才放行。"""
+    (data_dir / "opds_cookies.json").write_text(
+        json.dumps(
+            [
+                {"name": "cf_clearance", "value": "ok-cookie", "domain": "", "path": "/"},
+                {"name": "sid", "value": "opds"},
+            ],
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+
+def seed_verify_state(data_dir: Path, base: str) -> None:
+    """验证中心种子：有效记录(夹具 host) + 过期记录 + 待验证(含脏数据条目)。"""
+    now = time.time()
+    week = 7 * 24 * 3600
+    verified = {
+        "127.0.0.1": {
+            "name": "夹具验证站",
+            "cookies": [
+                {"name": "cf_clearance", "value": "good"},
+                {"name": "sid", "value": "1"},
+            ],
+            "ts": now,
+            "ua": "UA-fixture",
+        },
+        "expired.test": {
+            "name": "过期站",
+            "cookies": [{"name": "a", "value": "b"}],
+            "ts": now - week - 3600,
+            "ua": "UA-exp",
+        },
+    }
+    pending = {
+        "127.0.0.1": {"url": base + "/verify/ok", "name": "隐藏的待验证", "ts": now - 20},
+        "expired.test": {"url": "https://expired.test/x", "name": "过期待验证",
+                         "ts": now - 40},
+        "dirty.test": ["bad"],
+    }
+    (data_dir / "verify_cookies.json").write_text(
+        json.dumps(verified, ensure_ascii=False, indent=2), encoding="utf-8")
+    (data_dir / "verify_pending.json").write_text(
+        json.dumps(pending, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def health_sources(base: str) -> list[dict]:
+    """书源体检夹具：健康/404 判活、连接拒绝判死、慢源(3s)保证第二次 POST 撞 409。"""
+
+    def src(name: str, url: str) -> dict:
+        return {
+            "name": name,
+            "base": url,
+            "charset": "utf-8",
+            "search": {"method": "GET", "path": "/search", "param": "q"},
+            "custom": True,
+            "enabled": True,
+        }
+
+    return [
+        src("健康活源", base + "/health/ok"),
+        src("健康404源", base + "/health/404"),
+        src("健康死源", "http://127.0.0.1:1"),
+        src("健康慢源", base + "/health/slow"),
+    ]
+
+
+def seed_health_state(data_dir: Path, base: str, settings_patch: dict | None = None) -> None:
+    """体检场景配置：内置源全部显式停用（否则会真的探测外网站点），只留夹具源。"""
+    sys.path.insert(0, str(ROOT))
+    from novel.config import DEFAULT_SOURCES  # noqa: PLC0415
+
+    payload = fixture(settings_patch=settings_patch)
+    config = payload["config.json"]
+    config["sources"] = health_sources(base)
+    config["source_states"] = {s["name"]: False for s in DEFAULT_SOURCES}
+    for name, body in payload.items():
+        path = data_dir / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(body, str):
+            path.write_text(body, encoding="utf-8")
+        else:
+            path.write_text(json.dumps(body, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
 def normalize(value: Any, data_dir: Path) -> Any:
     text = str(data_dir).replace("\\", "/")
     if isinstance(value, dict):
@@ -779,6 +869,9 @@ def normalize(value: Any, data_dir: Path) -> Any:
             elif key == "ms" and isinstance(item, int):
                 # 测速耗时随环境波动，只比较结构
                 out[key] = "<MS>"
+            elif key == "elapsed" and isinstance(item, (int, float)):
+                # OPDS 轮询已等秒数随调度抖动
+                out[key] = "<S>"
             elif key == "after" and isinstance(item, int):
                 # PDF 压缩后的字节数取决于压缩库实现
                 out[key] = "<BYTES>"
@@ -797,7 +890,10 @@ def normalize(value: Any, data_dir: Path) -> Any:
         fixed = fixed.replace(text, "<DATA_DIR>")
         if FIXTURE_BASE:
             fixed = fixed.replace(FIXTURE_BASE, "<FIXTURE>")
-        for prefix in ("内容不是合法 JSON: ", "图片加载失败: ", "拉取失败: "):
+        # OPDS 轮询里的「已等 12s」随调度抖动
+        fixed = re.sub(r"已等 \d+s", "已等 <S>s", fixed)
+        for prefix in ("内容不是合法 JSON: ", "图片加载失败: ", "拉取失败: ",
+                       "OPDS 解析失败: "):
             index = fixed.find(prefix)
             if index >= 0:
                 # 底层异常/JSON 解析诊断文案由实现决定，只保留包装前缀
@@ -821,6 +917,12 @@ def normalize_response(path: str, body: Any, data_dir: Path) -> Any:
             body["text_format"] = "json"
         except ValueError:
             pass
+    if isinstance(body, dict) and path.startswith("/api/verify_capability"):
+        # Playwright 包版本与驱动来源路径由各自安装环境决定，只比较能力布尔与通道
+        if isinstance(body.get("version"), str):
+            body["version"] = "<VER>"
+        if isinstance(body.get("driver_src"), str) and body["driver_src"]:
+            body["driver_src"] = "<SRC>"
     return body
 
 
@@ -1116,6 +1218,11 @@ SCENARIOS: list[dict[str, Any]] = [
         "settings": {"pdf_quality": "original"},
         "runner": "comic_tools",
     },
+    # S7：OPDS 目录/下载、验证中心(仅免浏览器路径)、书源体检
+    # 有头浏览器路由(POST /api/verify 等)会弹窗阻塞，一律不进契约，只测参数错误路径
+    {"name": "opds", "fixture": True, "seed_opds": True, "runner": "opds"},
+    {"name": "verify", "fixture": True, "seed_verify": True, "runner": "verify"},
+    {"name": "source_health", "fixture": True, "seed_health": True, "runner": "source_health"},
 ]
 
 
@@ -2359,6 +2466,208 @@ def run_comic_tools(base: str, data_dir: Path) -> list[dict[str, Any]]:
     return records
 
 
+def _s7_rec_factory(base: str, data_dir: Path) -> tuple[list[dict[str, Any]], Any]:
+    records: list[dict[str, Any]] = []
+
+    def rec(method: str, path: str, label: str, payload: Any = None,
+            raw: bytes | None = None) -> dict[str, Any]:
+        response = request(base, method, path, payload, raw=raw)
+        records.append(entry(method, label, response, data_dir))
+        return response
+
+    return records, rec
+
+
+def _wait_status(
+    base: str, tid: str, predicate, desc: str, timeout: float = 40
+) -> dict[str, Any]:
+    deadline = time.time() + timeout
+    last: dict[str, Any] | None = None
+    while time.time() < deadline:
+        response = request(base, "GET", f"/api/status?id={tid}")
+        last = response
+        body = response["body"]
+        if response["status"] == 200 and isinstance(body, dict) and predicate(body):
+            return body
+        time.sleep(0.2)
+    raise RuntimeError(f"{desc} 超时：{last}")
+
+
+def run_opds(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S7 OPDS：目录解析(1.x/2.x/GBK/坏源/403 cookie 重试) → 下载任务各终态。"""
+    records, rec = _s7_rec_factory(base, data_dir)
+    fx = FIXTURE_BASE or ""
+
+    def q(url: str) -> str:
+        return "/api/opds?url=" + urllib.parse.quote(url, safe="")
+
+    rec("GET", q(fx + "/opds/root.xml"), "/api/opds[root.xml]")
+    rec("GET", q(fx + "/opds/list.json"), "/api/opds[list.json]")
+    rec("GET", q(fx + "/opds/list-array.json"), "/api/opds[list-array.json]")
+    rec("GET", q(fx + "/opds/gbk.xml"), "/api/opds[gbk.xml]")
+    rec("GET", q(fx + "/opds/bad.xml"), "/api/opds[bad.xml]")
+    rec("GET", q(fx + "/opds/missing.xml"), "/api/opds[missing.xml]")
+    rec("GET", q(fx + "/opds/need-cookie.xml"), "/api/opds[need-cookie.xml]")
+    rec("GET", q(fx + "/opds/locked.xml"), "/api/opds[locked.xml]")
+
+    rec("POST", "/api/opds_download", "/api/opds_download[bad-body]", raw=b"[]")
+    rec("POST", "/api/opds_download", "/api/opds_download[missing-url]", {})
+
+    ready = rec("POST", "/api/opds_download", "/api/opds_download[ready]", {
+        "url": fx + "/opds/ready.epub",
+        "title": "星海 OPDS",
+        "mode": "bogus",
+        "cover": fx + "/covers/1.jpg",
+    })
+    tid = ready["body"].get("task_id") if isinstance(ready["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        poll_download(base, tid)
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-done]")
+
+    forbidden = rec("POST", "/api/opds_download", "/api/opds_download[forbidden]", {
+        "url": fx + "/opds/forbidden", "title": "星海拦截",
+    })
+    tid = forbidden["body"].get("task_id") if isinstance(forbidden["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        poll_download(base, tid)
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-403]")
+
+    bad = rec("POST", "/api/opds_download", "/api/opds_download[http400]", {
+        "url": fx + "/opds/http400", "title": "星海异常",
+    })
+    tid = bad["body"].get("task_id") if isinstance(bad["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        poll_download(base, tid)
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-400]")
+
+    # 202 服务端生成中：轮询键演化 → 切换本地直抓（等 202 日志确认已进入轮询睡眠）
+    pending = rec("POST", "/api/opds_download", "/api/opds_download[pending-switch]", {
+        "url": fx + "/opds/pending", "title": "星海等待",
+    })
+    tid = pending["body"].get("task_id") if isinstance(pending["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        _wait_status(base, tid,
+                     lambda b: any("202" in str(x) for x in (b.get("logs") or [])),
+                     "等待 202 日志")
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-pending]")
+        rec("POST", "/api/task_control", "/api/task_control[opds-switch_local]",
+            {"id": tid, "action": "switch_local"})
+        _wait_status(base, tid,
+                     lambda b: b.get("state") in ("error", "done", "cancelled"),
+                     "等待切换结果")
+        time.sleep(0.3)
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-switched]")
+
+    # 停止：暂停不受支持 → 恢复无副作用 → 停止后日志出现「已取消」
+    pending2 = rec("POST", "/api/opds_download", "/api/opds_download[pending-stop]", {
+        "url": fx + "/opds/pending", "title": "星海停止",
+    })
+    tid = pending2["body"].get("task_id") if isinstance(pending2["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        _wait_status(base, tid,
+                     lambda b: any("202" in str(x) for x in (b.get("logs") or [])),
+                     "等待 202 日志(停止)")
+        rec("POST", "/api/task_control", "/api/task_control[opds-pause]",
+            {"id": tid, "action": "pause"})
+        rec("POST", "/api/task_control", "/api/task_control[opds-resume]",
+            {"id": tid, "action": "resume"})
+        rec("POST", "/api/task_control", "/api/task_control[opds-stop]",
+            {"id": tid, "action": "stop"})
+        _wait_status(base, tid,
+                     lambda b: any("已取消" in str(x) for x in (b.get("logs") or [])),
+                     "等待取消日志")
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-stopped]")
+
+    local = rec("POST", "/api/opds_download", "/api/opds_download[local-invalid]", {
+        "url": "https://example.test/book/1/", "title": "星海本地", "mode": "local",
+    })
+    tid = local["body"].get("task_id") if isinstance(local["body"], dict) else None
+    if isinstance(tid, str) and tid:
+        poll_download(base, tid)
+        rec("GET", f"/api/status?id={tid}", "/api/status[opds-local-error]")
+
+    rec("GET", "/api/tasks_active", "/api/tasks_active")
+    rec("GET", "/api/tasks_all", "/api/tasks_all")
+    rec("GET", "/api/task_history", "/api/task_history")
+    rec("GET", "/api/shelf", "/api/shelf")
+    rec("GET", "/api/verify_pending", "/api/verify_pending[opds-403]")
+    return records
+
+
+def run_verify(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S7 验证中心：免浏览器路径(手动 Cookie/列表/删除)；有头浏览器路由不进契约。"""
+    records, rec = _s7_rec_factory(base, data_dir)
+    fx = FIXTURE_BASE or ""
+
+    rec("GET", "/api/verify_status", "/api/verify_status[seed]")
+    rec("GET", "/api/verify_pending", "/api/verify_pending[seed]")
+    rec("GET", "/api/verify_capability", "/api/verify_capability")
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[bad-body]", raw=b"[]")
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[missing-url]", {})
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[missing-cookie]",
+        {"url": fx + "/verify/ok"})
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[bad-cookie-text]",
+        {"url": fx + "/verify/ok", "cookie": "hello"})
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[forbidden]",
+        {"url": fx + "/verify/forbidden", "cookie": "cf_clearance=good"})
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[challenge]",
+        {"url": fx + "/verify/challenge", "cookie": "cf_clearance=good"})
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[ok]",
+        {"url": fx + "/verify/need-cookie", "cookie": "cf_clearance=good",
+         "name": "手动验证夹具"})
+    rec("GET", "/api/verify_status", "/api/verify_status[after-ok]")
+    rec("POST", "/api/verify_cookie", "/api/verify_cookie[header-lines]",
+        {"url": fx + "/verify/ok",
+         "cookie": "User-Agent: Mozilla/5.0\nAccept: */*\nCookie: cf_clearance=good; sid=9",
+         "name": "整行头"})
+    rec("GET", "/api/verify_status", "/api/verify_status[after-lines]")
+    rec("DELETE", "/api/verify?host=expired.test", "/api/verify[delete-expired]")
+    rec("DELETE", "/api/verify?host=expired.test", "/api/verify[delete-expired-again]")
+    rec("POST", "/api/verify", "/api/verify[bad-body]", raw=b"[]")
+    rec("POST", "/api/verify", "/api/verify[missing-url]", {})
+    rec("POST", "/api/opds_challenge", "/api/opds_challenge[bad-body]", raw=b"[]")
+    rec("POST", "/api/opds_challenge", "/api/opds_challenge[missing-url]", {})
+    rec("POST", "/api/verify_open", "/api/verify_open[bad-body]", raw=b"[]")
+    rec("POST", "/api/verify_open", "/api/verify_open[non-http]", {"url": "ftp://x"})
+    rec("DELETE", "/api/verify?host=127.0.0.1", "/api/verify[delete-host]")
+    rec("GET", "/api/verify_status", "/api/verify_status[empty]")
+    rec("GET", "/api/verify_pending", "/api/verify_pending[after]")
+    rec("DELETE", "/api/verify_pending?host=expired.test",
+        "/api/verify_pending[delete-expired]")
+    rec("DELETE", "/api/verify_pending?host=expired.test",
+        "/api/verify_pending[delete-again]")
+    rec("GET", "/api/verify_pending", "/api/verify_pending[empty]")
+    return records
+
+
+def run_source_health(base: str, data_dir: Path) -> list[dict[str, Any]]:
+    """S7 书源体检：初始状态 → 启动 → 409 → 完成/自动停用 → 二次体检只剩活源。"""
+    records, rec = _s7_rec_factory(base, data_dir)
+
+    def wait_done(desc: str, timeout: float = 60) -> dict[str, Any]:
+        deadline = time.time() + timeout
+        last: dict[str, Any] | None = None
+        while time.time() < deadline:
+            response = request(base, "GET", "/api/source_health_status")
+            last = response
+            body = response["body"]
+            if response["status"] == 200 and isinstance(body, dict) and not body.get("running"):
+                return body
+            time.sleep(0.2)
+        raise RuntimeError(f"{desc} 超时：{last}")
+
+    rec("GET", "/api/source_health_status", "/api/source_health_status[initial]")
+    rec("POST", "/api/source_health", "/api/source_health[start]", {})
+    rec("POST", "/api/source_health", "/api/source_health[busy]", {})
+    wait_done("书源体检第一轮")
+    rec("GET", "/api/source_health_status", "/api/source_health_status[done1]")
+    rec("GET", "/api/sources", "/api/sources[after-dead]")
+    rec("POST", "/api/source_health", "/api/source_health[second]", {})
+    wait_done("书源体检第二轮")
+    rec("GET", "/api/source_health_status", "/api/source_health_status[done2]")
+    return records
+
+
 DOWN_RUNNERS = {
     "download_txt": run_download_txt,
     "download_epub": run_download_epub,
@@ -2372,6 +2681,9 @@ DOWN_RUNNERS = {
     "comic_net": run_comic_net,
     "comic_download": run_comic_download,
     "comic_tools": run_comic_tools,
+    "opds": run_opds,
+    "verify": run_verify,
+    "source_health": run_source_health,
 }
 
 
@@ -2404,6 +2716,14 @@ def run(
                 seed_comic_state(data_dir)
             if scenario.get("seed_comic_net"):
                 seed_comic_net_state(data_dir)
+            if scenario.get("seed_opds"):
+                seed_opds_state(data_dir)
+            if scenario.get("seed_health") and fixture is not None:
+                patch = {"proxy": "", "search_timeout": 30}
+                patch.update(scenario.get("settings") or {})
+                seed_health_state(data_dir, fixture.base, patch)
+            if scenario.get("seed_verify") and fixture is not None:
+                seed_verify_state(data_dir, fixture.base)
             port = free_port()
             base = f"http://127.0.0.1:{port}"
             log_path = root / f"{scenario['name']}.log"

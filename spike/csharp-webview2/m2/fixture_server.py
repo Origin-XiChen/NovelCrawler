@@ -21,15 +21,41 @@
   GET  /comic/sub-bad.json   非 JSON 订阅内容
   GET  /comic/sub-404.json   404 订阅
   GET  /comic/manga-status/<code> 固定状态码（测 4xx/5xx 错误语义）
+
+OPDS 契约路由（S7）：
+  GET  /opds/root.xml        OPDS1 目录（导航/EPUB/封面/长简介/实体/属性顺序等边界）
+  GET  /opds/gbk.xml         GBK 编码 OPDS1（响应头带 charset=gbk）
+  GET  /opds/list.json       OPDS2 JSON（publications/groups/links/facets/去重）
+  GET  /opds/list-array.json OPDS2 顶层数组形态
+  GET  /opds/bad.xml         无法解析出 entry 的坏 XML（两端都应返回空列表）
+  GET  /opds/missing.xml     404（OPDS 解析失败的 502 包装）
+  GET  /opds/need-cookie.xml 403，只有带 cf_clearance=ok-cookie 才放行
+  GET  /opds/locked.xml      始终 403（cookie 重试后仍失败）
+  GET  /opds/ready.epub      确定性最小 EPUB（>100 字节，PK 开头）
+  GET  /opds/forbidden       始终 403（下载任务登记待验证）
+  GET  /opds/http400         固定 400（服务端异常分支）
+  GET  /opds/pending         202（服务端生成中，供切换/停止用例）
+
+验证中心 / 书源体检契约路由（S7）：
+  GET  /verify/ok            200 正常页（无可读性拦截特征）
+  GET  /verify/forbidden     403
+  GET  /verify/challenge     200 但正文含 "Just a moment..."（Cloudflare 特征）
+  GET  /verify/need-cookie   403，带 cf_clearance=good 才放行
+  GET  /health/ok            200（健康源）
+  GET  /health/404           404（<500 仍视为活）
+  GET  /health/slow          睡 3 秒后 200（慢源，测体检 409 与并发）
 所有页面都带 `?q=` 回显标题，便于排查；端口由调用方分配。
 """
 from __future__ import annotations
 
 import base64
+import io
 import json
 import re
 import struct
 import threading
+import time
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
@@ -167,6 +193,182 @@ def comic_rule(base: str, name: str, reverse: bool = True) -> dict:
     }
 
 
+def opds_epub() -> bytes:
+    """确定性最小 EPUB（bytes 恒定，两端落盘后按条目哈希比对）。"""
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as zf:
+        zf.writestr(zipfile.ZipInfo("mimetype", date_time=(2026, 1, 1, 0, 0, 0)),
+                    "application/epub+zip", compress_type=zipfile.ZIP_STORED)
+        zf.writestr(zipfile.ZipInfo("META-INF/container.xml", date_time=(2026, 1, 1, 0, 0, 0)),
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<container version="1.0" '
+                    'xmlns="urn:oasis:names:tc:opendocument:xmlns:container">'
+                    '<rootfiles><rootfile full-path="OEBPS/content.opf" '
+                    'media-type="application/oebps-package+xml"/></rootfiles></container>',
+                    compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(zipfile.ZipInfo("OEBPS/content.opf", date_time=(2026, 1, 1, 0, 0, 0)),
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<package xmlns="http://www.idpf.org/2007/opf" version="2.0" unique-identifier="id">'
+                    '<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">'
+                    '<dc:identifier id="id">urn:uuid:m2-opds-fixture</dc:identifier>'
+                    '<dc:title>星海 OPDS</dc:title><dc:language>zh-CN</dc:language>'
+                    '</metadata><manifest>'
+                    '<item id="c1" href="chapter1.xhtml" media-type="application/xhtml+xml"/>'
+                    '</manifest><spine><itemref idref="c1"/></spine></package>',
+                    compress_type=zipfile.ZIP_DEFLATED)
+        zf.writestr(zipfile.ZipInfo("OEBPS/chapter1.xhtml", date_time=(2026, 1, 1, 0, 0, 0)),
+                    '<html xmlns="http://www.w3.org/1999/xhtml"><head>'
+                    '<title>第一章</title></head><body><p>星海契约测试正文。</p>'
+                    "</body></html>",
+                    compress_type=zipfile.ZIP_DEFLATED)
+    return buf.getvalue()
+
+
+_LONG_SUMMARY = "超" * 460
+
+
+def _opds1_root() -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<feed xmlns="http://www.w3.org/2005/Atom">'
+        "<title>夹具 OPDS</title>"
+        '<entry><title>最近更新</title>'
+        '<link href="recent.xml" type="application/atom+xml;profile=opds-catalog"/></entry>'
+        '<entry><title>分类目录</title>'
+        '<link href="/opds/category.opds" type="application/atom+xml"/></entry>'
+        '<entry><title>星海 &amp; 归途</title>'
+        '<link href="book/1" type="text/html"/>'
+        '<link rel="http://opds-spec.org/acquisition" href="files/1.epub" '
+        'type="application/epub+zip"/>'
+        '<link rel="http://opds-spec.org/image/thumbnail" href="covers/1.jpg" type="image/jpeg"/>'
+        "<summary>第一段 &lt;b&gt;加粗&lt;/b&gt; 简介</summary></entry>"
+        '<entry><title>长简介之书</title>'
+        '<link href="//cdn.example.test/book/2" type="text/html"/>'
+        '<link href="files/2.epub" rel="http://opds-spec.org/acquisition/open-access" '
+        'type="application/epub+zip"/>'
+        '<link href="covers/2.jpg" rel="http://opds-spec.org/cover" type="image/jpeg"/>'
+        "<content>内容回退 &lt;i&gt;斜体&lt;/i&gt; 简介</content></entry>"
+        "<entry><title>属性顺序之书</title>"
+        '<link type="application/epub+zip" href="files/4.epub"/></entry>'
+        "<entry><title>超长简介</title>"
+        '<link href="files/3.epub" type="application/epub+zip"/>'
+        f"<summary>{_LONG_SUMMARY}</summary></entry>"
+        "<entry><title>没有链接</title></entry>"
+        "</feed>"
+    )
+    return xml.encode("utf-8")
+
+
+def _opds1_gbk() -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="gbk"?>'
+        '<feed xmlns="http://www.w3.org/2005/Atom">'
+        '<entry><title>国风目录</title>'
+        '<link href="gbk-book.xml" type="application/atom+xml;profile=opds-catalog"/></entry>'
+        "</feed>"
+    )
+    return xml.encode("gbk")
+
+
+def _opds1_cookie() -> bytes:
+    xml = (
+        '<?xml version="1.0" encoding="utf-8"?>'
+        '<feed xmlns="http://www.w3.org/2005/Atom">'
+        '<entry><title>验证后的目录</title>'
+        '<link href="book/9" type="text/html"/>'
+        '<link href="files/9.epub" type="application/epub+zip"/>'
+        '<link rel="http://opds-spec.org/image" href="covers/9.jpg" type="image/jpeg"/>'
+        "</entry></feed>"
+    )
+    return xml.encode("utf-8")
+
+
+def _opds2_json() -> bytes:
+    first = {
+        "metadata": {"title": "星海二",
+                     "description": "&lt;i&gt;斜体&lt;/i&gt; &amp; 尾巴"},
+        "links": [
+            {"rel": "http://opds-spec.org/acquisition", "href": "files/2.epub",
+             "type": "application/epub+zip"},
+            {"rel": "http://opds-spec.org/image", "href": "covers/2.jpg", "type": "image/jpeg"},
+            {"rel": "alternate", "href": "book/2.html", "type": "text/html"},
+        ],
+        "images": [{"href": "covers/2-cover.jpg", "type": "image/jpeg"}],
+    }
+    payload = {
+        "metadata": {"title": "夹具 OPDS2"},
+        "links": [
+            {"rel": "self", "href": "list.json", "type": "application/opds+json"},
+            {"rel": "search", "href": "search.xml", "type": "application/atom+xml"},
+            {"rel": "next", "href": "page2.json", "type": "application/opds+json"},
+            {"rel": "popular", "href": "popular.json",
+             "type": "application/opds+json"},
+            {"rel": "shelf", "href": "shelf.html", "type": "text/html"},
+        ],
+        "publications": [
+            {
+                "metadata": {"title": "  星海一  "},
+                "links": [
+                    {"rel": "http://opds-spec.org/acquisition",
+                     "href": "files/1.epub", "type": "application/epub+zip"},
+                    {"rel": "alternate", "href": "book/1.html", "type": "text/html"},
+                ],
+                "images": [{"href": "covers/1.jpg", "type": "image/jpeg"}],
+            },
+            first,
+            first,
+        ],
+        "groups": [
+            {
+                "metadata": {"title": "分类组"},
+                "links": [
+                    {"rel": "subsection", "href": "group-sub.json",
+                     "type": "application/opds+json"},
+                ],
+                "publications": [
+                    {
+                        "metadata": {"title": "组内之书"},
+                        "links": [
+                            {"rel": "http://opds-spec.org/acquisition",
+                             "href": "files/3.epub", "type": "application/epub+zip"},
+                        ],
+                    }
+                ],
+            }
+        ],
+        "facets": [
+            {
+                "metadata": {"title": "分面"},
+                "links": [
+                    {"rel": "facet", "href": "facet-pop.json",
+                     "type": "application/opds+json"},
+                ],
+            }
+        ],
+    }
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
+def _opds2_array() -> bytes:
+    payload = [
+        {
+            "metadata": {"title": "数组之一"},
+            "links": [
+                {"rel": "http://opds-spec.org/acquisition", "href": "files/array-1.epub",
+                 "type": "application/epub+zip"},
+            ],
+        },
+        {
+            "metadata": {"title": "数组之二"},
+            "links": [
+                {"rel": "http://opds-spec.org/acquisition", "href": "files/array-2.epub",
+                 "type": "application/epub+zip"},
+            ],
+        },
+    ]
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8")
+
+
 def _request_root(handler: BaseHTTPRequestHandler) -> str:
     host = handler.headers.get("Host") or f"127.0.0.1:{handler.server.server_address[1]}"
     return f"http://{host}"
@@ -178,8 +380,8 @@ class _Handler(BaseHTTPRequestHandler):
     def log_message(self, fmt, *args):  # noqa: A003
         pass
 
-    def _send(self, data: bytes, content_type: str = "text/html") -> None:
-        self.send_response(200)
+    def _send(self, data: bytes, content_type: str = "text/html", code: int = 200) -> None:
+        self.send_response(code)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
@@ -305,6 +507,71 @@ class _Handler(BaseHTTPRequestHandler):
             return
         if parsed.path == "/covers/1.jpg":
             self._send(_JPEG, "image/jpeg")
+            return
+        if parsed.path == "/opds/root.xml":
+            self._send(_opds1_root(), "application/atom+xml; charset=utf-8")
+            return
+        if parsed.path == "/opds/gbk.xml":
+            self._send(_opds1_gbk(), "application/atom+xml; charset=gbk")
+            return
+        if parsed.path == "/opds/list.json":
+            self._send(_opds2_json(), "application/json")
+            return
+        if parsed.path == "/opds/list-array.json":
+            self._send(_opds2_array(), "application/json")
+            return
+        if parsed.path == "/opds/bad.xml":
+            self._send(b"<feed><entry><title>bad</title></feed>", "application/atom+xml")
+            return
+        if parsed.path == "/opds/missing.xml":
+            self.send_error(404)
+            return
+        if parsed.path == "/opds/need-cookie.xml":
+            if "cf_clearance=ok-cookie" not in (self.headers.get("Cookie") or ""):
+                self.send_error(403)
+                return
+            self._send(_opds1_cookie(), "application/atom+xml; charset=utf-8")
+            return
+        if parsed.path == "/opds/locked.xml":
+            self.send_error(403)
+            return
+        if parsed.path == "/opds/ready.epub":
+            self._send(opds_epub(), "application/epub+zip")
+            return
+        if parsed.path == "/opds/forbidden":
+            self.send_error(403)
+            return
+        if parsed.path == "/opds/http400":
+            self.send_error(400)
+            return
+        if parsed.path == "/opds/pending":
+            self._send(b"not ready yet", "text/plain; charset=utf-8", code=202)
+            return
+        if parsed.path == "/verify/ok":
+            self._send(b"<html><body>ok page</body></html>", "text/html; charset=utf-8")
+            return
+        if parsed.path == "/verify/forbidden":
+            self.send_error(403)
+            return
+        if parsed.path == "/verify/challenge":
+            self._send(b"<html><body>Just a moment...</body></html>",
+                       "text/html; charset=utf-8")
+            return
+        if parsed.path == "/verify/need-cookie":
+            if "cf_clearance=good" not in (self.headers.get("Cookie") or ""):
+                self.send_error(403)
+                return
+            self._send(b"<html><body>ok page</body></html>", "text/html; charset=utf-8")
+            return
+        if parsed.path == "/health/ok":
+            self._send(b"ok", "text/plain; charset=utf-8")
+            return
+        if parsed.path == "/health/404":
+            self.send_error(404)
+            return
+        if parsed.path == "/health/slow":
+            time.sleep(3)
+            self._send(b"slow ok", "text/plain; charset=utf-8")
             return
         self.send_error(404)
 

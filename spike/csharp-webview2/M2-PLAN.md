@@ -38,7 +38,7 @@ WebView2 ──→ C# Kestrel（同源，127.0.0.1:随机端口）
 | S4 | 文件与阅读：files/read/read_meta/cover/epub_*、task_history | 已完成（2026-11-28，files/read/epub/cover 契约 MATCH；`epub_online*` 暂缓，随 S7 评估） |
 | S5 | 手机侧：mobile catalog/bundle/progress、配对与设备、同步 request/upload/ack/import | 已完成（2026-11-28，mobile 场景契约 MATCH；漫画离线包暂交 S6） |
 | S6 | 漫画：搜索/目录/页图/PDF/书架/订阅/离线包/下载/压缩拆分 | S6a + S6b 已完成（2026-11-28 / 2026-11-29，comic/comic_net/comic_download/comic_tools 契约 MATCH） |
-| S7 | OPDS、验证中心（Playwright）、书源健康检查 | 待评估（浏览器依赖） |
+| S7 | OPDS、验证中心（Playwright）、书源健康检查 | 已完成（2026-11-29，opds/verify/source_health 契约 MATCH；全量二十五场景回归 MATCH） |
 | S8 | 远程连接：TLS/证书固定、SSH、隧道、热点、WebRTC/MQTT | 最后做，需真机回归 |
 | S9 | 拆 Python：安装包移除后端、CI 改 C# 构建、发布链路切换 | 需人类确认后执行 |
 
@@ -156,6 +156,32 @@ source_candidates.json
 - 取舍：Python 侧 `RULES` 变更后必须重跑 `gen_defaults.py`，否则 C# 内置源规则漂移；`comic_compress` 的
   重编码字节与 PIL 不可能逐字节一致，探针按页数与内嵌图哈希比对并对 `_压缩` 产物掩码图片字节。
 
+### S7 实现注记（2026-11-29）
+
+- 路由（14 条）：OPDS `/api/opds`（GET，默认 `https://opds.wol.moe/zh_CN`，搜索地址超时 35s/目录 20s，
+  403 带 `opds_cookies.json` 重试、按响应 charset 解码含 GBK）、`/api/opds_download`（POST，mode 仅
+  server/local）、`/api/opds_challenge`（POST，有头浏览器过验证后写 OPDS cookies）；验证中心
+  `/api/verify_status`、`/api/verify_pending`（GET/DELETE）、`/api/verify_capability`、`/api/verify`（POST/DELETE）、
+  `/api/verify_open`、`/api/verify_cookie`；书源体检 `/api/source_health`（POST 启动/GET 同义）、
+  `/api/source_health_status`。OPDS 任务并入 `/api/status`、`/api/tasks_active`、`/api/tasks_all`、
+  `/api/task_control`（暂停一律 400、仅服务端轮询可切换本地抓取、停止置 cancelled）。
+- 代码：`Opds/OpdsParser.cs`（OPDS 1.x/2.x 导航与条目解析）、`Opds/OpdsClient.cs`（403 cookie 重试、
+  charset 解码）、`Opds/Wenku8.cs`（本地直抓：目录/卷/章节 HTML 清洗完整移植）、`Opds/OpdsTasks.cs`
+  （任务字典逐键复刻：server 轮询 indeterminate/elapsed、local 直抓不进 indeterminate、外层切换复位 mode
+  而 30s 睡眠循环切换不复位、终态顺序 out_path/done/total/state→日志→书架上架→封面）；`Verify/VerifyStore.cs`
+  （verify_cookies.json / verify_pending.json、7 天 TTL、粘贴 Cookie 解析）、`Verify/BrowserService.cs`
+  （能力体检、有头 Chrome/Edge/内置 Chromium 启动、挑战页探测、`StorageStateAsync` 取 cookie）；
+  `SourceHealth.cs`（8 并发探测、status<500 存活、死源逐个复核后 custom→停用源/内置→source_states）；
+  `OpdsApi.cs`、`VerifyApi.cs`；`BackendPaths` 新增 `verify_cookies.json`、`verify_pending.json`、
+  `opds_cookies.json` 三个数据路径。
+- 依赖：新增 `Microsoft.Playwright` 1.65.1（驱动随输出目录 `.playwright/`，与 Python playwright 无共享要求）；
+  `BrowserService` 以 storageState JSON 取 cookies，规避 .NET 端 Cookie.SameSite 类型差异。
+- 契约：新增 `opds`（解析/下载任务三终态与切换/停止、坏参数）、`verify`（状态/待验证/能力/粘贴 Cookie 成功与
+  失败文案/浏览器打开参数错误/手动兜底）、`source_health`（启动 409/状态键演化/死源停用落盘）三场景；
+  有头浏览器合法路径与外部站点不进契约（只测参数错误与本地夹具）。全量二十五场景回归 MATCH。
+- 取舍：真实有头验证、wenku8 直抓、真实 OPDS 站点依赖网络，契约只覆盖可离线复现部分；`/api/cover` 的
+  验证中心 cookie 兜底本次未接入（CoverAsync 仍不读 verify_cookies.json），PIL 生成封面仍未移植。
+
 ### 已知取舍
 
 - `_api_shelf_list` 的 `local_chapters` 依赖下载目录扫描；S1 先把空目录语义做对，S4 接管 `/api/files` 时复用同一套扫描器。
@@ -193,6 +219,6 @@ CI 仍走独立 workflow（`.github/workflows/csharp-host.yml`）：只构建 ar
 | 双进程写同一数据文件丢更新 | 迁移期只用隔离目录；切换前完成写路由迁移，禁止双写上线 |
 | 编码/反爬差异（GBK、meta charset、JS 页面） | S2 用本地夹具覆盖：GBK、章节页、乱序目录、超时、重定向 |
 | 搜索并发/任务状态语义 | 按 Python 的任务表结构录制契约，逐字段对齐 |
-| PDF/Playwright 依赖 | S6/S7 单独评估：优先保留独立小工具或改用纯托管库，不阻塞 S1–S5 |
+| PDF/Playwright 依赖 | S6/S7 已评估落地：PDF 用纯托管解析（经典 xref + 明文对象），Playwright 用 .NET 包 + 随包驱动；均未阻塞 S1–S5 |
 | TLS/SSH/WebRTC 兼容性 | 最后迁移，必须真机回归；证书固定与配对鉴权不得降级 |
 | 版本/文档漂移 | `routes.json`、`defaults.json` 由脚本生成；每次 Python 路由变更后重跑并提交 |

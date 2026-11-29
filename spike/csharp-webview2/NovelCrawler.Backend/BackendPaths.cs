@@ -14,6 +14,9 @@ public sealed class BackendPaths
     public string ComicSubsPath { get; }
     public string ComicCustomSourcesPath { get; }
     public string ComicBaseOverridesPath { get; }
+    public string VerifyPath { get; }
+    public string VerifyPendingPath { get; }
+    public string OpdsCookiesPath { get; }
 
     public BackendPaths(string dataDir)
     {
@@ -29,6 +32,9 @@ public sealed class BackendPaths
         ComicSubsPath = Path.Combine(DataDir, "comic_subs.json");
         ComicCustomSourcesPath = Path.Combine(DataDir, "comic_sources_custom.json");
         ComicBaseOverridesPath = Path.Combine(DataDir, "comic_base_overrides.json");
+        VerifyPath = Path.Combine(DataDir, "verify_cookies.json");
+        VerifyPendingPath = Path.Combine(DataDir, "verify_pending.json");
+        OpdsCookiesPath = Path.Combine(DataDir, "opds_cookies.json");
         Directory.CreateDirectory(DataDir);
     }
 }
