@@ -34,6 +34,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # 自绘安装向导是 Tauri 2（Rust）外壳，构建机需要 Rust 工具链。
+      - uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: spike/csharp-webview2/installer/wizard/src-tauri -> target
+
       - name: Install Node dependencies
         env:
           ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
@@ -59,7 +67,7 @@ jobs:
 
       - name: Pack C# host installer
         shell: pwsh
-        run: ./spike/csharp-webview2/installer/pack.ps1
+        run: ./spike/csharp-webview2/installer/build-installer.ps1
 
       - name: Generate latest.yml and blockmap
         run: node scripts/make-update-info.mjs

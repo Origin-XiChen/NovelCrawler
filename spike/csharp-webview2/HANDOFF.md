@@ -133,7 +133,8 @@ powershell -File wizard-smoke.ps1 -SkipBuild    # 复用已有冒烟产物
 - **沙箱低完整性标签（本机特有）**：Qoder 会话给工作区树打了 `Mandatory Label\Low`（可继承），构建出的 exe 会带上它；Windows 用映像标签压低进程完整性，Low 进程写不了 `%LOCALAPPDATA%`/`%APPDATA%`，WebView2 初始化报 `拒绝访问 (os error 5)`（Tauri 表现为 `Failed to setup app`，进程直接退出、无窗口）。已确认与 Tauri 2.12.7/透明窗无关；`icacls <exe> /setintegritylevel M` 后立即正常。`pack.ps1`、`build-installer.ps1`、`wizard-smoke.ps1` 现在都会把产物提到 Medium（CI 无此标签，步骤无副作用）。换机/重开会话后若再次「构建成功但启动即崩」，先查 `icacls` 的 Mandatory Label。
 - 外框依赖 WebView2 Runtime；缺失时回退经典 NSIS UI（安装能力不受影响，但看不到自绘界面）。
 - Tauri 2.12.x 在部分环境有 `Failed to setup app` 报告（上游 issue #16587），本次已排除；若 CI/真机遇到同样日志，先按上一条件查完整性标签。
-- 发布链路尚未切换：CI（`release.yml` / `csharp-host.yml`）仍调用 `pack.ps1` 产出经典 NSIS。切到 `build-installer.ps1` 会改变安装包外壳（资产名不变），**需人类确认后再改 workflow**；`latest.yml`/`.blockmap` 仍由 `scripts/make-update-info.mjs` 生成，不需要变。
+- 发布链路已切换（2026-11-29，人类确认）：`release.yml` / `csharp-host.yml` 改为调用 `build-installer.ps1`，并新增 Rust 工具链 + `Swatinem/rust-cache`；资产名仍是 `NovelCrawler-Setup-X.Y.Z.exe`，`latest.yml`/`.blockmap` 仍由 `scripts/make-update-info.mjs` 生成。首次换成向导后 CI 会多出一次 Rust 编译（约 5–8 分钟，有缓存后更快）。
+- 旧 electron-updater 客户端（≤1.7.9）可能用 `--updated` 拉起新安装包：向导不把 `--updated` 当静默（与经典自研 NSIS 一致，会显示界面），`--force-run` 已识别；`/S`、`--silent` 为静默入口。
 - 更新器拉起新安装包：`UpdateService.Install()` → `HostForm.LaunchInstaller()` **无参数**启动下载的 exe（`UseShellExecute=true`），经典 NSIS 与自绘向导都会显示安装界面，语义一致，无「静默升级变交互」回归。若以后要静默升级，再在 `LaunchInstaller` 里传 `/S`。
 - 内层 NSIS 没有 `$COMMONAPPDATA` / `$COMMONPROGRAMS` 常量：ProgramData 用 `ReadEnvStr ... "PROGRAMDATA"`，公共程序目录用 `$COMMONSTARTMENU`；写错会让 makensis 报 `warning 6000` 并把对应比较变成空串。
 
