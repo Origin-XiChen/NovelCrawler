@@ -44,6 +44,20 @@ if (-not $ReuseStage) {
         -o $appOut
     if ($LASTEXITCODE -ne 0) { throw "dotnet publish 失败：$LASTEXITCODE" }
 
+    # CI runner 预装更高版本 SDK 时会盖过 global.json 之外的默认选择，曾用 SDK 11 发出缺 81 个文件的包（启动即崩 Accessibility）；
+    # 这里断言自包含发布关键文件齐全，杜绝残包进入安装器。
+    $required = @(
+        'NovelCrawler.exe', 'NovelCrawler.dll', 'NovelCrawler.Backend.dll',
+        'AngleSharp.dll', 'Microsoft.Web.WebView2.Core.dll'
+    )
+    if (-not $FrameworkDependent) {
+        $required += 'Accessibility.dll', 'System.Windows.Forms.dll', 'hostfxr.dll', 'Microsoft.AspNetCore.Mvc.Core.dll'
+    }
+    $missing = $required | Where-Object { -not (Test-Path (Join-Path $appOut $_)) }
+    if ($missing) {
+        throw "dotnet publish 产物缺少关键文件：$($missing -join ', ')（自包含发布不完整，检查 SDK 版本是否被 global.json 钉在 10.0.x）"
+    }
+
     Copy-Item (Join-Path $appOut '*') $payload -Recurse -Force
 
     $webSrc = Join-Path $repoRoot 'static'
