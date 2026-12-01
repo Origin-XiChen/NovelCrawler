@@ -185,8 +185,6 @@ interface EpubOnlineResponse {
   chapters?: { idx?: number; title?: string; volume?: string }[];
 }
 
-const TOC_WINDOW = 240;
-
 function stripHtml(html: string): string {
   if (!html) return '';
   const doc = new DOMParser().parseFromString(html, 'text/html');
@@ -258,6 +256,7 @@ export function ReaderPage() {
   const restoredKeyRef = useRef('');
   const ttsGenRef = useRef(0);
   const chapterMapRef = useRef<Record<string, number>>({});
+  const tocListRef = useRef<HTMLDivElement>(null);
   const loadedIdxRef = useRef(0);
   const progressKeyRef = useRef('');
   const metaRef = useRef<ReaderMeta | null>(null);
@@ -969,16 +968,21 @@ export function ReaderPage() {
   const tocItems = useMemo(() => {
     if (!meta) return [];
     const keyword = tocQuery.trim().toLowerCase();
-    if (keyword) {
-      return meta.chapters
-        .filter((item) => item.title.toLowerCase().includes(keyword) || String(item.idx) === keyword)
-        .slice(0, 300);
-    }
-    if (meta.chapters.length <= TOC_WINDOW) return meta.chapters;
-    const position = meta.chapters.findIndex((item) => item.idx === idx);
-    const start = Math.max(0, Math.min(meta.chapters.length - TOC_WINDOW, position - 80));
-    return meta.chapters.slice(start, start + TOC_WINDOW);
-  }, [idx, meta, tocQuery]);
+    if (!keyword) return meta.chapters;
+    return meta.chapters.filter(
+      (item) => item.title.toLowerCase().includes(keyword) || String(item.idx) === keyword,
+    );
+  }, [meta, tocQuery]);
+
+  useEffect(() => {
+    if (!tocOpen || tocQuery) return;
+    const list = tocListRef.current;
+    if (!list) return;
+    const timer = window.setTimeout(() => {
+      list.querySelector('.reader__toc-item.is-current')?.scrollIntoView({ block: 'center' });
+    }, 30);
+    return () => window.clearTimeout(timer);
+  }, [tocOpen, tocQuery, idx]);
 
   const liveChapterMap = useMemo(() => {
     const current = chapterMap[String(idx)];
@@ -1440,7 +1444,7 @@ export function ReaderPage() {
                 <X size={14} />
               </button>
             </div>
-            <div className="reader__toc-list">
+            <div className="reader__toc-list" ref={tocListRef}>
               {tocItems.map((item) => {
                 const fraction = normalizeFraction(liveChapterMap[String(item.idx)] ?? 0);
                 return (
@@ -1472,11 +1476,6 @@ export function ReaderPage() {
               })}
               {!tocItems.length ? <div className="reader__toc-empty">没有匹配的章节</div> : null}
             </div>
-            {meta && meta.chapters.length > tocItems.length && !tocQuery ? (
-              <div className="reader__toc-hint">
-                共 {meta.chapters.length} 章，仅显示当前附近章节；搜索章节名可定位全部。
-              </div>
-            ) : null}
           </aside>
         ) : null}
 

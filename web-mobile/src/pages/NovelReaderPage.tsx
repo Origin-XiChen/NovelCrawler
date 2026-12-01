@@ -408,12 +408,10 @@ export default function NovelReaderPage() {
   const tocItems = useMemo(() => {
     const chapters = meta?.chapters || [];
     const keyword = tocQuery.trim().toLowerCase();
-    if (!keyword) return chapters.slice(0, 500);
-    return chapters
-      .filter((item) =>
-        `${item.volume || ''} ${item.title || ''} ${item.idx}`.toLowerCase().includes(keyword),
-      )
-      .slice(0, 500);
+    if (!keyword) return chapters;
+    return chapters.filter((item) =>
+      `${item.volume || ''} ${item.title || ''} ${item.idx}`.toLowerCase().includes(keyword),
+    );
   }, [meta, tocQuery]);
 
   const fontFamily =
@@ -593,9 +591,6 @@ export default function NovelReaderPage() {
               })
             )}
           </div>
-          {(meta?.chapters?.length || 0) > 500 && (
-            <p className="toc-more">章节较多，仅显示前 500 章；用搜索可缩小范围</p>
-          )}
         </div>
       )}
 

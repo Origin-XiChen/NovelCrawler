@@ -1834,13 +1834,6 @@ a {
   color: var(--reader-muted);
 }
 
-.reader__toc-hint {
-  padding: 8px 12px;
-  border-top: 1px solid var(--reader-line);
-  font-size: var(--fs-caption);
-  color: var(--reader-muted);
-}
-
 .reader__main {
   flex: 1;
   min-width: 0;
