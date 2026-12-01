@@ -3,5 +3,5 @@
   "identifier": "default",
   "description": "NovelCrawler 安装向导的默认权限",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "core:window:allow-start-dragging"]
 }

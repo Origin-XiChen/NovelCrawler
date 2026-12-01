@@ -228,9 +228,65 @@ Function RunLegacyUninstaller
     DetailPrint "旧卸载程序不存在，跳过：$2"
     Return
   ${EndIf}
+  Call CleanTempUninstallerDirs
   DetailPrint "正在执行旧版本卸载程序…"
   ExecWait '$1' $4
   DetailPrint "旧卸载程序退出码：$4"
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; 清理历史卸载器遗留的 %TEMP%\~nsu*.tmp 工作目录。
+; NSIS 卸载器会在这些目录里放 Un*.exe 并可能因杀软占用删不干净，
+; 等待逻辑以"目录出现/消失"为准，遗留会误判为仍在运行，必须先清掉。
+; ---------------------------------------------------------------------------
+Function CleanTempUninstallerDirs
+  FindFirst $R4 $R5 "$TEMP\~nsu*"
+  ctu_loop:
+    StrCmp $R5 "" ctu_done
+    RMDir /r "$TEMP\$R5"
+    FindNext $R4 $R5
+    Goto ctu_loop
+  ctu_done:
+  FindClose $R4
+FunctionEnd
+
+; ---------------------------------------------------------------------------
+; NSIS 卸载器会把自身复制到 %TEMP% 后由原进程立即退出，ExecWait 等不到真正的删除动作；
+; 不等它结束就复制新文件时，旧卸载器的 RMDir /r 会把刚写入的文件删掉一部分
+; （曾致升级后缺 DLL 启动崩溃、首次安装报"未找到 exe"）。
+; 实测（2026-12-01）：复制目标是 $TEMP\~nsu*.tmp\Un*.exe（子目录），不是 $TEMP\Un_*.exe；
+; Defender 实时扫描下单文件删除可能拖到数十秒，等待上限放宽到 180 秒。
+; ---------------------------------------------------------------------------
+Function WaitLegacyUninstallFinished
+  StrCpy $R7 0
+  wl_loop:
+    IntOp $R7 $R7 + 1
+    StrCpy $R6 ""
+    FindFirst $R4 $R5 "$TEMP\~nsu*"
+    wl_scan:
+      StrCmp $R5 "" wl_scan_done
+      StrCpy $R6 "1"
+      FindNext $R4 $R5
+      Goto wl_scan
+    wl_scan_done:
+    FindClose $R4
+    FindFirst $R4 $R5 "$TEMP\Un_*.exe"
+    wl_scan2:
+      StrCmp $R5 "" wl_scan2_done
+      StrCpy $R6 "1"
+      FindNext $R4 $R5
+      Goto wl_scan2
+    wl_scan2_done:
+    FindClose $R4
+    ${If} ${FileExists} "$TEMP\Au_.exe"
+      StrCpy $R6 "1"
+    ${EndIf}
+    StrCmp $R6 "" wl_done
+    Sleep 300
+    IntCmp $R7 600 wl_timeout wl_loop wl_timeout
+  wl_timeout:
+    DetailPrint "旧卸载器未在等待时间内结束，继续安装。"
+  wl_done:
 FunctionEnd
 
 ; ---------------------------------------------------------------------------
@@ -343,12 +399,18 @@ Section "Install"
   StrCpy $R9 "uninstalling"
   Call WriteStage
   Call RunLegacyUninstaller
+  Call WaitLegacyUninstallFinished
   Call CleanLegacyFiles
 
   StrCpy $R9 "installing"
   Call WriteStage
   SetOutPath "$INSTDIR"
   File /r "_stage\payload\*"
+  ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"
+    DetailPrint "主程序缺失，重新写入安装文件…"
+    SetOutPath "$INSTDIR"
+    File /r "_stage\payload\*"
+  ${EndIf}
   WriteUninstaller "$INSTDIR\${UNINST_EXE}"
 
   ; 目录若像代码仓库（含 .git），不写接管标记：卸载时退化为只删本程序文件，
