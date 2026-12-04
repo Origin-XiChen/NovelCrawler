@@ -23,8 +23,9 @@ import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrar
 import {
   fetchCatalog,
   fetchEpubFile,
+  opdsBaseHost,
+  opdsFeeds,
   opdsSearchUrl,
-  OPDS_FEEDS,
   OPDS_UA,
   type OpdsEntry,
 } from '../lib/opds';
@@ -59,7 +60,9 @@ export default function SourcePage() {
   const navigate = useNavigate();
   const allowed = isDevOptionsEnabled();
   const library = useLocalLibrary();
-  const [feedKey, setFeedKey] = useState(OPDS_FEEDS[0].key);
+  const [feedKey, setFeedKey] = useState(() => opdsFeeds()[0].key);
+  const feeds = useMemo(() => opdsFeeds(), []);
+  const sourceHost = useMemo(() => opdsBaseHost(), []);
   const [entries, setEntries] = useState<OpdsEntry[]>([]);
   const [next, setNext] = useState('');
   const [loading, setLoading] = useState(true);
@@ -79,8 +82,8 @@ export default function SourcePage() {
 
   const currentUrl = useMemo(() => {
     if (activeSearch) return opdsSearchUrl(activeSearch);
-    return (OPDS_FEEDS.find((feed) => feed.key === feedKey) || OPDS_FEEDS[0]).url;
-  }, [activeSearch, feedKey]);
+    return (feeds.find((feed) => feed.key === feedKey) || feeds[0]).url;
+  }, [activeSearch, feedKey, feeds]);
 
   const shelfIds = useMemo(
     () => new Set(library.books.map((book) => book.id)),
@@ -253,7 +256,7 @@ export default function SourcePage() {
           <h1>
             轻小说源<em className="opds-beta">Beta</em>
           </h1>
-          <p>wol.moe · 在线阅读或下载后离线看</p>
+          <p>{sourceHost} · 在线阅读或下载后离线看</p>
         </div>
       </header>
 
@@ -288,7 +291,7 @@ export default function SourcePage() {
 
       {!activeSearch ? (
         <div className="segmented segmented--small">
-          {OPDS_FEEDS.map((feed) => (
+          {feeds.map((feed) => (
             <button
               key={feed.key}
               type="button"

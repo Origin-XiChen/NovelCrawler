@@ -168,6 +168,24 @@ export async function removeBookData(id: string): Promise<void> {
   await deleteFrom(STORE_SOURCES, id);
 }
 
+/** 清空本机全部离线数据(书/内容/进度/原始文件),开发者重置用。 */
+export async function clearAllLocalData(): Promise<void> {
+  zipCache.clear();
+  const db = await openDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(
+      [STORE_BOOKS, STORE_CHUNKS, STORE_PROGRESS, STORE_SOURCES],
+      'readwrite',
+    );
+    for (const store of [STORE_BOOKS, STORE_CHUNKS, STORE_PROGRESS, STORE_SOURCES]) {
+      tx.objectStore(store).clear();
+    }
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error || new Error('清空本地数据失败'));
+    tx.onabort = () => reject(tx.error || new Error('清空本地数据被中断'));
+  });
+}
+
 /** 本地导入时保留原始 EPUB/TXT,同步回电脑时上传的就是它 */
 export async function saveSource(id: string, data: Blob): Promise<void> {
   await run<IDBRequest>(STORE_SOURCES, 'readwrite', (s) => s.put({ id, data }));

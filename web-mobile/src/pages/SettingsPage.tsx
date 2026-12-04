@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  Activity,
   BookOpen,
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  Eraser,
   ImagePlus,
+  Link2,
   Loader2,
   LogOut,
   FlaskConical,
@@ -21,6 +24,7 @@ import {
 } from 'lucide-react';
 import { apiGet, apiPost, checkServer } from '../lib/api';
 import { useConfirm } from '../components/ConfirmDialog';
+import { BACKGROUND_DOWNLOAD_AVAILABLE } from '../lib/background-download';
 import {
   getActiveServer,
   getServers,
@@ -28,7 +32,7 @@ import {
   setActiveServer,
   touchServer,
 } from '../lib/connection';
-import { errorMessage, relativeTime } from '../lib/format';
+import { errorMessage, formatSize, relativeTime } from '../lib/format';
 import { compressBackground } from '../lib/image';
 import {
   currentAppVersion,
@@ -36,9 +40,31 @@ import {
   IS_NATIVE,
   openApkDownload,
 } from '../lib/native';
+import {
+  allBooks,
+  allProgress,
+  clearAllLocalData,
+  ensurePersistence,
+  removeBookData,
+  storageQuota,
+} from '../lib/offline/db';
+import { BUNDLE_VERSION } from '../lib/offline/localImport';
+import { announceLibraryChange } from '../lib/offline/useLibrary';
+import { getOpdsBase, isOpdsBaseCustom, opdsBaseHost, setOpdsBase } from '../lib/opds';
 import { clearProgress, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/progress';
 import { isDevOptionsEnabled, setDevOptionsEnabled } from '../lib/dev-options';
 import type { DeviceList, MobileDevice, ServerEntry } from '../lib/types';
+
+interface DevDiag {
+  shelf: number;
+  online: number;
+  onlineBytes: number;
+  progress: number;
+  used: number;
+  quota: number;
+  hasQuota: boolean;
+  persisted: boolean | null;
+}
 
 export default function SettingsPage() {
   const navigate = useNavigate();
@@ -63,10 +89,50 @@ export default function SettingsPage() {
   });
   // 开发者选项:开启后才显示内测功能入口
   const [devOptions, setDevOptions] = useState(() => isDevOptionsEnabled());
+  // 开发者选项:运行诊断与本地数据维护
+  const [diag, setDiag] = useState<DevDiag | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [opdsBaseInput, setOpdsBaseInput] = useState(() => getOpdsBase());
 
   useEffect(() => {
     void currentAppVersion().then(setAppVersion);
   }, []);
+
+  const refreshDiag = useCallback(async () => {
+    setDiagLoading(true);
+    try {
+      const [books, progresses, quota] = await Promise.all([
+        allBooks(),
+        allProgress(),
+        storageQuota(),
+      ]);
+      let persisted: boolean | null = null;
+      try {
+        persisted = (await navigator.storage?.persisted?.()) ?? null;
+      } catch {
+        persisted = null;
+      }
+      const online = books.filter((book) => book.origin === 'online');
+      setDiag({
+        shelf: books.length - online.length,
+        online: online.length,
+        onlineBytes: online.reduce((sum, book) => sum + (book.size || 0), 0),
+        progress: progresses.length,
+        used: quota ? quota.used : 0,
+        quota: quota ? quota.quota : 0,
+        hasQuota: Boolean(quota),
+        persisted,
+      });
+    } catch {
+      setDiag(null);
+    } finally {
+      setDiagLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (devOptions) void refreshDiag();
+  }, [devOptions, refreshDiag]);
 
   const loadDevices = useCallback(async () => {
     setDevicesLoading(true);
@@ -187,6 +253,92 @@ export default function SettingsPage() {
     }
     clearProgress(active.id);
     setNotice('已清除本机阅读进度。');
+  };
+
+  const saveOpdsBase = () => {
+    const value = opdsBaseInput.trim();
+    if (value && !/^https?:\/\/\S+$/i.test(value)) {
+      setNotice('OPDS 源地址需以 http:// 或 https:// 开头');
+      return;
+    }
+    setOpdsBase(value);
+    setOpdsBaseInput(getOpdsBase());
+    setNotice(value ? `已切换 OPDS 源：${opdsBaseHost()}` : '已恢复默认 OPDS 源（wol.moe）');
+  };
+
+  const resetOpdsBase = () => {
+    setOpdsBase('');
+    setOpdsBaseInput(getOpdsBase());
+    setNotice('已恢复默认 OPDS 源（wol.moe）');
+  };
+
+  const purgeOnlineCache = async () => {
+    if (!diag?.online) return;
+    if (
+      !(await confirm({
+        title: '清空在线阅读缓存？',
+        message: `${diag.online} 本缓存（${formatSize(diag.onlineBytes)}）将删除。书架里的离线书不受影响。`,
+        confirmText: '清空',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBusy('purge-online');
+    setNotice('');
+    try {
+      const books = await allBooks();
+      let removed = 0;
+      for (const book of books) {
+        if (book.origin === 'online') {
+          await removeBookData(book.id);
+          removed += 1;
+        }
+      }
+      announceLibraryChange();
+      setNotice(`已清空在线阅读缓存（${removed} 本）。`);
+      await refreshDiag();
+    } catch (cause) {
+      setNotice(errorMessage(cause));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const wipeLocalLibrary = async () => {
+    if (!diag || diag.shelf + diag.online === 0) return;
+    if (
+      !(await confirm({
+        title: '清空本机书库？',
+        message: `${diag.shelf + diag.online} 本书和阅读进度将全部删除，需要重新下载。电脑上的书籍不受影响。`,
+        confirmText: '全部清空',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
+    setBusy('wipe-library');
+    setNotice('');
+    try {
+      await clearAllLocalData();
+      announceLibraryChange();
+      setNotice('已清空本机书库，电脑上的书籍不受影响。');
+      await refreshDiag();
+    } catch (cause) {
+      setNotice(errorMessage(cause));
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const requestPersistence = async () => {
+    const ok = await ensurePersistence();
+    setNotice(
+      ok
+        ? '已获得持久存储，离线书不会被系统自动清理。'
+        : '系统未授予持久存储，离线书仍可能被系统清理。',
+    );
+    await refreshDiag();
   };
 
   const switchServer = async (server: ServerEntry) => {
@@ -624,20 +776,191 @@ export default function SettingsPage() {
             </span>
           </button>
           {devOptions && (
-            <button
-              type="button"
-              className="settings-item"
-              onClick={() => navigate('/source')}
-            >
-              <span className="settings-item__icon">
-                <BookOpen size={19} />
-              </span>
-              <span className="settings-item__main">
-                <b>轻小说源（OPDS · Beta）</b>
-                <em>手机独立下载 wol.moe 轻小说，下载后离线阅读</em>
-              </span>
-              <ChevronRight size={18} className="muted" />
-            </button>
+            <>
+              <button
+                type="button"
+                className="settings-item"
+                onClick={() => navigate('/source')}
+              >
+                <span className="settings-item__icon">
+                  <BookOpen size={19} />
+                </span>
+                <span className="settings-item__main">
+                  <b>轻小说源（OPDS · Beta）</b>
+                  <em>手机独立下载轻小说，下载后离线阅读</em>
+                </span>
+                <ChevronRight size={18} className="muted" />
+              </button>
+
+              <div className="settings-item settings-item--stack">
+                <div className="settings-item__row">
+                  <span className="settings-item__icon">
+                    <Link2 size={19} />
+                  </span>
+                  <span className="settings-item__main">
+                    <b>自定义 OPDS 源</b>
+                    <em>
+                      {isOpdsBaseCustom()
+                        ? `已自定义：${opdsBaseHost()}`
+                        : '默认 wol.moe，可改为同结构测试源'}
+                    </em>
+                  </span>
+                </div>
+                <div className="settings-dev-input">
+                  <input
+                    value={opdsBaseInput}
+                    onChange={(event) => setOpdsBaseInput(event.target.value)}
+                    placeholder="https://opds.wol.moe/zh_CN"
+                    spellCheck={false}
+                    autoCapitalize="off"
+                    autoCorrect="off"
+                    inputMode="url"
+                    aria-label="OPDS 源地址"
+                  />
+                  <button type="button" className="btn btn--primary btn--sm" onClick={saveOpdsBase}>
+                    保存
+                  </button>
+                </div>
+                {isOpdsBaseCustom() && (
+                  <button type="button" className="text-btn settings-dev-link" onClick={resetOpdsBase}>
+                    恢复默认（wol.moe）
+                  </button>
+                )}
+              </div>
+
+              <div className="settings-item settings-item--stack">
+                <div className="settings-item__row">
+                  <span className="settings-item__icon">
+                    <Activity size={19} />
+                  </span>
+                  <span className="settings-item__main">
+                    <b>运行诊断</b>
+                    <em>版本、存储与书库概况（只读）</em>
+                  </span>
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="刷新诊断"
+                    disabled={diagLoading}
+                    onClick={() => void refreshDiag()}
+                  >
+                    {diagLoading ? (
+                      <Loader2 size={16} className="spin" />
+                    ) : (
+                      <RefreshCw size={16} />
+                    )}
+                  </button>
+                </div>
+                <dl className="dev-diag">
+                  <div>
+                    <dt>应用</dt>
+                    <dd>
+                      v{appVersion} · {devChannel ? 'Dev' : '稳定'}通道
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>离线包协议</dt>
+                    <dd>v{BUNDLE_VERSION}</dd>
+                  </div>
+                  <div>
+                    <dt>运行环境</dt>
+                    <dd>
+                      {IS_NATIVE
+                        ? `原生 App · ${BACKGROUND_DOWNLOAD_AVAILABLE ? '后台下载可用' : '后台下载不可用'}`
+                        : '浏览器预览'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>本机书库</dt>
+                    <dd>
+                      {diag
+                        ? `${diag.shelf} 本 · 进度 ${diag.progress} 条`
+                        : diagLoading
+                          ? '读取中…'
+                          : '读取失败'}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>在线缓存</dt>
+                    <dd>{diag ? `${diag.online} 本 · ${formatSize(diag.onlineBytes)}` : '—'}</dd>
+                  </div>
+                  <div>
+                    <dt>存储占用</dt>
+                    <dd>
+                      {diag?.hasQuota
+                        ? `${formatSize(diag.used)} / ${formatSize(diag.quota)}`
+                        : '不可用'}
+                      {diag?.persisted === true
+                        ? ' · 已持久化'
+                        : diag?.persisted === false
+                          ? ' · 未持久化'
+                          : ''}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>OPDS 源</dt>
+                    <dd>{opdsBaseHost()}</dd>
+                  </div>
+                </dl>
+                {diag?.persisted === false && (
+                  <button
+                    type="button"
+                    className="text-btn settings-dev-link"
+                    onClick={() => void requestPersistence()}
+                  >
+                    申请持久存储（避免离线书被系统清理）
+                  </button>
+                )}
+              </div>
+
+              <button
+                type="button"
+                className="settings-item"
+                disabled={!diag?.online || busy === 'purge-online'}
+                onClick={() => void purgeOnlineCache()}
+              >
+                <span className="settings-item__icon">
+                  <Eraser size={19} />
+                </span>
+                <span className="settings-item__main">
+                  <b>清空在线阅读缓存</b>
+                  <em>
+                    {diag?.online
+                      ? `${diag.online} 本 · ${formatSize(diag.onlineBytes)}；在线阅读缓存不显示在书架`
+                      : '当前没有在线阅读缓存'}
+                  </em>
+                </span>
+                {busy === 'purge-online' ? (
+                  <Loader2 size={18} className="spin" />
+                ) : (
+                  <ChevronRight size={18} className="muted" />
+                )}
+              </button>
+
+              <button
+                type="button"
+                className="settings-item settings-item--danger"
+                disabled={busy === 'wipe-library' || !diag || diag.shelf + diag.online === 0}
+                onClick={() => void wipeLocalLibrary()}
+              >
+                <span className="settings-item__icon">
+                  <Trash2 size={19} />
+                </span>
+                <span className="settings-item__main">
+                  <b>清空本机书库</b>
+                  <em>
+                    {diag && diag.shelf + diag.online > 0
+                      ? `${diag.shelf + diag.online} 本书与阅读进度全部删除，需重新下载`
+                      : '书库为空'}
+                  </em>
+                </span>
+                {busy === 'wipe-library' ? (
+                  <Loader2 size={18} className="spin" />
+                ) : (
+                  <ChevronRight size={18} className="muted" />
+                )}
+              </button>
+            </>
           )}
         </div>
       </section>

@@ -4539,3 +4539,20 @@ select,
 @keyframes opds-fall {
   to { transform: translateY(26px); opacity: 0; }
 }
+
+/* ---- 开发者选项：自定义 OPDS 源 / 运行诊断 / 数据维护 ---- */
+.settings-dev-input{display:flex;gap:8px;width:100%}
+.settings-dev-input input{flex:1;min-width:0;padding:9px 12px;border-radius:10px;
+  border:1px solid var(--line);background:var(--surface-2);color:var(--text);
+  font-size:12px;font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+.settings-dev-input input:focus{outline:none;border-color:var(--accent)}
+.settings-dev-input .btn{flex:0 0 auto}
+.settings-dev-link{align-self:flex-start;padding:2px 0;font-size:12px;color:var(--accent)}
+.dev-diag{display:flex;flex-direction:column;width:100%;margin:0}
+.dev-diag>div{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+  padding:7px 0;border-top:1px dashed var(--line);font-size:12px;line-height:1.5}
+.dev-diag dt{flex:0 0 auto;color:var(--muted)}
+.dev-diag dd{margin:0;text-align:right;color:var(--text-2);overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums}
+.settings-item--danger .settings-item__main b{color:var(--danger)}
+.settings-item:disabled{opacity:.55;cursor:default}

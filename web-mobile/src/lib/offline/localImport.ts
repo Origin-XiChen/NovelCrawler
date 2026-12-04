@@ -6,7 +6,7 @@
 import JSZip from 'jszip';
 import { putBook, releaseZip, saveChunk, saveSource, type ChapterRef, type LocalBook } from './db';
 
-const BUNDLE_VERSION = 2;
+export const BUNDLE_VERSION = 2;
 
 /** 与 reading.ts 的 ASSET_RE 同一条规则 */
 const ASSET_RE = /\/api\/epub_asset\?[^"'()\s]*?[&?]path=([^"'()\s)]+)/g;

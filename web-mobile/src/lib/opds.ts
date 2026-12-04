@@ -8,7 +8,8 @@ import { IS_NATIVE } from './native';
 export const OPDS_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
-const BASE = 'https://opds.wol.moe/zh_CN';
+const DEFAULT_BASE = 'https://opds.wol.moe/zh_CN';
+const BASE_KEY = 'nc.opds.base';
 
 export interface OpdsFeed {
   key: string;
@@ -16,15 +17,56 @@ export interface OpdsFeed {
   url: string;
 }
 
-export const OPDS_FEEDS: OpdsFeed[] = [
-  { key: 'latest', label: '最新', url: `${BASE}/lastUpdate.xml` },
-  { key: 'month', label: '月榜', url: `${BASE}/monthVisit.xml` },
-  { key: 'all', label: '总榜', url: `${BASE}/allVisit.xml` },
-  { key: 'done', label: '完结', url: `${BASE}/fullFlag.xml` },
-];
+/** 开发者选项可覆盖目录源；未设置时用默认 wol.moe。 */
+export function getOpdsBase(): string {
+  try {
+    const custom = localStorage.getItem(BASE_KEY)?.trim();
+    if (custom) return custom.replace(/\/+$/, '');
+  } catch {
+    /* 隐私模式 */
+  }
+  return DEFAULT_BASE;
+}
+
+export function setOpdsBase(url: string): void {
+  try {
+    const normalized = url.trim().replace(/\/+$/, '');
+    if (!normalized || normalized === DEFAULT_BASE) localStorage.removeItem(BASE_KEY);
+    else localStorage.setItem(BASE_KEY, normalized);
+  } catch {
+    /* 隐私模式 */
+  }
+}
+
+export function isOpdsBaseCustom(): boolean {
+  try {
+    return Boolean(localStorage.getItem(BASE_KEY)?.trim());
+  } catch {
+    return false;
+  }
+}
+
+export function opdsBaseHost(): string {
+  const base = getOpdsBase();
+  try {
+    return new URL(base).host;
+  } catch {
+    return base;
+  }
+}
+
+export function opdsFeeds(): OpdsFeed[] {
+  const base = getOpdsBase();
+  return [
+    { key: 'latest', label: '最新', url: `${base}/lastUpdate.xml` },
+    { key: 'month', label: '月榜', url: `${base}/monthVisit.xml` },
+    { key: 'all', label: '总榜', url: `${base}/allVisit.xml` },
+    { key: 'done', label: '完结', url: `${base}/fullFlag.xml` },
+  ];
+}
 
 export function opdsSearchUrl(query: string): string {
-  return `${BASE}/search.opds?q=${encodeURIComponent(query)}`;
+  return `${getOpdsBase()}/search.opds?q=${encodeURIComponent(query)}`;
 }
 
 export interface OpdsEntry {
