@@ -1,17 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
   ChevronLeft,
   ChevronRight,
+  ImagePlus,
   List,
   Loader2,
   Minus,
   Plus,
+  RotateCcw,
   X,
 } from 'lucide-react';
 import { mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/format';
+import { compressBackground } from '../lib/image';
+import { IS_NATIVE } from '../lib/native';
+import { onVolumeKey, setVolumeKeysEnabled } from '../lib/volume-keys';
 import {
   localBook,
   localNovelSource,
@@ -82,6 +94,9 @@ export default function NovelReaderPage() {
   const [prefs, setPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [chapterMap, setChapterMap] = useState<Record<string, number>>({});
   const [scrollFraction, setScrollFraction] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
+  const [bgError, setBgError] = useState('');
 
   const scrollRef = useRef<HTMLElement>(null);
   const chapterRef = useRef(chapter);
@@ -93,10 +108,31 @@ export default function NovelReaderPage() {
   const pendingScrollRef = useRef(0);
   const scrollTimerRef = useRef(0);
   const scrollRafRef = useRef(0);
+  const prefsRef = useRef(prefs);
+  const loadingChapterRef = useRef(loadingChapter);
+  const tocOpenRef = useRef(tocOpen);
+  const settingsOpenRef = useRef(settingsOpen);
+  const scrollFractionRef = useRef(scrollFraction);
+  // 翻页模式的元素与测量结果
+  const pagerWindowRef = useRef<HTMLDivElement>(null);
+  const pagerTrackRef = useRef<HTMLDivElement>(null);
+  const pageWidthRef = useRef(0);
+  const pageIndexRef = useRef(0);
+  const pageCountRef = useRef(1);
+  const pagedChapterRef = useRef(-1);
+  const lastLayoutModeRef = useRef<'scroll' | 'page'>('scroll');
+  const bgInputRef = useRef<HTMLInputElement>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const suppressClickRef = useRef(0);
 
   chapterRef.current = chapter;
   metaRef.current = meta;
   sourceRef.current = source;
+  prefsRef.current = prefs;
+  loadingChapterRef.current = loadingChapter;
+  tocOpenRef.current = tocOpen;
+  settingsOpenRef.current = settingsOpen;
+  scrollFractionRef.current = scrollFraction;
 
   const total = meta?.chapters.length || 0;
   const currentTitle =
@@ -120,10 +156,16 @@ export default function NovelReaderPage() {
       })
     : 0;
 
-  const currentFraction = useCallback(
-    () => readRatio(scrollRef.current, Boolean(chapterDataRef.current)),
-    [],
-  );
+  const pageFraction = useCallback(() => {
+    const pages = pageCountRef.current;
+    if (pages <= 1) return 1;
+    return clampRatio(pageIndexRef.current / (pages - 1));
+  }, []);
+
+  const currentFraction = useCallback(() => {
+    if (prefsRef.current.mode === 'page') return pageFraction();
+    return readRatio(scrollRef.current, Boolean(chapterDataRef.current));
+  }, [pageFraction]);
 
   const rememberChapter = useCallback((index: number, fraction: number) => {
     if (!index) return;
@@ -263,6 +305,7 @@ export default function NovelReaderPage() {
         persist(savedScroll);
         requestAnimationFrame(() => {
           requestAnimationFrame(() => {
+            if (prefsRef.current.mode !== 'scroll') return;
             const element = scrollRef.current;
             if (!element) return;
             element.scrollTop = savedScroll * Math.max(0, element.scrollHeight - element.clientHeight);
@@ -298,27 +341,153 @@ export default function NovelReaderPage() {
   }, []);
 
   const goChapter = useCallback(
-    (index: number) => {
+    (index: number, opts?: { atEnd?: boolean }) => {
       const maximum = metaRef.current?.chapters.length || 0;
       if (index < 1 || index > maximum) return;
       setTocOpen(false);
       setChromeVisible(true);
       if (index === chapterRef.current) return;
       persist();
-      pendingScrollRef.current = 0;
+      pendingScrollRef.current = opts?.atEnd ? 1 : 0;
       setChapter(index);
     },
     [persist],
   );
 
+  /**
+   * 翻页模式的分页:内容用 CSS 多栏横向排开,每栏一页。
+   * target 省略时按"本章已分过页就保持当前比例、新章节用待恢复位置"处理。
+   * 也充当小窗/横竖屏切换时的重排入口 —— 字号不动,只重算列宽与页数。
+   */
+  const layoutPages = useCallback(
+    (target?: number) => {
+      if (prefsRef.current.mode !== 'page') return;
+      // 加载中/出错时没有正文可分页,别把"载入提示"当成一章记进度
+      if (!chapterDataRef.current) return;
+      const win = pagerWindowRef.current;
+      const track = pagerTrackRef.current;
+      if (!win || !track) return;
+      const width = win.clientWidth;
+      const height = win.clientHeight;
+      if (width < 40 || height < 40) return;
+      track.style.height = `${height}px`;
+      track.style.columnWidth = `${width}px`;
+      track.style.columnGap = '0px';
+      // 读 scrollWidth 会强制布局:必须先把列宽写进去,否则量到的是上一次的列数
+      const totalWidth = track.scrollWidth;
+      const pages = Math.max(1, Math.ceil((totalWidth - 2) / width));
+      let fraction: number;
+      if (target !== undefined) fraction = target;
+      else if (pagedChapterRef.current !== chapterRef.current) {
+        fraction = normalizeFraction(pendingScrollRef.current);
+      } else if (lastLayoutModeRef.current !== 'page') {
+        // 刚从滚动模式切过来:沿用当前滚动位置,而不是旧的分页页码
+        fraction = normalizeFraction(scrollFractionRef.current);
+      } else fraction = pageFraction();
+      pagedChapterRef.current = chapterRef.current;
+      lastLayoutModeRef.current = 'page';
+      const index =
+        pages <= 1 ? 0 : Math.min(pages - 1, Math.max(0, Math.round(fraction * (pages - 1))));
+      pageWidthRef.current = width;
+      pageCountRef.current = pages;
+      pageIndexRef.current = index;
+      setPageCount(pages);
+      setPageIndex(index);
+      track.style.transform = `translateX(${-index * width}px)`;
+      setScrollFraction(pages <= 1 ? 1 : clampRatio(index / (pages - 1)));
+    },
+    [pageFraction],
+  );
+
+  // 章节/字号/字体变化后重新分页;图片晚到、字体晚加载、窗口尺寸变化也补算
+  useEffect(() => {
+    if (prefs.mode !== 'page') return undefined;
+    const win = pagerWindowRef.current;
+    if (!win) return undefined;
+    let timer = 0;
+    const schedule = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => layoutPages(), 80);
+    };
+    layoutPages();
+    const track = pagerTrackRef.current;
+    const images = track ? Array.from(track.querySelectorAll('img')) : [];
+    for (const image of images) {
+      image.addEventListener('load', schedule);
+      image.addEventListener('error', schedule);
+    }
+    let observer: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(schedule);
+      observer.observe(win);
+    }
+    if (document.fonts) void document.fonts.ready.then(schedule).catch(() => undefined);
+    return () => {
+      window.clearTimeout(timer);
+      observer?.disconnect();
+      for (const image of images) {
+        image.removeEventListener('load', schedule);
+        image.removeEventListener('error', schedule);
+      }
+    };
+  }, [chapterData, layoutPages, prefs.family, prefs.fontSize, prefs.lineHeight, prefs.mode]);
+
+  // 翻页 → 滚动切换时,停回对应的滚动位置
+  useEffect(() => {
+    if (prefs.mode !== 'scroll') return undefined;
+    lastLayoutModeRef.current = 'scroll';
+    const element = scrollRef.current;
+    if (!element || !chapterDataRef.current) return undefined;
+    const fraction = normalizeFraction(scrollFractionRef.current);
+    const frame = requestAnimationFrame(() => {
+      element.scrollTop = fraction * Math.max(0, element.scrollHeight - element.clientHeight);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [prefs.mode]);
+
+  const flipPage = useCallback(
+    (delta: 1 | -1) => {
+      if (prefsRef.current.mode !== 'page') return;
+      if (loadingChapterRef.current || !chapterDataRef.current) return;
+      const pages = pageCountRef.current;
+      const next = pageIndexRef.current + delta;
+      if (next >= pages) {
+        goChapter(chapterRef.current + 1);
+        return;
+      }
+      if (next < 0) {
+        goChapter(chapterRef.current - 1, { atEnd: true });
+        return;
+      }
+      pageIndexRef.current = next;
+      setPageIndex(next);
+      const track = pagerTrackRef.current;
+      if (track && pageWidthRef.current) {
+        track.style.transform = `translateX(${-next * pageWidthRef.current}px)`;
+      }
+      const fraction = pages <= 1 ? 1 : clampRatio(next / (pages - 1));
+      setScrollFraction(fraction);
+      persist(fraction);
+    },
+    [goChapter, persist],
+  );
+  const flipPageRef = useRef(flipPage);
+  flipPageRef.current = flipPage;
+  const goChapterRef = useRef(goChapter);
+  goChapterRef.current = goChapter;
+
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        goChapter(chapterRef.current - 1);
+        if (prefsRef.current.mode === 'page') flipPageRef.current(-1);
+        else goChapterRef.current(chapterRef.current - 1);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        goChapter(chapterRef.current + 1);
+        if (prefsRef.current.mode === 'page') flipPageRef.current(1);
+        else goChapterRef.current(chapterRef.current + 1);
       } else if (event.key === 'Escape') {
         setTocOpen(false);
         setSettingsOpen(false);
@@ -326,7 +495,24 @@ export default function NovelReaderPage() {
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [goChapter]);
+  }, []);
+
+  // 音量键翻页:只在翻页模式开启时让原生层拦截音量键(见 VolumeKeysPlugin)
+  useEffect(() => {
+    const active = prefs.mode === 'page' && prefs.volumeTurn;
+    void setVolumeKeysEnabled(active);
+    return () => {
+      void setVolumeKeysEnabled(false);
+    };
+  }, [prefs.mode, prefs.volumeTurn]);
+
+  useEffect(() => {
+    if (prefs.mode !== 'page' || !prefs.volumeTurn) return undefined;
+    return onVolumeKey((event) => {
+      if (tocOpenRef.current || settingsOpenRef.current) return;
+      flipPageRef.current(event.direction === 'down' ? 1 : -1);
+    });
+  }, [prefs.mode, prefs.volumeTurn]);
 
   useEffect(() => {
     if (!tocOpen) return;
@@ -337,6 +523,7 @@ export default function NovelReaderPage() {
   }, [tocOpen]);
 
   const handleScroll = () => {
+    if (prefsRef.current.mode !== 'scroll') return;
     if (!scrollRafRef.current) {
       scrollRafRef.current = window.requestAnimationFrame(() => {
         scrollRafRef.current = 0;
@@ -360,7 +547,8 @@ export default function NovelReaderPage() {
   const handleArticleClick = (event: React.MouseEvent<HTMLElement>) => {
     const anchor = (event.target as HTMLElement).closest('a');
     if (!anchor) {
-      handleContentClick(event);
+      // 翻页模式的点按由外层分区处理(左/右翻页、中间呼出工具栏)
+      if (prefsRef.current.mode !== 'page') handleContentClick(event);
       return;
     }
     const marker = anchor.getAttribute('data-epub-chap');
@@ -382,12 +570,59 @@ export default function NovelReaderPage() {
     if (/^https?:/i.test(href)) window.open(href, '_blank', 'noopener,noreferrer');
   };
 
+  // 翻页手势:横向滑动翻页;轻点左/右 28% 区域翻页,中间呼出工具栏
+  const handlePagerTouchStart = (event: React.TouchEvent<HTMLDivElement>) => {
+    const touch = event.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handlePagerTouchEnd = (event: React.TouchEvent<HTMLDivElement>) => {
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!start) return;
+    const touch = event.changedTouches[0];
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) > 46 && Math.abs(dx) > Math.abs(dy) * 1.3) {
+      suppressClickRef.current = Date.now() + 400;
+      flipPageRef.current(dx < 0 ? 1 : -1);
+    }
+  };
+
+  const handlePagerClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (Date.now() < suppressClickRef.current) return;
+    const target = event.target as HTMLElement;
+    if (target.closest('a, button')) return;
+    if (window.getSelection()?.toString()) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    if (x < rect.width * 0.28) flipPageRef.current(-1);
+    else if (x > rect.width * 0.72) flipPageRef.current(1);
+    else setChromeVisible((value) => !value);
+  };
+
   const updatePrefs = (patch: Partial<ReaderPrefs>) => {
     setPrefs((previous) => {
       const next = { ...previous, ...patch };
       saveReaderPrefs(next);
       return next;
     });
+  };
+
+  const handlePickBackground = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked) return;
+    setBgError('');
+    try {
+      const data = await compressBackground(picked);
+      updatePrefs({ background: data });
+    } catch (cause) {
+      setBgError(errorMessage(cause));
+    }
   };
 
   const renderedHtml = useMemo(() => {
@@ -420,9 +655,67 @@ export default function NovelReaderPage() {
       : 'system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
 
   const backHref = source?.detailHref || (id ? '/shelf' : '/library');
+  const paged = prefs.mode === 'page';
+
+  const body = error ? (
+    <div className="reader-message">
+      <p>{error}</p>
+      {source && (
+        <button
+          type="button"
+          className="btn btn--primary"
+          onClick={() => setReloadToken((v) => v + 1)}
+        >
+          重试
+        </button>
+      )}
+    </div>
+  ) : loadingMeta || loadingChapter ? (
+    <div className="reader-message">
+      <Loader2 size={26} className="spin" />
+      <p>{loadingMeta ? '正在读取目录…' : '正在加载章节…'}</p>
+    </div>
+  ) : (
+    <article
+      className="reader-content"
+      style={{
+        fontSize: `${prefs.fontSize}px`,
+        lineHeight: prefs.lineHeight,
+        fontFamily,
+      }}
+      onClick={handleArticleClick}
+    >
+      <h1 className="reader-chapter-title">{chapterData?.title || currentTitle}</h1>
+      {source?.epub ? (
+        <div className="epub-body" dangerouslySetInnerHTML={{ __html: renderedHtml }} />
+      ) : (
+        <div className="txt-body">{textBody}</div>
+      )}
+      {chapter < total && (
+        <button
+          type="button"
+          className="reader-next-chapter"
+          onClick={() => goChapter(chapter + 1)}
+        >
+          下一章
+          <ChevronRight size={16} />
+        </button>
+      )}
+      <div className="reader-end">— 本章完 —</div>
+    </article>
+  );
 
   return (
-    <div className="reader" data-theme={prefs.theme}>
+    <div
+      className="reader"
+      data-theme={prefs.theme}
+      data-bg={prefs.background ? 'custom' : undefined}
+      style={
+        prefs.background
+          ? ({ '--reader-photo': `url("${prefs.background}")` } as CSSProperties)
+          : undefined
+      }
+    >
       <div className="reader-edge-progress">
         <i style={{ width: `${progressPercent}%` }} />
       </div>
@@ -461,55 +754,24 @@ export default function NovelReaderPage() {
         </button>
       </header>
 
-      <main ref={scrollRef} className="reader-scroll" onScroll={handleScroll}>
-        {error ? (
-          <div className="reader-message">
-            <p>{error}</p>
-            {source && (
-              <button
-                type="button"
-                className="btn btn--primary"
-                onClick={() => setReloadToken((v) => v + 1)}
-              >
-                重试
-              </button>
-            )}
+      {paged ? (
+        <div
+          className="reader-pager"
+          onTouchStart={handlePagerTouchStart}
+          onTouchEnd={handlePagerTouchEnd}
+          onClick={handlePagerClick}
+        >
+          <div className="reader-pager__window" ref={pagerWindowRef}>
+            <div className="reader-pager__track" ref={pagerTrackRef}>
+              {body}
+            </div>
           </div>
-        ) : loadingMeta || loadingChapter ? (
-          <div className="reader-message">
-            <Loader2 size={26} className="spin" />
-            <p>{loadingMeta ? '正在读取目录…' : '正在加载章节…'}</p>
-          </div>
-        ) : (
-          <article
-            className="reader-content"
-            style={{
-              fontSize: `${prefs.fontSize}px`,
-              lineHeight: prefs.lineHeight,
-              fontFamily,
-            }}
-            onClick={handleArticleClick}
-          >
-            <h1 className="reader-chapter-title">{chapterData?.title || currentTitle}</h1>
-            {source?.epub ? (
-              <div className="epub-body" dangerouslySetInnerHTML={{ __html: renderedHtml }} />
-            ) : (
-              <div className="txt-body">{textBody}</div>
-            )}
-            {chapter < total && (
-              <button
-                type="button"
-                className="reader-next-chapter"
-                onClick={() => goChapter(chapter + 1)}
-              >
-                下一章
-                <ChevronRight size={16} />
-              </button>
-            )}
-            <div className="reader-end">— 本章完 —</div>
-          </article>
-        )}
-      </main>
+        </div>
+      ) : (
+        <main ref={scrollRef} className="reader-scroll" onScroll={handleScroll}>
+          {body}
+        </main>
+      )}
 
       <footer className={`reader-bar reader-bottom${chromeVisible ? ' is-visible' : ''}`}>
         <button
@@ -523,6 +785,11 @@ export default function NovelReaderPage() {
         </button>
         <div className="reader-progress">
           <span title="总进度只统计从第 1 章起连续读过的部分，跳读不计入">
+            {paged && (
+              <>
+                第 {Math.min(pageIndex + 1, pageCount)}/{pageCount} 页 ·{' '}
+              </>
+            )}
             {chapter} / {total || '?'} · 总进度 {progressPercent}%
           </span>
           <div className="reader-progress__track">
@@ -659,6 +926,45 @@ export default function NovelReaderPage() {
               </div>
             </div>
 
+            <div className="setting-row">
+              <span>翻页方式</span>
+              <div className="segmented segmented--small">
+                <button
+                  type="button"
+                  className={prefs.mode === 'scroll' ? 'is-active' : ''}
+                  onClick={() => updatePrefs({ mode: 'scroll' })}
+                >
+                  滑动
+                </button>
+                <button
+                  type="button"
+                  className={prefs.mode === 'page' ? 'is-active' : ''}
+                  onClick={() => updatePrefs({ mode: 'page' })}
+                >
+                  翻页
+                </button>
+              </div>
+            </div>
+
+            <div className={`setting-row${paged ? '' : ' is-muted'}`}>
+              <span className="setting-label">
+                音量键翻页
+                <small>{paged ? '音量下=下一页，音量上=上一页' : '仅翻页模式可用'}</small>
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={prefs.volumeTurn && paged}
+                aria-label="音量键翻页"
+                disabled={!paged}
+                className={`switch${prefs.volumeTurn && paged ? ' is-on' : ''}`}
+                onClick={() => updatePrefs({ volumeTurn: !prefs.volumeTurn })}
+              >
+                <i />
+              </button>
+            </div>
+            {!IS_NATIVE && <p className="setting-hint">音量键翻页只在手机 App 内生效；网页版可用键盘左右键。</p>}
+
             <div className="setting-row setting-row--column">
               <span>纸张</span>
               <div className="theme-swatches">
@@ -674,6 +980,50 @@ export default function NovelReaderPage() {
                   </button>
                 ))}
               </div>
+            </div>
+
+            <div className="setting-row setting-row--column">
+              <span>阅读背景</span>
+              <div className="reader-bg">
+                <div
+                  className={`reader-bg__preview${prefs.background ? ' has-image' : ''}`}
+                  style={
+                    prefs.background
+                      ? { backgroundImage: `url("${prefs.background}")` }
+                      : undefined
+                  }
+                >
+                  {!prefs.background && <span>跟随纸张主题</span>}
+                </div>
+                <div className="reader-bg__actions">
+                  <button
+                    type="button"
+                    className="reader-file-btn"
+                    onClick={() => bgInputRef.current?.click()}
+                  >
+                    <ImagePlus size={14} />
+                    {prefs.background ? '更换图片' : '导入图片'}
+                  </button>
+                  {prefs.background && (
+                    <button
+                      type="button"
+                      className="reader-file-btn"
+                      onClick={() => updatePrefs({ background: '' })}
+                    >
+                      <RotateCcw size={14} />
+                      恢复默认
+                    </button>
+                  )}
+                </div>
+                <input
+                  ref={bgInputRef}
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={(event) => void handlePickBackground(event)}
+                />
+              </div>
+              {bgError && <p className="setting-hint setting-hint--error">{bgError}</p>}
             </div>
 
             <div className="setting-row">

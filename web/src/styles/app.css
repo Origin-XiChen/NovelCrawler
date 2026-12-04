@@ -2416,18 +2416,22 @@ a {
   display: none;
 }
 
-.comic-reader__bar .btn--ghost {
+/* 阅读器是固定深色底:主题里的 --surface-1 在浅色模式下是纯白,
+   不覆盖的话 .btn--ghost 会变成一块块白按钮,和深色界面非常割裂。 */
+.comic-reader .btn--ghost {
   border-color: rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.07);
   color: #e8e6e2;
+  box-shadow: none;
 }
 
-.comic-reader__bar .btn--ghost:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
+.comic-reader .btn--ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.13);
   border-color: rgba(255, 255, 255, 0.3);
   color: #fff;
 }
 
-.comic-reader__bar .btn.is-on {
+.comic-reader .btn.is-on {
   border-color: color-mix(in srgb, var(--primary) 60%, transparent);
   background: color-mix(in srgb, var(--primary) 22%, transparent);
   color: #fff;

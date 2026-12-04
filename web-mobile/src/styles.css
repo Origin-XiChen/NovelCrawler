@@ -1068,7 +1068,7 @@ img {
 .library-page {
   max-width: 760px;
   margin: 0 auto;
-  padding: calc(24px + var(--safe-top)) 16px 14px;
+  padding: calc(clamp(14px, 2.8vh, 24px) + var(--safe-top)) 16px 14px;
 }
 
 .library-header {
@@ -1497,7 +1497,7 @@ img {
   display: flex;
   align-items: center;
   gap: 16px;
-  margin: 10px 0 26px;
+  margin: 6px 0 clamp(14px, 2.6vh, 26px);
 }
 
 .detail-cover {
@@ -1695,6 +1695,8 @@ img {
   --reader-muted: #8b877d;
   --reader-line: rgba(43, 42, 38, 0.1);
   --reader-bar: rgba(247, 244, 238, 0.94);
+  /* 自定义背景图上盖一层纸色半透明遮罩,保证正文可读 */
+  --reader-photo-scrim: rgba(247, 244, 238, 0.58);
   position: fixed;
   inset: 0;
   display: flex;
@@ -1707,12 +1709,22 @@ img {
     color 0.2s ease;
 }
 
+.reader[data-bg="custom"] {
+  background-image:
+    linear-gradient(var(--reader-photo-scrim), var(--reader-photo-scrim)),
+    var(--reader-photo);
+  background-position: center;
+  background-size: cover;
+  background-repeat: no-repeat;
+}
+
 .reader[data-theme="eye"] {
   --reader-bg: #cfe7d2;
   --reader-text: #24362a;
   --reader-muted: #657a66;
   --reader-line: rgba(36, 54, 42, 0.12);
   --reader-bar: rgba(207, 231, 210, 0.94);
+  --reader-photo-scrim: rgba(207, 231, 210, 0.58);
 }
 
 .reader[data-theme="sepia"] {
@@ -1721,6 +1733,7 @@ img {
   --reader-muted: #8a785f;
   --reader-line: rgba(61, 49, 36, 0.13);
   --reader-bar: rgba(239, 223, 194, 0.94);
+  --reader-photo-scrim: rgba(239, 223, 194, 0.58);
 }
 
 .reader[data-theme="night"] {
@@ -1729,6 +1742,7 @@ img {
   --reader-muted: #7d7f83;
   --reader-line: rgba(255, 255, 255, 0.09);
   --reader-bar: rgba(21, 23, 28, 0.94);
+  --reader-photo-scrim: rgba(12, 14, 16, 0.72);
 }
 
 .reader-edge-progress {
@@ -1830,9 +1844,61 @@ img {
   flex: 1;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: calc(70px + var(--safe-top)) 0 calc(78px + var(--safe-bottom));
+  /* 上下留白避开悬浮工具栏;小窗/矮窗口用 vh 收窄,正文不被挤没 */
+  padding: calc(clamp(54px, 8.5vh, 70px) + var(--safe-top)) 0
+    calc(clamp(56px, 8.5vh, 78px) + var(--safe-bottom));
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
+}
+
+/* ---------- 翻页模式 ----------
+   正文横向排成多栏,每栏正好一屏宽,按页整栏平移。
+   列宽由 JS 按窗口实时测量(见 NovelReaderPage.layoutPages),
+   窗口变大小/转屏只重排列数,字号保持不变。 */
+
+.reader-pager {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  padding: calc(clamp(54px, 8.5vh, 70px) + var(--safe-top)) clamp(16px, 4.5vw, 30px)
+    calc(clamp(56px, 8.5vh, 78px) + var(--safe-bottom));
+  touch-action: pan-y;
+}
+
+.reader-pager__window {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.reader-pager__track {
+  width: 100%;
+  height: 100%;
+  column-fill: auto;
+  column-gap: 0;
+  transition: transform 0.16s ease;
+  will-change: transform;
+}
+
+.reader-pager__track .reader-content {
+  max-width: none;
+  margin: 0;
+  padding: 0;
+}
+
+.reader-pager .reader-chapter-title {
+  margin-top: 0;
+}
+
+.reader-pager .epub-body img {
+  width: auto;
+  max-width: 100%;
+  max-height: 62dvh;
+}
+
+.reader-pager .reader-message {
+  min-height: 100%;
 }
 
 .reader-content {
@@ -2117,7 +2183,7 @@ img {
 .reader-settings {
   width: 100%;
   max-width: 560px;
-  max-height: 86dvh;
+  max-height: 92dvh;
   overflow-y: auto;
   padding-bottom: var(--safe-bottom);
   border-radius: 22px 22px 0 0;
@@ -2135,7 +2201,7 @@ img {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 13px 17px;
+  padding: 11px 17px;
   border-top: 1px solid var(--reader-line);
   font-size: 13px;
 }
@@ -2144,6 +2210,82 @@ img {
   flex-direction: column;
   align-items: stretch;
   gap: 10px;
+}
+
+.setting-row.is-muted {
+  opacity: 0.55;
+}
+
+.setting-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.setting-label small {
+  color: var(--reader-muted);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.setting-hint {
+  margin: -2px 17px 10px;
+  color: var(--reader-muted);
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.setting-hint--error {
+  margin: 0;
+  color: #c0392b;
+}
+
+/* 自定义背景:缩略预览 + 导入/恢复按钮 */
+.reader-bg {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reader-bg__preview {
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 84px;
+  height: 56px;
+  overflow: hidden;
+  border: 1px solid var(--reader-line);
+  border-radius: 10px;
+  background: var(--reader-line);
+  background-position: center;
+  background-size: cover;
+  color: var(--reader-muted);
+  font-size: 9px;
+  text-align: center;
+}
+
+.reader-bg__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.reader-file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 12px;
+  border: 1px solid var(--reader-line);
+  border-radius: 10px;
+  background: var(--reader-bg);
+  color: var(--reader-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.reader-file-btn:active {
+  opacity: 0.72;
 }
 
 .stepper {
@@ -2544,7 +2686,7 @@ img {
 .settings-page {
   max-width: 720px;
   margin: 0 auto;
-  padding: calc(22px + var(--safe-top)) 16px 28px;
+  padding: calc(clamp(13px, 2.6vh, 22px) + var(--safe-top)) 16px 24px;
 }
 
 .settings-header {
@@ -2588,8 +2730,8 @@ img {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin: 18px 0 24px;
-  padding: 15px;
+  margin: clamp(10px, 2vh, 18px) 0 clamp(12px, 2.4vh, 24px);
+  padding: 13px 15px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
@@ -2657,7 +2799,7 @@ img {
 }
 
 .settings-section {
-  margin-bottom: 22px;
+  margin-bottom: clamp(14px, 2.4vh, 22px);
 }
 
 .settings-section__head {
@@ -2812,6 +2954,38 @@ img {
   white-space: nowrap;
 }
 
+/* 阅读偏好里有"设置项+预览"的堆叠布局 */
+.settings-item--stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+}
+
+.settings-item__row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  width: 100%;
+}
+
+.settings-bg-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.settings-bg-preview {
+  width: 100%;
+  height: 88px;
+  border-radius: 10px;
+  background-position: center;
+  background-size: cover;
+}
+
+.settings-note.is-error {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
 .server-row {
   display: flex;
   align-items: center;
@@ -2905,7 +3079,7 @@ img {
 .home-page {
   max-width: 760px;
   margin: 0 auto;
-  padding: calc(24px + var(--safe-top)) 16px 14px;
+  padding: calc(clamp(14px, 2.8vh, 24px) + var(--safe-top)) 16px 14px;
 }
 
 .home-header {
@@ -2979,7 +3153,7 @@ img {
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  margin: 24px 0 11px;
+  margin: clamp(14px, 2.6vh, 24px) 0 11px;
 }
 
 .home-section__head h2 {
@@ -3180,7 +3354,7 @@ img {
 .shelf-page {
   max-width: 760px;
   margin: 0 auto;
-  padding: calc(24px + var(--safe-top)) 16px 14px;
+  padding: calc(clamp(14px, 2.8vh, 24px) + var(--safe-top)) 16px 14px;
 }
 
 .shelf-header {
@@ -3745,7 +3919,7 @@ img {
 .sync-row__chapter{margin-top:2px;font-size:11.5px;color:var(--text-3);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 /* 同步管理页壳:与 library-page/settings-page 同一套边距,别再贴边 */
-.sync-page{max-width:760px;margin:0 auto;padding:calc(18px + var(--safe-top)) 16px calc(20px + var(--safe-bottom))}
+.sync-page{max-width:760px;margin:0 auto;padding:calc(clamp(12px, 2.4vh, 18px) + var(--safe-top)) 16px calc(20px + var(--safe-bottom))}
 .sync-page__head{display:flex;align-items:center;gap:10px;margin-bottom:14px}
 .sync-page__head h1{flex:1;margin:0;font-size:19px;font-weight:650}
 
@@ -3780,3 +3954,55 @@ img {
 .sync-row__tag.is-cover{background:#f0edf8;color:#5b4a8a}
 .sync-note{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:12px;color:var(--text-3)}
 .status-dot.is-wait{background:#e0a64a}
+
+/* ---------- 矮屏/小窗压缩:只差几行的内容不再需要滚动 ---------- */
+@media (max-height: 710px) {
+  .home-header h1,
+  .library-header h1,
+  .settings-header h1 {
+    font-size: 22px;
+  }
+
+  .detail-cover {
+    width: 92px;
+    height: 124px;
+  }
+
+  .detail-info h1 {
+    font-size: 19px;
+  }
+
+  .settings-empty {
+    padding: 16px 14px;
+  }
+
+  .home-empty {
+    padding: 18px 14px;
+  }
+
+  .reader-settings .setting-row {
+    padding: 9px 15px;
+  }
+}
+
+@media (max-height: 620px) {
+  .reader-bar {
+    font-size: 12px;
+  }
+
+  .reader-scroll,
+  .reader-pager {
+    padding-top: calc(48px + var(--safe-top));
+    padding-bottom: calc(50px + var(--safe-bottom));
+  }
+
+  .reader-top {
+    padding-top: calc(3px + var(--safe-top));
+    padding-bottom: 3px;
+  }
+
+  .reader-bottom {
+    padding-top: 4px;
+    padding-bottom: calc(4px + var(--safe-bottom));
+  }
+}

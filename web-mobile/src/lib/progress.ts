@@ -81,11 +81,19 @@ export function clearProgress(serverId?: string): void {
 
 export type ReaderTheme = 'paper' | 'eye' | 'sepia' | 'night';
 
+/** 翻页方式:整页翻(点击/滑动/音量键)或连续滚动 */
+export type ReaderMode = 'scroll' | 'page';
+
 export interface ReaderPrefs {
   fontSize: number;
   lineHeight: number;
   theme: ReaderTheme;
   family: 'serif' | 'sans';
+  mode: ReaderMode;
+  /** 翻页模式下用音量键翻页(仅 Android 原生壳可用) */
+  volumeTurn: boolean;
+  /** 自定义阅读背景,压缩后的 data URL;空串表示跟随主题 */
+  background: string;
 }
 
 const DEFAULT_PREFS: ReaderPrefs = {
@@ -93,6 +101,9 @@ const DEFAULT_PREFS: ReaderPrefs = {
   lineHeight: 1.8,
   theme: 'paper',
   family: 'serif',
+  mode: 'scroll',
+  volumeTurn: true,
+  background: '',
 };
 
 export function loadReaderPrefs(): ReaderPrefs {
@@ -106,6 +117,12 @@ export function loadReaderPrefs(): ReaderPrefs {
         ? (data.theme as ReaderTheme)
         : DEFAULT_PREFS.theme,
       family: data.family === 'sans' ? 'sans' : 'serif',
+      mode: data.mode === 'page' ? 'page' : 'scroll',
+      volumeTurn: data.volumeTurn !== false,
+      background:
+        typeof data.background === 'string' && data.background.startsWith('data:image/')
+          ? data.background
+          : '',
     };
   } catch {
     return { ...DEFAULT_PREFS };

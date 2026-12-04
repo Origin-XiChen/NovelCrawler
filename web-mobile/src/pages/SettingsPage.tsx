@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   BookOpen,
   ChevronRight,
   CircleAlert,
   CircleCheck,
+  ImagePlus,
   Loader2,
   LogOut,
   FlaskConical,
@@ -15,6 +16,7 @@ import {
   ShieldCheck,
   Smartphone,
   Trash2,
+  Volume2,
   Wifi,
 } from 'lucide-react';
 import { apiGet, apiPost, checkServer } from '../lib/api';
@@ -26,13 +28,14 @@ import {
   touchServer,
 } from '../lib/connection';
 import { errorMessage, relativeTime } from '../lib/format';
+import { compressBackground } from '../lib/image';
 import {
   currentAppVersion,
   fetchLatestApk,
   IS_NATIVE,
   openApkDownload,
 } from '../lib/native';
-import { clearProgress } from '../lib/progress';
+import { clearProgress, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/progress';
 import type { DeviceList, MobileDevice, ServerEntry } from '../lib/types';
 
 export default function SettingsPage() {
@@ -47,6 +50,10 @@ export default function SettingsPage() {
   const [testing, setTesting] = useState(false);
   const [appVersion, setAppVersion] = useState(__APP_VERSION__);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
+  // 阅读偏好与阅读器共用一份(localStorage),这里改了阅读器立即生效
+  const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
+  const [bgError, setBgError] = useState('');
+  const bgInputRef = useRef<HTMLInputElement>(null);
   // Dev 通道:开启后检查更新会包含预发布(prerelease)版本,方便内测
   const [devChannel, setDevChannel] = useState(() => {
     try { return localStorage.getItem('nc.dev.channel') === '1'; } catch { return false; }
@@ -108,6 +115,29 @@ export default function SettingsPage() {
       setNotice(`检查更新失败：${errorMessage(cause)}`);
     } finally {
       setCheckingUpdate(false);
+    }
+  };
+
+  const updateReaderPrefs = (patch: Partial<ReaderPrefs>) => {
+    setReaderPrefs((previous) => {
+      const next = { ...previous, ...patch };
+      saveReaderPrefs(next);
+      return next;
+    });
+  };
+
+  const pickReaderBackground = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const picked = input.files?.[0];
+    input.value = '';
+    if (!picked) return;
+    setBgError('');
+    try {
+      const data = await compressBackground(picked);
+      updateReaderPrefs({ background: data });
+      setNotice('已更换阅读背景，打开阅读器即可看到。');
+    } catch (cause) {
+      setBgError(errorMessage(cause));
     }
   };
 
@@ -339,6 +369,117 @@ export default function SettingsPage() {
           </div>
         </section>
       )}
+
+      <section className="settings-section">
+        <div className="settings-section__head">
+          <h2>阅读偏好</h2>
+          <span>阅读器里也能调</span>
+        </div>
+        <div className="settings-card">
+          <div className="settings-item">
+            <span className="settings-item__icon">
+              <BookOpen size={19} />
+            </span>
+            <span className="settings-item__main">
+              <b>翻页方式</b>
+              <em>
+                {readerPrefs.mode === 'page'
+                  ? '整页翻页：点两侧 / 横滑 / 音量键'
+                  : '连续滚动：上下滑动阅读'}
+              </em>
+            </span>
+            <div className="segmented segmented--small">
+              <button
+                type="button"
+                className={readerPrefs.mode === 'scroll' ? 'is-active' : ''}
+                onClick={() => updateReaderPrefs({ mode: 'scroll' })}
+              >
+                滑动
+              </button>
+              <button
+                type="button"
+                className={readerPrefs.mode === 'page' ? 'is-active' : ''}
+                onClick={() => updateReaderPrefs({ mode: 'page' })}
+              >
+                翻页
+              </button>
+            </div>
+          </div>
+          <div className="settings-item">
+            <span className="settings-item__icon">
+              <Volume2 size={19} />
+            </span>
+            <span className="settings-item__main">
+              <b>音量键翻页</b>
+              <em>
+                {readerPrefs.mode !== 'page'
+                  ? '切换到翻页模式后可用'
+                  : IS_NATIVE
+                    ? '音量下=下一页，音量上=上一页'
+                    : '只在手机 App 内生效'}
+              </em>
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={readerPrefs.volumeTurn && readerPrefs.mode === 'page'}
+              aria-label="音量键翻页"
+              disabled={readerPrefs.mode !== 'page'}
+              className={
+                readerPrefs.volumeTurn && readerPrefs.mode === 'page' ? 'switch is-on' : 'switch'
+              }
+              onClick={() => updateReaderPrefs({ volumeTurn: !readerPrefs.volumeTurn })}
+            >
+              <i />
+            </button>
+          </div>
+          <div className="settings-item settings-item--stack">
+            <div className="settings-item__row">
+              <span className="settings-item__icon">
+                <ImagePlus size={19} />
+              </span>
+              <span className="settings-item__main">
+                <b>阅读背景</b>
+                <em>{readerPrefs.background ? '已使用自定义图片背景' : '默认跟随纸张主题'}</em>
+              </span>
+              <div className="settings-bg-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => bgInputRef.current?.click()}
+                >
+                  {readerPrefs.background ? '更换' : '导入'}
+                </button>
+                {readerPrefs.background && (
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    aria-label="恢复默认背景"
+                    onClick={() => updateReaderPrefs({ background: '' })}
+                  >
+                    <RotateCcw size={14} />
+                  </button>
+                )}
+              </div>
+            </div>
+            {readerPrefs.background && (
+              <div
+                className="settings-bg-preview"
+                style={{ backgroundImage: `url("${readerPrefs.background}")` }}
+                aria-hidden="true"
+              />
+            )}
+            {bgError && <div className="settings-note is-error">{bgError}</div>}
+            <input
+              ref={bgInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(event) => void pickReaderBackground(event)}
+            />
+          </div>
+        </div>
+      </section>
 
       <section className="settings-section">
         <div className="settings-section__head">
