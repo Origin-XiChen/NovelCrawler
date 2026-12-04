@@ -116,14 +116,27 @@ export function OpdsPage() {
       toast('请输入关键词', 'error');
       return;
     }
-    const base = url.trim() || services[serviceIndex]?.url || DEFAULT_SERVICES[0].url;
-    const target = base.includes('{q}')
-      ? base.replace('{q}', encodeURIComponent(text))
-      : `${base.split('?')[0].replace(/\/+$/, '')}/search.opds?q=${encodeURIComponent(text)}`;
-    const resolved = await loadCatalog(target);
+    const source = url.trim() || services[serviceIndex]?.url || DEFAULT_SERVICES[0].url;
+    if (source.includes('{q}')) {
+      const resolved = await loadCatalog(source.replace('{q}', encodeURIComponent(text)));
+      if (resolved) {
+        setCrumbs([
+          { url: source.split('?')[0].replace(/\/search\.opds$/i, ''), title: '根目录' },
+          { url: resolved, title: `搜索：${text}` },
+        ]);
+      }
+      return;
+    }
+    // 连续搜索时 url 已经变成上一次的 search.opds 地址，直接用会拼出
+    // .../search.opds/search.opds 导致 404；搜索基址始终取目录根。
+    const root = (crumbs[0]?.url || source)
+      .split('?')[0]
+      .replace(/\/+$/, '')
+      .replace(/\/search\.opds$/i, '');
+    const resolved = await loadCatalog(`${root}/search.opds?q=${encodeURIComponent(text)}`);
     if (resolved) {
       setCrumbs([
-        { url: base.split('?')[0], title: '根目录' },
+        { url: root, title: '根目录' },
         { url: resolved, title: `搜索：${text}` },
       ]);
     }
