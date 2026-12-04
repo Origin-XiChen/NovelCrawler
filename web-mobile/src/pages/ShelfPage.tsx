@@ -15,6 +15,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import BookCover from '../components/BookCover';
+import { useConfirm } from '../components/ConfirmDialog';
 import { DownloadButton, LocalChip } from '../components/OfflineControls';
 import SkeletonList from '../components/SkeletonList';
 import { getActiveServer } from '../lib/connection';
@@ -50,6 +51,7 @@ interface ShelfGroup {
 
 export default function ShelfPage() {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [params] = useSearchParams();
   const server = getActiveServer();
   const link = useServerStatus();
@@ -205,9 +207,12 @@ export default function ShelfPage() {
         : `${group.book.total} 章`;
     const extra = group.chapters > 1 ? `（共 ${group.chapters} 个离线包）` : '';
     if (
-      !window.confirm(
-        `从手机删除《${group.title}》？\n占用 ${formatSize(group.size)} · ${detail}${extra}\n电脑上的原书不受影响。`,
-      )
+      !(await confirm({
+        title: `从手机删除《${group.title}》？`,
+        message: `占用 ${formatSize(group.size)} · ${detail}${extra}\n电脑上的原书不受影响。`,
+        confirmText: '删除',
+        danger: true,
+      }))
     ) {
       return;
     }
@@ -230,9 +235,12 @@ export default function ShelfPage() {
     const books = targets.reduce((sum, group) => sum + group.books.length, 0);
     const bytes = targets.reduce((sum, group) => sum + group.size, 0);
     if (
-      !window.confirm(
-        `删除选中的 ${targets.length} 本（共 ${books} 个离线包，${formatSize(bytes)}）？\n删除后需重新从电脑下载，电脑上的原书不受影响。`,
-      )
+      !(await confirm({
+        title: `删除选中的 ${targets.length} 本？`,
+        message: `共 ${books} 个离线包，${formatSize(bytes)}\n删除后需重新从电脑下载，电脑上的原书不受影响。`,
+        confirmText: '删除',
+        danger: true,
+      }))
     ) {
       return;
     }

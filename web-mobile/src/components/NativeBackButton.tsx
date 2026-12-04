@@ -11,6 +11,9 @@ export default function NativeBackButton() {
     let listener: { remove: () => Promise<void> } | null = null;
 
     void App.addListener('backButton', () => {
+      // 弹层（确认框/详情浮层）先接管返回键：关掉弹层而不是退页面
+      const vetoed = !window.dispatchEvent(new CustomEvent('nc-native-back', { cancelable: true }));
+      if (vetoed) return;
       const path = window.location.hash.replace(/^#/, '').split('?')[0] || '/';
       if (
         path.startsWith('/read/') ||

@@ -17,6 +17,7 @@ import {
 import { isDevOptionsEnabled } from '../lib/dev-options';
 import { formatSize } from '../lib/format';
 import { IS_NATIVE } from '../lib/native';
+import SkeletonList from '../components/SkeletonList';
 import { importLocalFile } from '../lib/offline/localImport';
 import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrary';
 import {
@@ -68,9 +69,13 @@ export default function SourcePage() {
   const [activeSearch, setActiveSearch] = useState('');
   const [status, setStatus] = useState<Record<string, DownloadState>>({});
   const [active, setActive] = useState<OpdsEntry | null>(null);
+  const [closing, setClosing] = useState(false);
   const [readingKey, setReadingKey] = useState('');
   const [readError, setReadError] = useState('');
   const requestSeq = useRef(0);
+  const closeTimer = useRef(0);
+
+  useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
   const currentUrl = useMemo(() => {
     if (activeSearch) return opdsSearchUrl(activeSearch);
@@ -126,9 +131,43 @@ export default function SourcePage() {
   };
 
   const openDetail = (entry: OpdsEntry) => {
+    window.clearTimeout(closeTimer.current);
+    setClosing(false);
     setReadError('');
     setActive(entry);
   };
+
+  /** 先播完退场动画再卸载，避免浮层瞬间消失 */
+  const closeSheet = useCallback(() => {
+    setClosing(true);
+    window.clearTimeout(closeTimer.current);
+    closeTimer.current = window.setTimeout(() => {
+      setActive(null);
+      setClosing(false);
+      setReadError('');
+    }, 170);
+  }, []);
+
+  // 浮层打开时：锁背景滚动，返回键/Esc 先关浮层
+  useEffect(() => {
+    if (!active) return;
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeSheet();
+    };
+    const onBack = (event: Event) => {
+      event.preventDefault();
+      closeSheet();
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('nc-native-back', onBack);
+    return () => {
+      document.body.style.overflow = previous;
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('nc-native-back', onBack);
+    };
+  }, [active, closeSheet]);
 
   const startDownload = async (entry: OpdsEntry) => {
     const key = entryKey(entry);
@@ -264,12 +303,7 @@ export default function SourcePage() {
         <p className="opds-result-hint">搜索「{activeSearch}」的结果</p>
       )}
 
-      {loading && (
-        <div className="opds-loading">
-          <Loader2 size={18} className="spin" />
-          正在加载目录…
-        </div>
-      )}
+      {loading && <SkeletonList rows={5} />}
 
       {!loading && error && (
         <div className="opds-error">
@@ -356,12 +390,12 @@ export default function SourcePage() {
 
       {active && (
         <div
-          className="opds-sheet-backdrop"
+          className={`opds-sheet-backdrop${closing ? ' is-closing' : ''}`}
           role="presentation"
-          onClick={() => setActive(null)}
+          onClick={closeSheet}
         >
           <div
-            className="opds-sheet"
+            className={`opds-sheet${closing ? ' is-closing' : ''}`}
             role="dialog"
             aria-modal="true"
             aria-label={active.title}
@@ -390,7 +424,7 @@ export default function SourcePage() {
                 type="button"
                 className="icon-btn"
                 aria-label="关闭"
-                onClick={() => setActive(null)}
+                onClick={closeSheet}
               >
                 <X size={20} />
               </button>

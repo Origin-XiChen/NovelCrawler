@@ -20,6 +20,7 @@ import {
   Wifi,
 } from 'lucide-react';
 import { apiGet, apiPost, checkServer } from '../lib/api';
+import { useConfirm } from '../components/ConfirmDialog';
 import {
   getActiveServer,
   getServers,
@@ -41,6 +42,7 @@ import type { DeviceList, MobileDevice, ServerEntry } from '../lib/types';
 
 export default function SettingsPage() {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [active] = useState<ServerEntry | null>(() => getActiveServer());
   const [servers, setServers] = useState<ServerEntry[]>(() => getServers());
   const [devices, setDevices] = useState<MobileDevice[]>([]);
@@ -145,7 +147,16 @@ export default function SettingsPage() {
   };
 
   const revokeDevice = async (device: MobileDevice) => {
-    if (!window.confirm(`撤销「${device.name}」的配对权限？该设备需要重新扫码才能使用。`)) return;
+    if (
+      !(await confirm({
+        title: `撤销「${device.name}」的配对权限？`,
+        message: '该设备需要重新扫码才能使用。',
+        confirmText: '撤销',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     setBusy(device.id);
     setNotice('');
     try {
@@ -162,9 +173,18 @@ export default function SettingsPage() {
     }
   };
 
-  const clearReadingProgress = () => {
+  const clearReadingProgress = async () => {
     if (!active) return;
-    if (!window.confirm('清除本机记录的所有阅读进度？电脑上的书籍不受影响。')) return;
+    if (
+      !(await confirm({
+        title: '清除本机阅读进度？',
+        message: '只影响这台手机的记录，电脑上的书籍不受影响。',
+        confirmText: '清除',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     clearProgress(active.id);
     setNotice('已清除本机阅读进度。');
   };
@@ -190,8 +210,17 @@ export default function SettingsPage() {
     }
   };
 
-  const deleteServer = (server: ServerEntry) => {
-    if (!window.confirm(`移除「${server.name}」的本机配对信息？`)) return;
+  const deleteServer = async (server: ServerEntry) => {
+    if (
+      !(await confirm({
+        title: `移除「${server.name}」的本机配对信息？`,
+        message: '重新连接需要再次扫码。',
+        confirmText: '移除',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     removeServer(server.id);
     setServers(getServers());
     setNotice('已移除本机配对信息。');
@@ -200,9 +229,12 @@ export default function SettingsPage() {
   const disconnect = async () => {
     if (!active) return;
     if (
-      !window.confirm(
-        `断开与「${active.name}」的连接？本机配对信息会清除，再次阅读需要重新扫码配对。`,
-      )
+      !(await confirm({
+        title: `断开与「${active.name}」的连接？`,
+        message: '本机配对信息会清除，再次阅读需要重新扫码配对。',
+        confirmText: '断开',
+        danger: true,
+      }))
     ) {
       return;
     }

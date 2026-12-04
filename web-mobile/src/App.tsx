@@ -10,6 +10,7 @@ import {
 import { RefreshCw } from 'lucide-react';
 import AppUpdateBanner from './components/AppUpdateBanner';
 import BottomNav from './components/BottomNav';
+import { ConfirmProvider } from './components/ConfirmDialog';
 import NativeBackButton from './components/NativeBackButton';
 import BookPage from './pages/BookPage';
 import ComicReaderPage from './pages/ComicReaderPage';
@@ -165,13 +166,14 @@ function Shell({ children }: { children: ReactNode }) {
 export default function App() {
   return (
     <HashRouter>
-      <NativeBackButton />
-      <PresenceWatcher />
-      <AppUpdateBanner />
-      <BackgroundDownloadRecovery />
-      <LocalSyncWatcher />
-      <UnauthorizedBridge />
-      <Routes>
+      <ConfirmProvider>
+        <NativeBackButton />
+        <PresenceWatcher />
+        <AppUpdateBanner />
+        <BackgroundDownloadRecovery />
+        <LocalSyncWatcher />
+        <UnauthorizedBridge />
+        <Routes>
         <Route path="/" element={<RootRedirect />} />
         <Route path="/connect" element={<ConnectPage />} />
         <Route path="/home" element={<Shell><HomePage /></Shell>} />
@@ -217,7 +219,8 @@ export default function App() {
           }
         />
         <Route path="*" element={<Navigate to="/" replace />} />
-      </Routes>
+        </Routes>
+      </ConfirmProvider>
     </HashRouter>
   );
 }

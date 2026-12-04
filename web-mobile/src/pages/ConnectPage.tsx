@@ -18,6 +18,7 @@ import {
   Zap,
 } from 'lucide-react';
 import ScannerModal from '../components/ScannerModal';
+import { useConfirm } from '../components/ConfirmDialog';
 import { checkServer, pickReachable, pingServer, pairServer } from '../lib/api';
 import {
   detectDeviceName,
@@ -83,6 +84,7 @@ function parseServerAddress(raw: string): string | null {
 
 export default function ConnectPage() {
   const navigate = useNavigate();
+  const confirm = useConfirm();
   const [searchParams] = useSearchParams();
   const [servers, setServers] = useState<ServerEntry[]>(() => getServers());
   const [method, setMethod] = useState<Method>('lan');
@@ -480,8 +482,17 @@ export default function ConnectPage() {
     setScanTarget(target);
   };
 
-  const deleteServer = (server: ServerEntry) => {
-    if (!window.confirm(`删除「${server.name}」的配对信息？`)) return;
+  const deleteServer = async (server: ServerEntry) => {
+    if (
+      !(await confirm({
+        title: `删除「${server.name}」的配对信息？`,
+        message: '重新连接需要再次扫码。',
+        confirmText: '删除',
+        danger: true,
+      }))
+    ) {
+      return;
+    }
     removeServer(server.id);
     setServers(getServers());
   };

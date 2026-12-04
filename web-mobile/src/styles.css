@@ -3866,17 +3866,18 @@ img {
   .novel-row,
   .library-row,
   .home-section,
-  .settings-section {
+  .settings-section,
+  .opds-item {
     animation: row-in 0.24s ease-out both;
   }
 
-  .shelf-row:nth-child(2), .sync-row:nth-child(2), .novel-row:nth-child(2), .library-row:nth-child(2) { animation-delay: 0.02s; }
-  .shelf-row:nth-child(3), .sync-row:nth-child(3), .novel-row:nth-child(3), .library-row:nth-child(3) { animation-delay: 0.04s; }
-  .shelf-row:nth-child(4), .sync-row:nth-child(4), .novel-row:nth-child(4), .library-row:nth-child(4) { animation-delay: 0.06s; }
-  .shelf-row:nth-child(5), .sync-row:nth-child(5), .novel-row:nth-child(5), .library-row:nth-child(5) { animation-delay: 0.08s; }
-  .shelf-row:nth-child(6), .sync-row:nth-child(6), .novel-row:nth-child(6), .library-row:nth-child(6) { animation-delay: 0.10s; }
-  .shelf-row:nth-child(7), .sync-row:nth-child(7), .novel-row:nth-child(7), .library-row:nth-child(7) { animation-delay: 0.12s; }
-  .shelf-row:nth-child(8), .sync-row:nth-child(8), .novel-row:nth-child(8), .library-row:nth-child(8) { animation-delay: 0.14s; }
+  .shelf-row:nth-child(2), .sync-row:nth-child(2), .novel-row:nth-child(2), .library-row:nth-child(2), .opds-item:nth-child(2) { animation-delay: 0.02s; }
+  .shelf-row:nth-child(3), .sync-row:nth-child(3), .novel-row:nth-child(3), .library-row:nth-child(3), .opds-item:nth-child(3) { animation-delay: 0.04s; }
+  .shelf-row:nth-child(4), .sync-row:nth-child(4), .novel-row:nth-child(4), .library-row:nth-child(4), .opds-item:nth-child(4) { animation-delay: 0.06s; }
+  .shelf-row:nth-child(5), .sync-row:nth-child(5), .novel-row:nth-child(5), .library-row:nth-child(5), .opds-item:nth-child(5) { animation-delay: 0.08s; }
+  .shelf-row:nth-child(6), .sync-row:nth-child(6), .novel-row:nth-child(6), .library-row:nth-child(6), .opds-item:nth-child(6) { animation-delay: 0.10s; }
+  .shelf-row:nth-child(7), .sync-row:nth-child(7), .novel-row:nth-child(7), .library-row:nth-child(7), .opds-item:nth-child(7) { animation-delay: 0.12s; }
+  .shelf-row:nth-child(8), .sync-row:nth-child(8), .novel-row:nth-child(8), .library-row:nth-child(8), .opds-item:nth-child(8) { animation-delay: 0.14s; }
 }
 
 /* 按压反馈：所有可点卡片/按钮统一，给手感 */
@@ -4394,4 +4395,147 @@ img {
   font-size: 13px;
   line-height: 1.7;
   white-space: pre-line;
+}
+
+/* ==================== 交互细节（1.7.14-dev.2：去原生弹窗 + 手感统一） ==================== */
+
+/* 消除移动端点击延迟与双击缩放，按钮响应更跟手 */
+button,
+a,
+input,
+textarea,
+select,
+[role="button"] {
+  touch-action: manipulation;
+}
+
+/* 底部导航按压反馈 */
+.bottom-nav__icon {
+  transition: background 0.18s ease, transform 0.16s ease;
+}
+
+.bottom-nav__item:active .bottom-nav__icon {
+  transform: scale(0.88);
+}
+
+/* 设置页服务器行 / 提示条按压反馈 */
+.server-row__main,
+.settings-add-server {
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.server-row__main:active {
+  transform: scale(0.99);
+  opacity: 0.92;
+}
+
+.text-btn:active {
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  /* 提示条出现时轻微下滑，别硬切 */
+  @keyframes banner-in {
+    from { opacity: 0; transform: translateY(-4px); }
+  }
+  .banner,
+  .opds-note,
+  .opds-error {
+    animation: banner-in 0.2s ease-out;
+  }
+
+  /* 扫码页淡入 */
+  @keyframes scanner-in {
+    from { opacity: 0; transform: scale(1.015); }
+  }
+  .scanner {
+    animation: scanner-in 0.22s ease-out;
+  }
+}
+
+/* ---- 通用确认弹层（替代 window.confirm） ---- */
+.confirm-backdrop {
+  position: fixed;
+  z-index: 90;
+  display: flex;
+  align-items: flex-end;
+  inset: 0;
+  background: rgba(12, 14, 18, 0.48);
+  animation: confirm-fade 0.18s ease;
+}
+
+.confirm-backdrop.is-closing {
+  animation: confirm-fade-out 0.16s ease forwards;
+}
+
+.confirm-sheet {
+  width: 100%;
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 20px 18px calc(16px + env(safe-area-inset-bottom, 0px));
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  animation: confirm-rise 0.24s cubic-bezier(0.22, 0.9, 0.32, 1);
+}
+
+.confirm-sheet.is-closing {
+  animation: confirm-fall 0.16s ease forwards;
+}
+
+@keyframes confirm-fade {
+  from { opacity: 0; }
+}
+
+@keyframes confirm-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes confirm-rise {
+  from { transform: translateY(28px); opacity: 0.5; }
+}
+
+@keyframes confirm-fall {
+  to { transform: translateY(24px); opacity: 0; }
+}
+
+.confirm-sheet__title {
+  margin: 0;
+  font-size: 16.5px;
+  line-height: 1.45;
+}
+
+.confirm-sheet__message {
+  margin: 8px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.65;
+  white-space: pre-line;
+}
+
+.confirm-sheet__actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.confirm-sheet__actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+/* ---- OPDS 详情浮层退场 ---- */
+.opds-sheet-backdrop.is-closing {
+  animation: opds-fade-out 0.16s ease forwards;
+}
+
+.opds-sheet.is-closing {
+  animation: opds-fall 0.16s ease forwards;
+}
+
+@keyframes opds-fade-out {
+  to { opacity: 0; }
+}
+
+@keyframes opds-fall {
+  to { transform: translateY(26px); opacity: 0; }
 }
