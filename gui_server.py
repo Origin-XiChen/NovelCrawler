@@ -726,9 +726,10 @@ def _run_download(task_id: str, book: Book, opts: dict) -> None:
 def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server") -> None:
     """OPDS EPUB 后台下载。
 
-    mode="server":等待 opds.wol.moe 服务端生成(无限轮询,无进度,5+ 分钟)。
-                  轮询超过 5 次(约 2.5 分钟)后置 slow_warn=True,前端气泡闪红提醒,
-                  用户可点进详情切换为本地直抓。
+    mode="server":轮询 opds.wol.moe 等待服务端生成(无进度)。
+                  服务端 4xx/5xx、生成过慢(约 3.5 分钟)或超时时,
+                  只要能解析出 wenku8 书 ID 就自动转本地直抓;否则报错。
+                  轮询 5 次(约 2.5 分钟)后置 slow_warn,前端气泡闪红提醒可手动切换。
     mode="local":从 wenku8 主站本地直抓,真实进度(第 N/330 章),约 1-2 分钟。
     """
     import requests as _rq
@@ -776,6 +777,18 @@ def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server")
             _covers.ensure_cover(path, t.get("cover", ""))
         except Exception:  # noqa: BLE001
             pass
+
+    def try_local_fallback(reason: str) -> bool:
+        """服务端模式失败/过慢时,链接能解析出 wenku8 书 ID 就自动转本地直抓。"""
+        from novel import wenku8 as _w8
+        if not _w8.extract_book_id(url):
+            return False
+        log(f"⚠ {reason},自动切换为本地直抓(约 1-2 分钟)…")
+        t["mode"] = "local"
+        t.pop("slow_warn", None)
+        t["indeterminate"] = False
+        _run_opds_download(task_id, url, title, "local")
+        return True
 
     # ============ 本地直抓模式 ============
     if mode == "local":
@@ -838,9 +851,12 @@ def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server")
     start_ts = time.time()
     poll_count = 0
     SLOW_WARN_AFTER = 5  # 轮询超过 5 次(约 2.5 分钟)提醒可切本地直抓
+    AUTO_LOCAL_AFTER = 8  # 轮询 8 次(约 3.5 分钟)仍未生成完则自动转本地直抓
     while t.get("state") != "cancelled":
         # 服务端生成超时上限:超时置错退出,避免无限占线程(只能靠用户取消)
         if time.time() - start_ts > MAX_WAIT:
+            if try_local_fallback(f"服务端生成超时(已等 {int(time.time()-start_ts)}s)"):
+                return
             err = (f"服务端生成超时(已等 {int(time.time()-start_ts)}s),"
                    f"请改用【本地直抓】模式重试(更快,约 1-2 分钟)")
             t["error"] = err
@@ -883,6 +899,8 @@ def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server")
                 finalize_success(path, len(r.content))
                 return
             if r.status_code in (401, 403):
+                if try_local_fallback(f"服务端返回 HTTP {r.status_code}"):
+                    return
                 try:
                     from novel.verify import add_pending
                     add_pending(url, "OPDS " + title[:20])
@@ -900,6 +918,8 @@ def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server")
             elif 200 <= r.status_code < 300:
                 log(f"  HTTP {r.status_code},但内容非 EPUB 格式({len(r.content)} 字节),继续检查")
             elif 400 <= r.status_code < 600:
+                if try_local_fallback(f"服务端异常 HTTP {r.status_code}"):
+                    return
                 err_msg = f"服务端异常 HTTP {r.status_code}(已检查 {poll_count} 次,已等 {int(time.time()-start_ts)}s),请稍后重试"
                 t["error"] = err_msg
                 t["state"] = "error"
@@ -912,6 +932,10 @@ def _run_opds_download(task_id: str, url: str, title: str, mode: str = "server")
                 log(f"  HTTP {r.status_code},继续检查")
         except Exception as exc:  # noqa: BLE001
             log(f"  请求异常: {type(exc).__name__}: {str(exc)[:80]},继续检查")
+        # 生成过慢:不再死等,超过阈值自动转本地直抓
+        if poll_count >= AUTO_LOCAL_AFTER:
+            if try_local_fallback(f"服务端仍未生成完毕(已等 {int(time.time()-start_ts)}s)"):
+                return
         if t.get("state") == "cancelled":
             log("已取消")
             return
