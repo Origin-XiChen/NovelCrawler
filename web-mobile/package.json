@@ -1,6 +1,6 @@
 {
   "name": "@novelcrawler/mobile",
-  "version": "1.7.14-dev.5",
+  "version": "1.7.14",
   "private": true,
   "type": "module",
   "scripts": {
