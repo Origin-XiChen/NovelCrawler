@@ -133,6 +133,13 @@ internal sealed class StartupContext : ApplicationContext
             return configured;
         }
 
+        // 与 Python 时代对齐：默认固定 8899。二维码、已配对手机保存的地址、防火墙端口规则与隧道目标
+        // 都按它配置；快捷方式不带 --port，随机端口会让这些全部失配（升级后手机永远连不上）。
+        for (var candidate = DefaultPort; candidate < DefaultPort + PortFallbackCount; candidate++)
+        {
+            if (IsPortFree(candidate)) return candidate;
+        }
+
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         try
@@ -142,6 +149,24 @@ internal sealed class StartupContext : ApplicationContext
         finally
         {
             listener.Stop();
+        }
+    }
+
+    private const int DefaultPort = 8899;
+    private const int PortFallbackCount = 10;
+
+    private static bool IsPortFree(int port)
+    {
+        try
+        {
+            var listener = new TcpListener(IPAddress.Any, port);
+            listener.Start();
+            listener.Stop();
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
         }
     }
 

@@ -94,6 +94,9 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
+; 本次安装是否真的执行过旧卸载程序：没执行过就绝不能进入等待循环（见 WaitLegacyUninstallFinished）。
+Var LegacyUninstallerRan
+
 ; ---------------------------------------------------------------------------
 ; 旧安装目录探测：只认「卸载器确实存在」的记录，避免被指向已删除目录的过期条目带偏。
 ; ---------------------------------------------------------------------------
@@ -230,6 +233,7 @@ Function RunLegacyUninstaller
   ${EndIf}
   Call CleanTempUninstallerDirs
   DetailPrint "正在执行旧版本卸载程序…"
+  StrCpy $LegacyUninstallerRan "1"
   ExecWait '$1' $4
   DetailPrint "旧卸载程序退出码：$4"
 FunctionEnd
@@ -256,8 +260,11 @@ FunctionEnd
 ; （曾致升级后缺 DLL 启动崩溃、首次安装报"未找到 exe"）。
 ; 实测（2026-12-01）：复制目标是 $TEMP\~nsu*.tmp\Un*.exe（子目录），不是 $TEMP\Un_*.exe；
 ; Defender 实时扫描下单文件删除可能拖到数十秒，等待上限放宽到 180 秒。
+; 注意：只有本次真的执行过旧卸载器才等待。全新安装时 %TEMP% 里若有陈旧的 ~nsu* 目录，
+; 宽泛匹配会让安装白白空转（曾整体拖长到 3 分钟），这是"安装很久"的主要来源。
 ; ---------------------------------------------------------------------------
 Function WaitLegacyUninstallFinished
+  StrCmp $LegacyUninstallerRan "1" 0 wl_done
   StrCpy $R7 0
   wl_loop:
     IntOp $R7 $R7 + 1
@@ -270,17 +277,6 @@ Function WaitLegacyUninstallFinished
       Goto wl_scan
     wl_scan_done:
     FindClose $R4
-    FindFirst $R4 $R5 "$TEMP\Un_*.exe"
-    wl_scan2:
-      StrCmp $R5 "" wl_scan2_done
-      StrCpy $R6 "1"
-      FindNext $R4 $R5
-      Goto wl_scan2
-    wl_scan2_done:
-    FindClose $R4
-    ${If} ${FileExists} "$TEMP\Au_.exe"
-      StrCpy $R6 "1"
-    ${EndIf}
     StrCmp $R6 "" wl_done
     Sleep 300
     IntCmp $R7 600 wl_timeout wl_loop wl_timeout
@@ -398,20 +394,30 @@ Section "Install"
 
   StrCpy $R9 "uninstalling"
   Call WriteStage
+  StrCpy $LegacyUninstallerRan "0"
   Call RunLegacyUninstaller
   Call WaitLegacyUninstallFinished
   Call CleanLegacyFiles
 
-  StrCpy $R9 "installing"
+  ; 分块解压并写进度："installing:N" 由自绘向导映射到进度条。
+  StrCpy $R9 "installing:10"
   Call WriteStage
   SetOutPath "$INSTDIR"
-  File /r "_stage\payload\*"
+  File /r /x web /x icon "_stage\payload\*"
+  StrCpy $R9 "installing:55"
+  Call WriteStage
+  File /r "_stage\payload\web\*"
+  StrCpy $R9 "installing:82"
+  Call WriteStage
+  File /r "_stage\payload\icon\*"
   ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"
     DetailPrint "主程序缺失，重新写入安装文件…"
     SetOutPath "$INSTDIR"
     File /r "_stage\payload\*"
   ${EndIf}
   WriteUninstaller "$INSTDIR\${UNINST_EXE}"
+  StrCpy $R9 "installing:92"
+  Call WriteStage
 
   ; 目录若像代码仓库（含 .git），不写接管标记：卸载时退化为只删本程序文件，
   ; 避免用户把应用装进工作区后被卸载器整体删除。

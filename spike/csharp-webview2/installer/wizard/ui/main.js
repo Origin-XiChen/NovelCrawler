@@ -11,6 +11,9 @@
   const pathInput = $('pathInput');
   const status = $('status');
   const statusText = $('statusText');
+  const statusMeta = $('statusMeta');
+  const statusBar = status ? status.querySelector('.status-bar') : null;
+  const statusBarFill = statusBar ? statusBar.firstElementChild : null;
   const versionText = $('version');
   const optShortcut = $('optShortcut');
   const optStartMenu = $('optStartMenu');
@@ -34,6 +37,48 @@
   let installPath = '';
   let installing = false;
   let finished = false;
+  let currentPercent = 0;
+  let creepCeiling = 0;
+  let elapsedTimer = 0;
+
+  // 内层 NSIS 只在解压阶段写真实百分比（installing:N），其余阶段按权重折算。
+  const stageWeights = {
+    preparing: 2,
+    stopping: 4,
+    uninstalling: 7,
+    installing: 10,
+    configuring: 94,
+    done: 99,
+  };
+
+  function setPercent(value) {
+    const target = Math.max(0, Math.min(100, Math.round(value)));
+    if (target > currentPercent) currentPercent = target;
+    if (!statusBar || !statusBarFill) return;
+    statusBar.classList.add('determinate');
+    statusBarFill.style.width = `${currentPercent}%`;
+  }
+
+  function startElapsed() {
+    stopElapsed();
+    const startedAt = Date.now();
+    const update = () => {
+      const seconds = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+      if (statusMeta) statusMeta.textContent = `已用 ${seconds} 秒 · 通常需要 1~2 分钟`;
+      // 解压大文件期间没有新百分比时缓慢爬升，避免进度条长时间静止。
+      if (installing && creepCeiling > currentPercent) setPercent(currentPercent + 1);
+    };
+    update();
+    elapsedTimer = window.setInterval(update, 1000);
+  }
+
+  function stopElapsed() {
+    if (elapsedTimer) {
+      window.clearInterval(elapsedTimer);
+      elapsedTimer = 0;
+    }
+    if (statusMeta) statusMeta.textContent = '';
+  }
 
   function setMenu(open) {
     menu.hidden = !open;
@@ -177,13 +222,27 @@
     browseBtn.disabled = true;
     cancelBtn.disabled = true;
     closeBtn.disabled = true;
+    currentPercent = 0;
+    creepCeiling = 0;
+    if (statusBar) statusBar.classList.remove('determinate');
     setStatus('running', '正在准备安装包…');
+    setPercent(stageWeights.preparing);
+    startElapsed();
 
     let unlisten = null;
     try {
       unlisten = await listen('install:status', (event) => {
-        const message = event && event.payload && event.payload.message;
+        const payload = event && event.payload;
+        if (!payload) return;
+        const message = payload.message;
         if (message) setStatus('running', message);
+        if (typeof payload.percent === 'number') {
+          setPercent(payload.percent);
+          creepCeiling = Math.min(92, Math.max(currentPercent, Math.round(payload.percent)) + 6);
+        } else if (typeof stageWeights[payload.stage] === 'number') {
+          setPercent(stageWeights[payload.stage]);
+          creepCeiling = currentPercent;
+        }
       });
     } catch (error) {
       console.error(error);
@@ -201,6 +260,8 @@
 
       installing = false;
       finished = true;
+      setPercent(100);
+      stopElapsed();
       const demo = Boolean(appInfo.dryRun);
       const launch = optLaunch.checked;
       setStatus(
@@ -221,6 +282,7 @@
       }
     } catch (error) {
       installing = false;
+      stopElapsed();
       setStatus('error', String(error));
       installBtn.disabled = false;
       installBtn.textContent = '重试安装';

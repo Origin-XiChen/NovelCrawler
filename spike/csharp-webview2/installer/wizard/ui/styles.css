@@ -373,6 +373,18 @@ h1 {
   animation: slide 1.2s ease-in-out infinite;
 }
 
+/* 有真实百分比时改定值进度：宽度由 JS 写入，不再来回滑动 */
+.status-bar.determinate span {
+  width: 0;
+  animation: none;
+  transition: width 0.3s ease;
+}
+
+.status-meta {
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
 .field-label {
   font-size: 12px;
   color: var(--text-muted);

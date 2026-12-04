@@ -62,11 +62,12 @@ struct InstallOptions {
     launch_after: bool,
 }
 
-fn emit_status(app: &AppHandle, stage: &str, message: &str) {
-    let _ = app.emit(
-        "install:status",
-        serde_json::json!({ "stage": stage, "message": message }),
-    );
+fn emit_status(app: &AppHandle, stage: &str, message: &str, percent: Option<u32>) {
+    let mut payload = serde_json::json!({ "stage": stage, "message": message });
+    if let Some(value) = percent {
+        payload["percent"] = serde_json::json!(value);
+    }
+    let _ = app.emit("install:status", payload);
 }
 
 fn stage_message(stage: &str) -> Option<&'static str> {
@@ -356,22 +357,22 @@ fn run_install(app: &AppHandle, options: InstallOptions) -> Result<(), String> {
     let old_dir = old_install_dir();
 
     if dry_run() {
-        emit_status(app, "preparing", "正在准备安装包…");
-        for (stage, message, delay) in [
-            ("stopping", "正在关闭正在运行的旧版本…", 600),
-            ("uninstalling", "正在清理旧版本…", 700),
-            ("installing", "正在安装文件…", 1000),
-            ("configuring", "正在创建快捷方式…", 500),
-            ("done", "正在完成安装…", 300),
+        emit_status(app, "preparing", "正在准备安装包…", Some(2));
+        for (stage, message, percent, delay) in [
+            ("stopping", "正在关闭正在运行的旧版本…", 4, 600),
+            ("uninstalling", "正在清理旧版本…", 8, 700),
+            ("installing", "正在安装文件…", 60, 1000),
+            ("configuring", "正在创建快捷方式…", 94, 500),
+            ("done", "正在完成安装…", 100, 300),
         ] {
-            emit_status(app, stage, message);
+            emit_status(app, stage, message, Some(percent));
             thread::sleep(Duration::from_millis(delay));
         }
         return Ok(());
     }
 
     fs::create_dir_all(&target).map_err(|error| format!("无法创建安装目录：{error}"))?;
-    emit_status(app, "preparing", "正在准备安装包…");
+    emit_status(app, "preparing", "正在准备安装包…", Some(2));
 
     let work = extract_setup()?;
     let result = install_from(app, &work, &target, old_dir.as_deref(), &options);
@@ -390,7 +391,7 @@ fn install_from(
     let stage_file = work.join("stage.txt");
     let install_dir = target.display().to_string();
 
-    emit_status(app, "stopping", "正在关闭正在运行的旧版本…");
+    emit_status(app, "stopping", "正在关闭正在运行的旧版本…", Some(4));
 
     let mut command = Command::new(&setup);
     command
@@ -416,8 +417,16 @@ fn install_from(
         if let Ok(stage) = fs::read_to_string(&stage_file) {
             let stage = stage.trim().to_string();
             if !stage.is_empty() && stage != last_stage {
-                if let Some(message) = stage_message(&stage) {
-                    emit_status(app, &stage, message);
+                // NSIS 侧写 "installing:60" 这种带百分比的阶段，其余阶段只有名字。
+                let (name, percent) = match stage.split_once(':') {
+                    Some((name, value)) => (
+                        name.trim().to_string(),
+                        value.trim().parse::<u32>().ok().map(|v| v.min(100)),
+                    ),
+                    None => (stage.clone(), None),
+                };
+                if let Some(message) = stage_message(&name) {
+                    emit_status(app, &name, message, percent);
                 }
                 last_stage = stage;
             }

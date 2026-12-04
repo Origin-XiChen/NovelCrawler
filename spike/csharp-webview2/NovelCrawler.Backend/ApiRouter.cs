@@ -1835,6 +1835,8 @@ public sealed partial class ApiRouter
         result["lan_access"] = lan;
         result["lan_auto_enabled"] = lanAuto;
         result["scheme"] = scheme;
+        // 手机连不上最常见的原因是防火墙拦截；配对面板据此提示并提供一键放行。
+        result["firewall"] = Diagnostics.FirewallRule();
         await WriteJsonAsync(context, 200, result);
         return true;
     }

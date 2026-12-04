@@ -180,6 +180,8 @@ interface PairInfo {
   candidates?: string[];
   scheme?: string;
   pin?: string;
+  /** 防火墙放行检测（C# 宿主提供）：手机连不上时用于提示 */
+  firewall?: { known?: boolean; allow?: boolean; detail?: string };
 }
 
 interface PairedDevice {
@@ -926,6 +928,7 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
             )}
           </div>
         </div>
+        <FirewallHint firewall={pair?.firewall} />
         <div className="mobile-pair-foot">
           <span>二维码内置一次性配对码，5 分钟内有效</span>
           <span>手机需能访问上方地址（同一 Wi-Fi / 热点 / 虚拟组网）</span>
@@ -1189,6 +1192,32 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
  * 普通网址 —— 手机打开后仍要回头找第一页的 6 位码,等于走进死胡同。
  * 现在每个入口都自带一枚独立有效的配对码。
  */
+function FirewallHint({ firewall }: { firewall?: PairInfo['firewall'] }) {
+  const { toast } = useToast();
+  if (!firewall || !firewall.known || firewall.allow) return null;
+  const allow = async () => {
+    try {
+      const res = await apiPost<{ ok: boolean; detail?: string; error?: string; needs_admin?: boolean }>(
+        '/api/firewall_allow',
+        {},
+      );
+      if (res.ok) toast(res.detail || '已放行防火墙', 'success');
+      else toast(res.needs_admin ? '需要管理员权限：请以管理员身份重启后再点' : (res.error || '放行失败'), 'error');
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    }
+  };
+  return (
+    <div className="mobile-warn mobile-warn--row">
+      <span>未检测到本程序的防火墙放行规则，手机扫码后可能连不上。</span>
+      <button type="button" className="btn btn--ghost btn--sm" onClick={() => void allow()}>
+        <ShieldCheck size={13} />
+        放行防火墙
+      </button>
+    </div>
+  );
+}
+
 function PairPanel({ baseUrl, hint }: { baseUrl: string; hint?: string }) {
   const { toast } = useToast();
   const [pair, setPair] = useState<PairInfo | null>(null);
@@ -1253,6 +1282,7 @@ function PairPanel({ baseUrl, hint }: { baseUrl: string; hint?: string }) {
           </button>
         </div>
         {hint && <div className="mobile-hint">{hint}</div>}
+        <FirewallHint firewall={pair?.firewall} />
       </div>
     </div>
   );

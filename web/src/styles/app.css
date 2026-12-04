@@ -3762,6 +3762,14 @@ a {
   line-height: 1.7;
 }
 
+.mobile-warn--row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .mobile-note {
   padding: 11px 14px;
   border: 1px solid var(--border);
