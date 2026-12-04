@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Sidebar } from './Sidebar';
 import { TitleBar } from './TitleBar';
+import { UpdateDialog } from './UpdateDialog';
 
 const TITLES: Record<string, string> = {
   '/': '概览',
@@ -27,6 +28,7 @@ export function AppShell() {
       <main className="content">
         <Outlet />
       </main>
+      <UpdateDialog />
     </div>
   );
 }

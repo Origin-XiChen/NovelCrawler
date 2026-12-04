@@ -22,6 +22,7 @@ import NovelReaderPage from './pages/NovelReaderPage';
 import SettingsPage from './pages/SettingsPage';
 import ShelfPage from './pages/ShelfPage';
 import SourcePage from './pages/SourcePage';
+import UpdatePage from './pages/UpdatePage';
 import { apiGet } from './lib/api';
 import { loadedBuildId } from './lib/build';
 import { getActiveServer } from './lib/connection';
@@ -210,6 +211,7 @@ export default function App() {
         <Route path="/local/read/:id" element={<NovelReaderPage />} />
         <Route path="/local/comic/:id" element={<ComicReaderPage />} />
         <Route path="/sync" element={<SyncPage />} />
+        <Route path="/update" element={<UpdatePage />} />
         <Route
           path="/source"
           element={

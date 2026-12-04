@@ -32,6 +32,7 @@ internal sealed class HostForm : Form
     private readonly int? _devToolsPort;
     private readonly WebView2 _webView;
     private readonly NotifyIcon _tray;
+    private readonly ContextMenuStrip _trayMenu;
     private readonly HttpClient _api;
     private readonly UpdateService _updates;
     private readonly System.Windows.Forms.Timer _stateTimer;
@@ -108,12 +109,21 @@ internal sealed class HostForm : Form
         };
         Controls.Add(_webView);
 
+        _trayMenu = new ContextMenuStrip();
+        _trayMenu.Items.Add("打开主界面", null, (_, _) => RestoreWindow());
+        _trayMenu.Items.Add("检查更新", null, async (_, _) => await TrayCheckUpdatesAsync());
+        _trayMenu.Items.Add(new ToolStripSeparator());
+        _trayMenu.Items.Add("退出", null, (_, _) => Close());
+
         _tray = new NotifyIcon
         {
             Icon = AppIcon.Value,
             Text = "NovelCrawler",
             Visible = true,
+            ContextMenuStrip = _trayMenu,
         };
+        _tray.DoubleClick += (_, _) => RestoreWindow();
+        _tray.BalloonTipClicked += (_, _) => RestoreWindow();
 
         _api = new HttpClient(new SocketsHttpHandler { UseProxy = false, AllowAutoRedirect = false })
         {
@@ -139,6 +149,7 @@ internal sealed class HostForm : Form
         {
             _stateTimer.Dispose();
             _tray.Dispose();
+            _trayMenu.Dispose();
             _api.Dispose();
             _updates.Dispose();
         };
@@ -388,7 +399,7 @@ internal sealed class HostForm : Form
                 await _updates.CheckAsync();
                 return null;
             case "updater:download":
-                _updates.StartDownload();
+                _updates.StartDownload(GetString(args, "channel"));
                 return null;
             case "updater:install":
                 _updates.Install();
@@ -489,6 +500,31 @@ internal sealed class HostForm : Form
     {
         if (string.IsNullOrWhiteSpace(message)) return;
         _tray.ShowBalloonTip(3000, "NovelCrawler", message, ToolTipIcon.None);
+    }
+
+    private void RestoreWindow()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        Activate();
+        BringToFront();
+    }
+
+    private async Task TrayCheckUpdatesAsync()
+    {
+        try
+        {
+            await _updates.CheckAsync();
+        }
+        catch
+        {
+            // CheckAsync 内部已通过 updater:status 报错，这里只兜托盘路径
+        }
+
+        var version = _updates.PendingVersion();
+        Notify(version is null
+            ? "已是最新版本"
+            : $"发现新版本 v{version}，点击托盘图标打开主界面下载");
     }
 
     private void BeginDrag()

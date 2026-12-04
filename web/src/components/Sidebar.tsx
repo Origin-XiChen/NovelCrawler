@@ -31,7 +31,7 @@ const NAV = [
 ];
 
 function UpdateCard() {
-  const { state, check, download, install, openDownloadPage, appVersion } = useUpdate();
+  const { state, check, openDialog, appVersion } = useUpdate();
 
   if (state.phase === 'dev') {
     return (
@@ -45,7 +45,7 @@ function UpdateCard() {
     );
   }
 
-  // 有新版本：应用内下载（自建下载器，进度只增不减），下完再调系统安装器
+  // 侧栏卡片只做入口：公告/通道/下载进度/安装都在更新弹窗里
   if (state.phase === 'available') {
     return (
       <div className="update-card">
@@ -54,35 +54,26 @@ function UpdateCard() {
           发现 v{state.version}
         </div>
         <div className="update-card__meta">
-          {state.size ? `${formatBytes(state.size)} · 支持断点续传` : '下载完成后会启动安装程序'}
+          {state.size ? `${formatBytes(state.size)} · 点击查看公告与通道` : '点击查看更新公告与下载通道'}
         </div>
-        <div className="update-card__actions">
-          <button type="button" className="btn btn--sm" onClick={download}>
-            下载更新
-          </button>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={openDownloadPage}>
-            发布页
-          </button>
-        </div>
+        <button type="button" className="btn btn--sm" onClick={openDialog}>
+          更新
+        </button>
       </div>
     );
   }
 
   if (state.phase === 'downloading') {
-    const percent = Math.min(100, state.percent ?? 0);
     return (
       <div className="update-card">
         <div className="update-card__title">
           <Download size={14} />
-          正在下载 {percent.toFixed(1)}%
+          正在下载 v{state.version}
         </div>
-        <div className="update-card__bar">
-          <i style={{ width: `${percent}%` }} />
-        </div>
-        <div className="update-card__meta update-card__meta--nums">
-          {formatBytes(state.transferred)} / {formatBytes(state.total)}
-          {state.bytesPerSecond ? ` · ${formatBytes(state.bytesPerSecond)}/s` : ''}
-        </div>
+        <div className="update-card__meta">进度与公告都在更新窗口里</div>
+        <button type="button" className="btn btn--sm" onClick={openDialog}>
+          查看进度
+        </button>
       </div>
     );
   }
@@ -92,17 +83,12 @@ function UpdateCard() {
       <div className="update-card">
         <div className="update-card__title">
           <Download size={14} />
-          v{state.version} 已下载
+          v{state.version} 已就绪
         </div>
-        <div className="update-card__meta">将关闭应用并启动安装向导</div>
-        <div className="update-card__actions">
-          <button type="button" className="btn btn--sm" onClick={install}>
-            安装并重启
-          </button>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={openDownloadPage}>
-            发布页
-          </button>
-        </div>
+        <div className="update-card__meta">安装包已下载并校验通过</div>
+        <button type="button" className="btn btn--sm" onClick={openDialog}>
+          安装更新
+        </button>
       </div>
     );
   }
@@ -118,14 +104,15 @@ function UpdateCard() {
         <div className="update-card__meta" title={state.message}>
           {state.message ? state.message.slice(0, 80) : `当前 v${appVersion}`}
         </div>
-        <div className="update-card__actions">
+        {downloadFailed ? (
+          <button type="button" className="btn btn--sm btn--ghost" onClick={openDialog}>
+            查看详情
+          </button>
+        ) : (
           <button type="button" className="btn btn--sm btn--ghost" onClick={check}>
             重试
           </button>
-          <button type="button" className="btn btn--sm btn--ghost" onClick={openDownloadPage}>
-            发布页
-          </button>
-        </div>
+        )}
       </div>
     );
   }

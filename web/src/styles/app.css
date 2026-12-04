@@ -246,6 +246,8 @@ a {
   background: var(--surface-2);
   border-right: 1px solid var(--line);
   overflow-y: auto;
+  /* grid 项默认 min-height:auto 会把侧栏撑出视口，内容多时滚不动 */
+  min-height: 0;
 }
 
 .nav-group {
@@ -350,20 +352,298 @@ a {
   color: var(--text-3);
 }
 
-/* 更新卡片里的并排按钮（下载 / 发布页） */
-.update-card__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.update-card__actions .btn {
-  flex: 1;
-  min-width: 0;
-}
-
 /* 下载中的体积/速度：等宽数字，跳动时不抖 */
 .update-card__meta--nums {
   font-variant-numeric: tabular-nums;
+}
+
+/* 下载通道测速列表：单选一行一项，点击切换 */
+.update-card__channels {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.update-channel {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.update-channel:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--text-1);
+}
+
+.update-channel.is-active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--text-1);
+}
+
+.update-channel:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.update-channel__speed {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--text-3);
+}
+
+.update-channel.is-active .update-channel__speed {
+  color: var(--primary);
+}
+
+/* ============================ 更新弹窗 ============================ */
+.update-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.update-dialog__meta {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+.update-dialog__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-dialog__done,
+.update-dialog__error {
+  padding: 8px 10px;
+  border-radius: var(--r-sm);
+  font-size: var(--fs-caption);
+  line-height: 1.5;
+}
+
+.update-dialog__done {
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+  color: var(--text-2);
+}
+
+.update-dialog__error {
+  background: color-mix(in srgb, #c0392b 10%, transparent);
+  color: #b0392c;
+}
+
+.update-dialog__section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.update-dialog__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.update-dialog__label-hint {
+  font-weight: 400;
+  color: var(--text-3);
+}
+
+.update-dialog__probe {
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+  padding: 4px 0;
+}
+
+/* 通道选择行：固定单行高度，测速结果到达时弹窗不会变高挪位 */
+.update-channel-pick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text-2);
+  font-size: var(--fs-caption);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.update-channel-pick:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.update-channel-pick:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.update-channel-pick.is-chosen {
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+  color: var(--text-1);
+}
+
+.update-channel-pick__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.update-channel-pick__speed {
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.update-channel-pick__chevron {
+  flex: 0 0 auto;
+  color: var(--text-3);
+}
+
+/* 通道抽屉：从底部上提，悬浮在弹窗之上，不参与弹窗布局 */
+.update-drawer-layer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  padding: 20px;
+  background: color-mix(in srgb, #17181a 42%, transparent);
+  animation: fade-in 0.15s ease;
+}
+
+.update-drawer {
+  width: min(480px, 100%);
+  margin: 0 auto;
+  padding: 12px 16px 10px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--shadow-lg);
+  animation: drawer-up 0.24s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+@keyframes drawer-up {
+  from {
+    opacity: 0.5;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.update-drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  font-size: var(--fs-body2);
+  font-weight: 600;
+}
+
+.update-drawer__hint {
+  margin-top: 8px;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+.update-dialog__hint {
+  align-self: center;
+  margin-right: auto;
+  font-size: var(--fs-caption);
+  color: var(--text-3);
+}
+
+.update-dialog .update-channel {
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+
+/* 发布公告 Markdown 渲染：公告可能很长，限制高度并给滚动条，
+   保证弹窗始终完整落在窗口内 */
+.md {
+  max-height: clamp(160px, 30vh, 280px);
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--text-2);
+  padding-right: 4px;
+}
+
+.md h3,
+.md h4 {
+  margin: 10px 0 4px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-1);
+}
+
+.md p {
+  margin: 6px 0;
+}
+
+.md ul,
+.md ol {
+  margin: 6px 0;
+  padding-left: 20px;
+}
+
+.md li {
+  margin: 3px 0;
+}
+
+.md code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--surface-3);
+  font-size: 12px;
+}
+
+.md blockquote {
+  margin: 6px 0;
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--border);
+  color: var(--text-3);
+}
+
+.md hr {
+  margin: 10px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+}
+
+.md a {
+  color: var(--primary);
+  text-decoration: none;
+}
+
+.md a:hover {
+  text-decoration: underline;
+}
+
+.md-empty {
+  font-size: 12.5px;
+  color: var(--text-3);
 }
 
 .update-card__bar {

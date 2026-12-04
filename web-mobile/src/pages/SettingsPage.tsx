@@ -36,9 +36,7 @@ import { errorMessage, formatSize, relativeTime } from '../lib/format';
 import { compressBackground } from '../lib/image';
 import {
   currentAppVersion,
-  fetchLatestApk,
   IS_NATIVE,
-  openApkDownload,
 } from '../lib/native';
 import {
   allBooks,
@@ -78,7 +76,6 @@ export default function SettingsPage() {
   const [notice, setNotice] = useState('');
   const [testing, setTesting] = useState(false);
   const [appVersion, setAppVersion] = useState(__APP_VERSION__);
-  const [checkingUpdate, setCheckingUpdate] = useState(false);
   // 阅读偏好与阅读器共用一份(localStorage),这里改了阅读器立即生效
   const [readerPrefs, setReaderPrefs] = useState<ReaderPrefs>(() => loadReaderPrefs());
   const [bgError, setBgError] = useState('');
@@ -167,26 +164,13 @@ export default function SettingsPage() {
     }
   };
 
-  const checkUpdate = async (allowDev = devChannel) => {
+  const checkUpdate = () => {
     if (!IS_NATIVE) {
       setNotice('网页版会随电脑端自动更新，无需单独检查。');
       return;
     }
-    setCheckingUpdate(true);
-    setNotice('');
-    try {
-      const update = await fetchLatestApk(allowDev);
-      if (!update) {
-        setNotice(`当前已是最新版 v${appVersion}。`);
-        return;
-      }
-      setNotice(`发现新版本 v${update.version}，正在打开下载页…`);
-      await openApkDownload(update.url);
-    } catch (cause) {
-      setNotice(`检查更新失败：${errorMessage(cause)}`);
-    } finally {
-      setCheckingUpdate(false);
-    }
+    // 公告、通道测速与下载都在独立的更新页里做
+    navigate('/update');
   };
 
   const updateReaderPrefs = (patch: Partial<ReaderPrefs>) => {
@@ -728,23 +712,18 @@ export default function SettingsPage() {
           <button
             type="button"
             className="settings-item"
-            disabled={checkingUpdate}
-            onClick={() => void checkUpdate()}
+            onClick={checkUpdate}
           >
             <span className="settings-item__icon">
-              <RefreshCw size={19} className={checkingUpdate ? 'spin' : undefined} />
+              <RefreshCw size={19} />
             </span>
             <span className="settings-item__main">
               <b>检查 App 更新</b>
               <em>{IS_NATIVE
-                ? `从 GitHub 下载新版安装包 · ${devChannel ? 'Dev 通道' : '稳定通道'}`
+                ? `查看更新公告与下载通道 · ${devChannel ? 'Dev 通道' : '稳定通道'}`
                 : '网页版随电脑端一起更新'}</em>
             </span>
-            {checkingUpdate ? (
-              <Loader2 size={18} className="spin" />
-            ) : (
-              <ChevronRight size={18} className="muted" />
-            )}
+            <ChevronRight size={18} className="muted" />
           </button>
         </div>
       </section>

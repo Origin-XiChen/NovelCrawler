@@ -7,7 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type { UpdaterStatus } from '../types/desktop';
+import type { MirrorProbe, UpdaterStatus } from '../types/desktop';
 
 export type UpdatePhase =
   | 'idle'
@@ -30,6 +30,10 @@ export interface UpdateState {
   /** 安装包体积（check 阶段就有，用于"212 MB"这类提示） */
   size?: number;
   message?: string;
+  /** 发布公告（Markdown） */
+  releaseNotes?: string;
+  /** 各下载通道测速结果；available 后异步到达 */
+  mirrors?: MirrorProbe[];
 }
 
 interface UpdateContextValue {
@@ -37,6 +41,15 @@ interface UpdateContextValue {
   appVersion: string;
   bridgeAvailable: boolean;
   check: () => void;
+  /** 当前选中的下载通道 id；auto = 自动用测速最快的可用通道 */
+  channel: string;
+  setChannel: (id: string) => void;
+  /** 自动模式下实际会用的通道 id */
+  effectiveChannel?: string;
+  /** 更新弹窗开关（侧边栏只放简洁卡片，细节都在弹窗里） */
+  dialogOpen: boolean;
+  openDialog: () => void;
+  closeDialog: () => void;
   /** 应用内下载安装包（自建下载器，支持续传，进度只增不减） */
   download: () => void;
   /** 调系统安装器：会退出应用再启动 NSIS 向导 */
@@ -53,14 +66,17 @@ const UpdateContext = createContext<UpdateContextValue | null>(null);
 function reduce(current: UpdateState, event: UpdaterStatus): UpdateState {
   switch (event.type) {
     case 'checking':
-      return { ...current, phase: 'checking', message: undefined };
+      return { ...current, phase: 'checking', message: undefined, mirrors: undefined };
     case 'available':
       return {
         phase: 'available',
         version: event.version,
         message: event.releaseName,
         size: event.size,
+        releaseNotes: event.releaseNotes,
       };
+    case 'mirrors':
+      return { ...current, mirrors: event.mirrors };
     case 'not-available':
       return { phase: 'not-available', version: event.version };
     case 'progress':
@@ -88,6 +104,10 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<UpdateState>({
     phase: bridge && window.desktop?.packaged ? 'idle' : 'dev',
   });
+  const [channel, setChannel] = useState('auto');
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const openDialog = useCallback(() => setDialogOpen(true), []);
+  const closeDialog = useCallback(() => setDialogOpen(false), []);
 
   useEffect(() => {
     if (!bridge) return;
@@ -96,19 +116,29 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     });
   }, [bridge]);
 
+  const fastest = useMemo(
+    () =>
+      state.mirrors
+        ?.filter((mirror) => mirror.ok)
+        .sort((a, b) => b.speed - a.speed)[0]?.id,
+    [state.mirrors],
+  );
+  const effectiveChannel = channel === 'auto' ? fastest : channel;
+
   const check = useCallback(() => {
     if (!bridge) {
       setState({ phase: 'dev' });
       return;
     }
+    setChannel('auto');
     setState({ phase: 'checking' });
     void bridge.check();
   }, [bridge]);
 
   const download = useCallback(() => {
     if (!bridge) return;
-    void bridge.download();
-  }, [bridge]);
+    void bridge.download(effectiveChannel);
+  }, [bridge, effectiveChannel]);
 
   const install = useCallback(() => {
     if (!bridge) return;
@@ -127,11 +157,29 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       appVersion: window.desktop?.version ?? 'dev',
       bridgeAvailable: Boolean(bridge),
       check,
+      channel,
+      setChannel,
+      effectiveChannel,
+      dialogOpen,
+      openDialog,
+      closeDialog,
       download,
       install,
       openDownloadPage,
     }),
-    [state, bridge, check, download, install, openDownloadPage],
+    [
+      state,
+      bridge,
+      check,
+      channel,
+      effectiveChannel,
+      dialogOpen,
+      openDialog,
+      closeDialog,
+      download,
+      install,
+      openDownloadPage,
+    ],
   );
 
   return <UpdateContext.Provider value={value}>{children}</UpdateContext.Provider>;

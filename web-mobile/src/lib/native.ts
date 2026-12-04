@@ -135,3 +135,137 @@ export async function fetchLatestApk(includePrerelease = false): Promise<ApkUpda
 export async function openApkDownload(url: string): Promise<void> {
   await Browser.open({ url });
 }
+
+/* ------------------------------ 下载通道(镜像) ------------------------------ */
+
+export interface ApkChannel {
+  id: string;
+  name: string;
+  /** 拼在 GitHub 资产地址前面的镜像前缀；空 = 直连 */
+  prefix: string;
+}
+
+export interface ApkChannelProbe extends ApkChannel {
+  /** 加上前缀后的完整下载地址 */
+  url: string;
+  /** true=测到速度；false=确认不可用；null=无法测速(多半被 CORS 拦，浏览器里仍可能能打开) */
+  ok: boolean | null;
+  /** 字节/秒；0 表示没测到 */
+  speed: number;
+}
+
+const APK_CHANNELS: ApkChannel[] = [
+  { id: 'direct', name: 'GitHub 直连', prefix: '' },
+  { id: 'ghproxy', name: 'gh-proxy.com', prefix: 'https://gh-proxy.com/' },
+  { id: 'ghfast', name: 'ghfast.top', prefix: 'https://ghfast.top/' },
+  { id: 'moeyy', name: 'moeyy', prefix: 'https://github.moeyy.xyz/' },
+  { id: 'ghproxynet', name: 'ghproxy.net', prefix: 'https://ghproxy.net/' },
+  { id: 'gitproxy', name: 'gitproxy.click', prefix: 'https://gitproxy.click/' },
+];
+
+const CHANNEL_STORAGE_KEY = 'nc.update.channel';
+const PROBE_BYTES = 128 * 1024;
+
+export function channelUrl(channel: ApkChannel, url: string): string {
+  return channel.prefix ? `${channel.prefix}${url}` : url;
+}
+
+export function loadPreferredChannel(): string {
+  try {
+    return localStorage.getItem(CHANNEL_STORAGE_KEY) || 'auto';
+  } catch {
+    return 'auto';
+  }
+}
+
+export function savePreferredChannel(id: string): void {
+  try {
+    localStorage.setItem(CHANNEL_STORAGE_KEY, id);
+  } catch {
+    // 隐私模式忽略
+  }
+}
+
+/**
+ * 并行探测各通道速度：Range 取前 128KB 计时。
+ * 响应头到了就算可用（真实网络下可能只有几 KB/s），按已读字节给速度；
+ * 手机 WebView 受 CORS 限制测不了速的通道标 null 而不是不可用。
+ */
+export async function probeApkChannels(url: string): Promise<ApkChannelProbe[]> {
+  const tasks = APK_CHANNELS.map(async (channel): Promise<ApkChannelProbe> => {
+    const target = channelUrl(channel, url);
+    const started = Date.now();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 6000);
+    try {
+      const res = await fetch(target, {
+        headers: { Range: `bytes=0-${PROBE_BYTES - 1}` },
+        signal: controller.signal,
+        cache: 'no-store',
+      });
+      if (!res.ok && res.status !== 206) {
+        return { ...channel, url: target, ok: false, speed: 0 };
+      }
+      let bytes = 0;
+      const reader = res.body?.getReader();
+      if (reader) {
+        try {
+          let chunk = await reader.read();
+          while (!chunk.done && bytes < PROBE_BYTES) {
+            bytes += chunk.value?.byteLength ?? 0;
+            chunk = await reader.read();
+          }
+          try {
+            await reader.cancel();
+          } catch {
+            // 读一半取消是预期行为
+          }
+        } catch {
+          // 6 秒预算内没读完：慢但活着，保留已读字节
+        }
+      } else {
+        const blob = await res.blob().catch(() => null);
+        if (blob) bytes = Math.min(blob.size, PROBE_BYTES);
+      }
+      const seconds = Math.max(0.001, (Date.now() - started) / 1000);
+      return { ...channel, url: target, ok: bytes > 0 ? true : null, speed: Math.round(bytes / seconds) };
+    } catch (cause) {
+      // AbortError=连接超时判不可用；其余(多为 CORS TypeError)标 null 交给用户决定
+      const aborted =
+        (cause instanceof DOMException && cause.name === 'AbortError') ||
+        (cause instanceof Error && cause.name === 'AbortError');
+      return { ...channel, url: target, ok: aborted ? false : null, speed: 0 };
+    } finally {
+      window.clearTimeout(timer);
+    }
+  });
+  return Promise.all(tasks);
+}
+
+/** 按选择解析下载地址：优先用户所选的可用通道，否则最快，最后直连兜底。 */
+export function resolveApkUrl(
+  probes: ApkChannelProbe[],
+  choice: string,
+  fallback: string,
+): string {
+  if (choice !== 'auto') {
+    const picked = probes.find((probe) => probe.id === choice);
+    if (picked && picked.ok !== false) return picked.url;
+  }
+  const fastest = probes
+    .filter((probe) => probe.ok === true)
+    .sort((a, b) => b.speed - a.speed)[0];
+  return fastest?.url ?? fallback;
+}
+
+/** 通道列表展示顺序：可用的按速度降序，测不了速的居中，不可用的排后。 */
+export function sortApkChannels(probes: ApkChannelProbe[]): ApkChannelProbe[] {
+  const rank = (probe: ApkChannelProbe) => (probe.ok === true ? 0 : probe.ok === null ? 1 : 2);
+  return [...probes].sort((a, b) => rank(a) - rank(b) || b.speed - a.speed);
+}
+
+export function formatSpeed(speed: number): string {
+  if (speed >= 1024 * 1024) return `${(speed / (1024 * 1024)).toFixed(1)} MB/s`;
+  if (speed >= 1024) return `${Math.round(speed / 1024)} KB/s`;
+  return `${speed} B/s`;
+}

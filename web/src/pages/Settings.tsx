@@ -120,7 +120,7 @@ function dateStamp() {
 
 export function SettingsPage() {
   const { mode, setMode } = useTheme();
-  const { state, appVersion, bridgeAvailable, check, download, install, openDownloadPage } = useUpdate();
+  const { state, appVersion, bridgeAvailable, check, install, openDownloadPage, openDialog } = useUpdate();
   // Dev 通道:与手机端一致,开启后检查预发布版本
   // 同步管理:电脑侧的逐章进度(手机回传 + 本机阅读都记在这里)
   const [syncRecords, setSyncRecords] = useState<{
@@ -739,9 +739,9 @@ export function SettingsPage() {
               <div style={{ display: 'flex', gap: 8, flexShrink: 0 }}>
                 {state.phase === 'available' ? (
                   <>
-                    <button type="button" className="btn" onClick={download}>
+                    <button type="button" className="btn" onClick={openDialog}>
                       <Download size={15} />
-                      下载更新
+                      查看更新
                     </button>
                     <button type="button" className="btn btn--ghost" onClick={openDownloadPage}>
                       发布页

@@ -130,13 +130,14 @@ jobs:
               sleep 2
             done
           fi
-          : > release-notes-empty.md
+          # 发布公告 = 发布提交正文：App 更新弹窗会按 Markdown 渲染
+          git log -1 --pretty=%B > release-notes.md
           if [[ "$TAG" == *-* ]]; then
             gh release create "$TAG" --title "$VERSION" \
-              --notes-file release-notes-empty.md --verify-tag
+              --notes-file release-notes.md --verify-tag
           else
             gh release create "$TAG" --title "$VERSION" \
-              --notes-file release-notes-empty.md --verify-tag --latest
+              --notes-file release-notes.md --verify-tag --latest
           fi
           gh release upload "$TAG" \
             "$OUT/latest.yml" \

@@ -21,16 +21,26 @@ export interface DesktopBridge {
     setPrerelease: (flag: boolean) => Promise<boolean>;
     getPrerelease: () => Promise<boolean>;
     check: () => Promise<void>;
-    download: () => Promise<void>;
+    /** 下载安装包;channel 为通道 id(direct/ghproxy/…),省略或 auto 用默认排序 */
+    download: (channel?: string) => Promise<void>;
     install: () => Promise<void>;
     onStatus: (cb: (status: UpdaterStatus) => void) => () => void;
   };
   openExternal: (url: string) => Promise<void>;
 }
 
+export interface MirrorProbe {
+  id: string;
+  name: string;
+  /** 探测到的下载速度(字节/秒),0 表示不可用 */
+  speed: number;
+  ok: boolean;
+}
+
 export type UpdaterStatus =
   | { type: 'checking' }
   | { type: 'available'; version: string; releaseName?: string; releaseNotes?: string; size?: number }
+  | { type: 'mirrors'; mirrors: MirrorProbe[] }
   | { type: 'not-available'; version: string }
   | { type: 'progress'; percent: number; transferred: number; total: number; bytesPerSecond?: number }
   | { type: 'downloaded'; version: string }

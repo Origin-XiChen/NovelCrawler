@@ -1,0 +1,258 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { ArrowLeft, Check, ChevronUp, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { Markdown } from '../lib/markdown';
+import {
+  currentAppVersion,
+  fetchLatestApk,
+  formatSpeed,
+  IS_NATIVE,
+  openApkDownload,
+  probeApkChannels,
+  savePreferredChannel,
+  sortApkChannels,
+  type ApkChannelProbe,
+  type ApkUpdate,
+} from '../lib/native';
+
+function devChannelEnabled(): boolean {
+  try {
+    return localStorage.getItem('nc.dev.channel') === '1';
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 应用更新页：检查新版 → 渲染发布公告 → 通道抽屉点选后才出现「下载安装」。
+ * 通道列表从底部上提展开，页面本体不会因为测速结果到达而跳动。
+ */
+export default function UpdatePage() {
+  const navigate = useNavigate();
+  const [appVersion, setAppVersion] = useState(__APP_VERSION__);
+  const [update, setUpdate] = useState<ApkUpdate | null>(null);
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState('');
+  const [probes, setProbes] = useState<ApkChannelProbe[] | null>(null);
+  const [probing, setProbing] = useState(false);
+  const [selected, setSelected] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [opening, setOpening] = useState(false);
+  const alive = useRef(true);
+
+  const check = useCallback(async () => {
+    if (!IS_NATIVE) {
+      setChecking(false);
+      return;
+    }
+    setChecking(true);
+    setError('');
+    setUpdate(null);
+    setProbes(null);
+    setProbing(false);
+    setSelected('');
+    setPickerOpen(false);
+    try {
+      const found = await fetchLatestApk(devChannelEnabled());
+      if (!alive.current) return;
+      setUpdate(found);
+      if (found) {
+        setProbing(true);
+        void probeApkChannels(found.url)
+          .then((list) => {
+            if (alive.current) setProbes(list);
+          })
+          .catch(() => {
+            if (alive.current) setProbes([]);
+          })
+          .finally(() => {
+            if (alive.current) setProbing(false);
+          });
+      }
+    } catch (cause) {
+      if (alive.current) setError(cause instanceof Error ? cause.message : '检查更新失败');
+    } finally {
+      if (alive.current) setChecking(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    alive.current = true;
+    void currentAppVersion().then((version) => {
+      if (alive.current) setAppVersion(version);
+    });
+    void check();
+    return () => {
+      alive.current = false;
+    };
+  }, [check]);
+
+  const ordered = probes ? sortApkChannels(probes) : [];
+  // 测速整体失败时给一行直连兜底，用户仍能选择并下载
+  const list: ApkChannelProbe[] =
+    ordered.length > 0
+      ? ordered
+      : update && !probing
+        ? [{ id: 'direct', name: 'GitHub 直连', prefix: '', url: update.url, ok: null, speed: 0 }]
+        : [];
+  const picked = list.find((probe) => probe.id === selected) || null;
+
+  const startDownload = async () => {
+    if (!picked) return;
+    setOpening(true);
+    try {
+      await openApkDownload(picked.url);
+    } catch {
+      window.open(picked.url, '_blank', 'noopener');
+    } finally {
+      setOpening(false);
+    }
+  };
+
+  const back = () => {
+    if (window.history.length > 1) navigate(-1);
+    else navigate('/settings');
+  };
+
+  return (
+    <div className="sync-page update-page">
+      <header className="sync-page__head">
+        <button type="button" className="icon-btn" aria-label="返回" onClick={back}>
+          <ArrowLeft size={20} />
+        </button>
+        <h1>应用更新</h1>
+        <button
+          type="button"
+          className="icon-btn"
+          aria-label="重新检查"
+          disabled={checking}
+          onClick={() => void check()}
+        >
+          <RefreshCw size={18} className={checking ? 'spin' : undefined} />
+        </button>
+      </header>
+
+      {!IS_NATIVE && (
+        <div className="sync-block__empty">网页版会随电脑端一起更新，无需单独检查。</div>
+      )}
+
+      {IS_NATIVE && checking && (
+        <div className="sync-block__empty">
+          <Loader2 size={15} className="spin" /> 正在检查更新…
+        </div>
+      )}
+
+      {IS_NATIVE && !checking && error && (
+        <div className="sync-block__empty">检查更新失败：{error}</div>
+      )}
+
+      {IS_NATIVE && !checking && !error && !update && (
+        <div className="sync-block__empty">当前已是最新版 v{appVersion}</div>
+      )}
+
+      {update && (
+        <>
+          <div className="update-versions">
+            <span>
+              当前版本 <b>v{appVersion}</b>
+            </span>
+            <span className="update-versions__arrow">→</span>
+            <span className="update-versions__new">
+              新版本 <b>v{update.version}</b>
+              {/-dev\./i.test(update.version) && <em className="channel-pill is-dev">Dev</em>}
+            </span>
+          </div>
+
+          <section className="update-section">
+            <h2>更新公告</h2>
+            <div className="update-notes-card">
+              <Markdown text={update.notes} />
+            </div>
+          </section>
+
+          <section className="update-section">
+            <h2>下载通道</h2>
+            {probing && (
+              <div className="update-probing">
+                <Loader2 size={13} className="spin" /> 正在测速…
+              </div>
+            )}
+            <button
+              type="button"
+              className={picked ? 'update-channel-pick is-chosen' : 'update-channel-pick'}
+              disabled={list.length === 0}
+              onClick={() => setPickerOpen(true)}
+            >
+              <span className="update-channel-pick__name">
+                {picked ? picked.name : probing ? '正在测速各下载通道…' : '选择下载通道'}
+              </span>
+              {picked && (
+                <span className="update-channel-pick__speed">
+                  {picked.ok === true ? formatSpeed(picked.speed) : picked.ok === null ? '未测速' : '不可用'}
+                </span>
+              )}
+              <ChevronUp size={15} className="update-channel-pick__chevron" />
+            </button>
+            {!picked && <div className="update-hint">点选一个下载通道后开始下载</div>}
+            {picked && (
+              <button
+                type="button"
+                className="btn btn--primary update-download"
+                disabled={opening}
+                onClick={() => void startDownload()}
+              >
+                {opening ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
+                下载安装 v{update.version}
+              </button>
+            )}
+          </section>
+        </>
+      )}
+
+      {pickerOpen && list.length > 0 && (
+        <div className="update-sheet-layer" role="presentation" onClick={() => setPickerOpen(false)}>
+          <div
+            className="update-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="选择下载通道"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="update-sheet__head">
+              <span>选择下载通道</span>
+              <button type="button" className="icon-btn" aria-label="关闭" onClick={() => setPickerOpen(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="update-channels">
+              {list.map((probe) => (
+                <button
+                  key={probe.id}
+                  type="button"
+                  className={selected === probe.id ? 'update-channel is-active' : 'update-channel'}
+                  disabled={probe.ok === false}
+                  onClick={() => {
+                    setSelected(probe.id);
+                    savePreferredChannel(probe.id);
+                    setPickerOpen(false);
+                  }}
+                >
+                  <span className="update-channel__name">{probe.name}</span>
+                  <span className="update-channel__speed">
+                    {probe.ok === true
+                      ? formatSpeed(probe.speed)
+                      : probe.ok === null
+                        ? '未测速'
+                        : '不可用'}
+                  </span>
+                  {selected === probe.id ? <Check size={16} /> : null}
+                </button>
+              ))}
+            </div>
+            <div className="update-sheet__hint">选好后点下方「下载安装」继续</div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

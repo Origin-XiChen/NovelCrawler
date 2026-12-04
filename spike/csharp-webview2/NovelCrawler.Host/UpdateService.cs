@@ -8,14 +8,28 @@ using System.Text.RegularExpressions;
 namespace NovelCrawler.Host;
 
 /// <summary>
-/// 应用内更新：查 GitHub Releases（含 Dev 预发布通道）→ Range 续传下载 →
-/// sha256 校验 → 拉起 NSIS 安装器。行为对齐 desktop/updates.js + updater.js。
+/// 应用内更新：查 GitHub Releases（含 Dev 预发布通道）→ 各下载通道测速 →
+/// Range 续传下载（可跨通道续传，按测速排序轮换）→ sha256 校验 → 拉起 NSIS 安装器。
 /// </summary>
 internal sealed class UpdateService : IDisposable
 {
     private const string DefaultApiBase = "https://api.github.com/repos/Origin-XiChen/NovelCrawler";
     private const string UserAgent = "NovelCrawler-Desktop";
     private const int MaxAttempts = 6;
+    private const int ProbeBytes = 256 * 1024;
+
+    private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
+
+    /// <summary>内置下载通道；Prefix 拼在 github.com 资产地址前面。可用 updater.json 的 "mirrors" 数组追加自定义前缀。</summary>
+    private static readonly DownloadChannel[] BuiltinChannels =
+    {
+        new("direct", "GitHub 直连", ""),
+        new("ghproxy", "gh-proxy.com", "https://gh-proxy.com/"),
+        new("ghfast", "ghfast.top", "https://ghfast.top/"),
+        new("moeyy", "moeyy", "https://github.moeyy.xyz/"),
+        new("ghproxynet", "ghproxy.net", "https://ghproxy.net/"),
+        new("gitproxy", "gitproxy.click", "https://gitproxy.click/"),
+    };
 
     private static readonly Regex SetupAssetPattern = new(
         @"^NovelCrawler-Setup-.*\.exe$",
@@ -44,6 +58,7 @@ internal sealed class UpdateService : IDisposable
     private Task? _downloadTask;
     private long _lastProgressAt;
     private long _lastProgressBytes;
+    private readonly Dictionary<string, ProbeResult> _probes = new();
 
     public UpdateService(
         string userDataDir,
@@ -104,6 +119,15 @@ internal sealed class UpdateService : IDisposable
         return flag;
     }
 
+    /// <summary>最近一次检查发现的可升级版本（托盘「检查更新」用）。无更新时为 null。</summary>
+    public string? PendingVersion()
+    {
+        lock (_gate)
+        {
+            return _pending?.Version;
+        }
+    }
+
     public async Task CheckAsync()
     {
         if (!_packaged)
@@ -152,6 +176,9 @@ internal sealed class UpdateService : IDisposable
                 releaseNotes = found.Notes.Length > 0 ? found.Notes : null,
                 size = found.Size > 0 ? found.Size : (long?)null,
             });
+
+            // 发现更新后异步测各通道速度，结果以 mirrors 事件回到界面供用户选择。
+            _ = ProbeMirrorsSafelyAsync(found.Url);
         }
         catch (Exception ex)
         {
@@ -159,12 +186,21 @@ internal sealed class UpdateService : IDisposable
         }
     }
 
-    public void StartDownload()
+    /// <summary>channel 传通道 id（direct/ghproxy/…）；传空或 "auto" 用上次保存的偏好，没有则按测速排序。</summary>
+    public void StartDownload(string? channel)
     {
         if (!_packaged)
         {
             return;
         }
+
+        var explicitChannel = !string.IsNullOrWhiteSpace(channel) && channel != "auto";
+        if (explicitChannel)
+        {
+            WriteSettings(settings => settings["downloadChannel"] = channel);
+        }
+
+        var preferred = explicitChannel ? channel! : ReadPreferredChannel();
 
         ReleaseTarget? target = null;
         lock (_gate)
@@ -177,7 +213,7 @@ internal sealed class UpdateService : IDisposable
             target = _pending;
             if (target is not null)
             {
-                _downloadTask = RunDownloadAsync(target);
+                _downloadTask = RunDownloadAsync(target, preferred);
             }
         }
 
@@ -320,11 +356,175 @@ internal sealed class UpdateService : IDisposable
         return best;
     }
 
-    private async Task RunDownloadAsync(ReleaseTarget target)
+    private string ReadPreferredChannel()
     {
         try
         {
-            var file = await DownloadCoreAsync(target);
+            return ReadSettings()["downloadChannel"] is JsonValue value &&
+                   value.TryGetValue<string>(out var text)
+                ? text
+                : string.Empty;
+        }
+        catch
+        {
+            return string.Empty;
+        }
+    }
+
+    /// <summary>内置通道 + updater.json 里 "mirrors": ["https://…/"] 追加的自定义前缀。</summary>
+    private List<DownloadChannel> Channels()
+    {
+        var list = new List<DownloadChannel>(BuiltinChannels);
+        try
+        {
+            if (ReadSettings()["mirrors"] is JsonArray custom)
+            {
+                var index = 0;
+                foreach (var node in custom)
+                {
+                    var prefix = (node?.GetValue<string>() ?? string.Empty).Trim();
+                    if (prefix.Length == 0 || !Uri.TryCreate(prefix, UriKind.Absolute, out var uri)) continue;
+                    if (!prefix.EndsWith('/')) prefix += "/";
+                    list.Add(new DownloadChannel($"custom{index++}", uri.Host, prefix));
+                }
+            }
+        }
+        catch
+        {
+        }
+
+        return list;
+    }
+
+    private static string ChannelUrl(DownloadChannel channel, string url)
+        => channel.Prefix.Length == 0 ? url : channel.Prefix + url;
+
+    private async Task ProbeMirrorsSafelyAsync(string assetUrl)
+    {
+        try
+        {
+            var channels = Channels();
+            var results = await Task.WhenAll(channels.Select(channel => ProbeChannelAsync(channel, assetUrl)));
+            lock (_gate)
+            {
+                _probes.Clear();
+                foreach (var probe in results)
+                {
+                    _probes[probe.Id] = new ProbeResult(probe.Ok, probe.Speed);
+                }
+            }
+
+            Emit(new
+            {
+                type = "mirrors",
+                mirrors = results
+                    .Select(probe => new { id = probe.Id, name = probe.Name, speed = probe.Speed, ok = probe.Ok })
+                    .ToArray(),
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    private async Task<(string Id, string Name, bool Ok, long Speed)> ProbeChannelAsync(DownloadChannel channel, string url)
+    {
+        var started = Environment.TickCount64;
+        long bytes;
+        bool alive;
+        try
+        {
+            using var cts = new CancellationTokenSource(ProbeTimeout);
+            (alive, bytes) = await ProbeReadAsync(ChannelUrl(channel, url), cts.Token);
+        }
+        catch
+        {
+            // 连接层失败（DNS/超时/HTTP 错误码）才算不可用
+            alive = false;
+            bytes = 0;
+        }
+
+        var elapsed = Math.Max(1, Environment.TickCount64 - started);
+        return (channel.Id, channel.Name, alive, bytes * 1000 / elapsed);
+    }
+
+    /// <summary>
+    /// 测一个通道：收到 2xx 就认为可用（真实网络下镜像可能只有几 KB/s，
+    /// 读不完预算也要按已读字节给出速度，而不是误判"不可用"）。
+    /// </summary>
+    private async Task<(bool Alive, long Bytes)> ProbeReadAsync(
+        string url,
+        CancellationToken token,
+        int redirects = 0)
+    {
+        if (redirects > 6)
+        {
+            return (false, 0);
+        }
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        request.Headers.UserAgent.ParseAdd(UserAgent);
+        request.Headers.TryAddWithoutValidation("Range", $"bytes=0-{ProbeBytes - 1}");
+        using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
+        var status = (int)response.StatusCode;
+        if (status is >= 300 and < 400 && response.Headers.Location is { } location)
+        {
+            var next = new Uri(new Uri(url), location).ToString();
+            return await ProbeReadAsync(next, token, redirects + 1);
+        }
+
+        if (status != 200 && status != 206)
+        {
+            return (false, 0);
+        }
+
+        long bytes = 0;
+        try
+        {
+            await using var stream = await response.Content.ReadAsStreamAsync(token);
+            var buffer = new byte[16 * 1024];
+            while (bytes < ProbeBytes)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, ProbeBytes - bytes)), token);
+                if (read <= 0) break;
+                bytes += read;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 8 秒预算内没读完：速度慢但通道活着，保留已读字节数
+        }
+        catch (Exception) when (bytes > 0)
+        {
+            // 读一半断了也给个下限速度，交给下载环节的重试兜底
+        }
+
+        return (true, bytes);
+    }
+
+    /// <summary>用户所选通道排最前，其余按测速降序；没测到速度的排后面但仍会参与轮换。</summary>
+    private List<DownloadChannel> RankChannels(string preferredId)
+    {
+        Dictionary<string, ProbeResult> probes;
+        lock (_gate)
+        {
+            probes = new Dictionary<string, ProbeResult>(_probes);
+        }
+
+        long SpeedOf(DownloadChannel channel) =>
+            probes.TryGetValue(channel.Id, out var probe) && probe.Ok ? probe.Speed : -1;
+
+        return Channels()
+            .OrderByDescending(channel => !string.IsNullOrEmpty(preferredId) && channel.Id == preferredId)
+            .ThenByDescending(SpeedOf)
+            .ToList();
+    }
+
+    private async Task RunDownloadAsync(ReleaseTarget target, string preferredChannel)
+    {
+        try
+        {
+            var file = await DownloadCoreAsync(target, preferredChannel);
             lock (_gate)
             {
                 _installer = file;
@@ -345,7 +545,7 @@ internal sealed class UpdateService : IDisposable
         }
     }
 
-    private async Task<string> DownloadCoreAsync(ReleaseTarget target)
+    private async Task<string> DownloadCoreAsync(ReleaseTarget target, string preferredChannel)
     {
         Directory.CreateDirectory(_updatesDir);
         var safeVersion = Regex.Replace(target.Version, @"[^\w.-]", "_");
@@ -364,9 +564,12 @@ internal sealed class UpdateService : IDisposable
             }
         }
 
+        // 每次尝试轮换一个通道（.part 跨通道续传安全，完整性由体积 + sha256 兜底）
+        var channels = RankChannels(preferredChannel);
         Exception? lastError = null;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)
         {
+            var channel = channels[(attempt - 1) % channels.Count];
             try
             {
                 var offset = SafeLength(part);
@@ -376,39 +579,42 @@ internal sealed class UpdateService : IDisposable
                     offset = 0;
                 }
 
-                if (expected > 0 && offset == expected)
+                if (!(expected > 0 && offset == expected))
                 {
-                    lastError = null;
-                    break;
+                    var headers = offset > 0
+                        ? new[] { new KeyValuePair<string, string>("Range", $"bytes={offset}-") }
+                        : null;
+                    using var response = await SendAsync(ChannelUrl(channel, target.Url), headers);
+                    var status = (int)response.StatusCode;
+                    if (status != 416)
+                    {
+                        if (status != 200 && status != 206)
+                        {
+                            throw new InvalidOperationException($"下载失败：HTTP {status}（{channel.Name}）");
+                        }
+
+                        // 服务器忽略 Range（回 200）时必须从头写，否则会拼出坏文件
+                        var start = status == 206 ? offset : 0;
+                        if (start != offset)
+                        {
+                            File.Delete(part);
+                        }
+
+                        // 首选通道不限速（用户自己挑的，慢也认）；换道重试时如果持续低于
+                        // 16KB/s 就直接放弃，别把几分钟耗在更慢的镜像上
+                        var slowFloor = attempt == 1 ? 0 : 16 * 1024;
+                        await WriteBodyAsync(response, part, start, ParseTotal(response, start), slowFloor);
+                    }
                 }
 
-                var headers = offset > 0
-                    ? new[] { new KeyValuePair<string, string>("Range", $"bytes={offset}-") }
-                    : null;
-                using var response = await SendAsync(target.Url, headers);
-                var status = (int)response.StatusCode;
-                if (status == 416)
-                {
-                    // 服务器认为范围越界：本地 .part 已经完整，后面用体积/摘要兜底
-                    lastError = null;
-                    break;
-                }
-
-                if (status != 200 && status != 206)
-                {
-                    throw new InvalidOperationException($"下载失败：HTTP {status}");
-                }
-
-                // 服务器忽略 Range（回 200）时必须从头写，否则会拼出坏文件
-                var start = status == 206 ? offset : 0;
-                if (start != offset)
-                {
-                    File.Delete(part);
-                }
-
-                await WriteBodyAsync(response, part, start, ParseTotal(response, start));
-                lastError = null;
-                break;
+                // 校验放进循环：镜像回错误页/连接中途断掉都会被识别并换下个通道重试
+                await VerifyInstallerAsync(part, expected, target.Digest);
+                var size = SafeLength(part);
+                File.Delete(dest);
+                File.Move(part, dest);
+                PruneOldInstallers(Path.GetFileName(dest));
+                EmitProgress(100, size, size, 0);
+                return dest;
             }
             catch (Exception ex)
             {
@@ -426,11 +632,11 @@ internal sealed class UpdateService : IDisposable
             }
         }
 
-        if (lastError is not null)
-        {
-            throw new InvalidOperationException($"下载安装包失败：{lastError.Message}");
-        }
+        throw new InvalidOperationException($"下载安装包失败：{lastError?.Message}");
+    }
 
+    private static async Task VerifyInstallerAsync(string part, long expected, string digest)
+    {
         if (!File.Exists(part))
         {
             throw new InvalidOperationException("安装包没有落盘，请重试");
@@ -439,28 +645,38 @@ internal sealed class UpdateService : IDisposable
         var size = SafeLength(part);
         if (expected > 0 && size != expected)
         {
-            throw new InvalidOperationException($"安装包不完整（{size}/{expected} 字节），请重试");
+            throw new InvalidOperationException($"安装包不完整（{size}/{expected} 字节）");
         }
 
-        var digest = target.Digest.Trim().ToLowerInvariant();
-        if (digest.StartsWith("sha256:", StringComparison.Ordinal))
+        // 卷首必须是 Windows 可执行文件（MZ）；镜像回 200 的 HTML 错误页会在这里被拦下
+        var header = new byte[2];
+        await using (var stream = File.OpenRead(part))
         {
-            var actual = await Sha256Async(part);
-            if (!string.Equals(actual, digest[7..], StringComparison.OrdinalIgnoreCase))
+            if (await stream.ReadAsync(header.AsMemory(0, 2)) < 2 || header[0] != 'M' || header[1] != 'Z')
             {
                 File.Delete(part);
-                throw new InvalidOperationException("安装包校验失败（sha256 不匹配），已删除，请重试");
+                throw new InvalidOperationException("下载内容不是有效的安装包，已丢弃");
             }
         }
 
-        File.Delete(dest);
-        File.Move(part, dest);
-        PruneOldInstallers(Path.GetFileName(dest));
-        EmitProgress(100, size, size, 0);
-        return dest;
+        var normalized = (digest ?? string.Empty).Trim().ToLowerInvariant();
+        if (normalized.StartsWith("sha256:", StringComparison.Ordinal))
+        {
+            var actual = await Sha256Async(part);
+            if (!string.Equals(actual, normalized[7..], StringComparison.OrdinalIgnoreCase))
+            {
+                File.Delete(part);
+                throw new InvalidOperationException("安装包校验失败（sha256 不匹配），已丢弃");
+            }
+        }
     }
 
-    private async Task WriteBodyAsync(HttpResponseMessage response, string part, long start, long total)
+    private async Task WriteBodyAsync(
+        HttpResponseMessage response,
+        string part,
+        long start,
+        long total,
+        long slowFloorBytesPerSecond = 0)
     {
         await using var network = await response.Content.ReadAsStreamAsync();
         await using var file = new FileStream(
@@ -476,6 +692,7 @@ internal sealed class UpdateService : IDisposable
         var bytesPerSecond = 0d;
         var sampleAt = Environment.TickCount64;
         var sampleBytes = written;
+        long slowSince = 0;
         try
         {
             while (true)
@@ -504,6 +721,22 @@ internal sealed class UpdateService : IDisposable
                     bytesPerSecond = Math.Max(0, (written - sampleBytes) / seconds);
                     sampleAt = now;
                     sampleBytes = written;
+
+                    if (slowFloorBytesPerSecond > 0)
+                    {
+                        if (bytesPerSecond < slowFloorBytesPerSecond)
+                        {
+                            if (slowSince == 0) slowSince = now;
+                            else if (now - slowSince >= 15_000)
+                            {
+                                throw new TimeoutException("通道速度过低，自动切换通道");
+                            }
+                        }
+                        else
+                        {
+                            slowSince = 0;
+                        }
+                    }
                 }
 
                 EmitProgress(-1, written, total > 0 ? total : written, (long)bytesPerSecond);
@@ -761,4 +994,8 @@ internal sealed class UpdateService : IDisposable
     }
 
     private sealed record ReleaseTarget(string Version, string Url, long Size, string Digest, string Notes);
+
+    private sealed record DownloadChannel(string Id, string Name, string Prefix);
+
+    private sealed record ProbeResult(bool Ok, long Speed);
 }
