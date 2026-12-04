@@ -23,5 +23,19 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "overrides": {
+    "tar": "^8.1.2",
+    "cross-spawn": "^7.1.2",
+    "@electron/universal": {
+      "minimatch": "^11.0.8"
+    },
+    "app-builder-lib": {
+      "minimatch": "^11.0.8"
+    },
+    "@capacitor/cli": {
+      "glob": "^14.0.6",
+      "minimatch": "^11.0.8"
+    }
   }
 }
