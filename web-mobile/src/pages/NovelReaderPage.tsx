@@ -68,7 +68,8 @@ function cleanHtml(html: string): string {
 /** 正文自带与章节标题相同的首个标题元素时去掉(老导入的 EPUB 也能生效) */
 function stripDupHeading(html: string, title: string): string {
   const key = title.replace(/\s+/g, ' ').trim();
-  if (!key) return html;
+  // 「第N章」是缺标题章节的自动兜底名，与正文无关：不去重，避免误删正文真标题
+  if (!key || /^第\d+章$/.test(key)) return html;
   const match = /<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html);
   if (!match) return html;
   const inner = new DOMParser().parseFromString(`<body>${match[2]}</body>`, 'text/html')

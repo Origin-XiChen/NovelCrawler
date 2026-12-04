@@ -261,11 +261,15 @@ async function importEpub(file: File, options: LocalImportOptions = {}): Promise
       const starts = anchors.map((a) => a.index || 0);
       for (let k = 0; k < anchors.length; k += 1) {
         const segment = single.raw.slice(starts[k], starts[k + 1] ?? single.raw.length);
-        const heading = stripTags(anchors[k][1]).trim() || `第${k + 1}章`;
+        const heading = stripTags(anchors[k][1]).trim();
+        const chapterTitle = heading || `第${k + 1}章`;
         const html = await processEpubChapter(segment, single.path, zip);
         collectAssets(html, addAsset);
-        const clean = dedupeTitle(html, stripHtml(segment), heading);
-        writeChapter(k + 1, heading, clean.html, clean.text);
+        // 锚点为空时是自动章节名，与正文无关，去重可能误删正文标题 —— 跳过
+        const clean = heading
+          ? dedupeTitle(html, stripHtml(segment), chapterTitle)
+          : { html, text: stripHtml(segment) };
+        writeChapter(k + 1, chapterTitle, clean.html, clean.text);
       }
       rawChapters.length = 0;
     }
@@ -273,7 +277,8 @@ async function importEpub(file: File, options: LocalImportOptions = {}): Promise
 
   for (const chapter of rawChapters) {
     const titleMatch = /<title[^>]*>([^<]+)<\/title>/i.exec(chapter.raw);
-    const title = titleMatch?.[1]?.trim() || `第${chapters.length + 1}章`;
+    const realTitle = titleMatch?.[1]?.trim() || '';
+    const title = realTitle || `第${chapters.length + 1}章`;
     const html = await processEpubChapter(chapter.raw, chapter.path, zip);
     collectAssets(html, addAsset);
     if (!cover) {
@@ -282,7 +287,11 @@ async function importEpub(file: File, options: LocalImportOptions = {}): Promise
         .find((p) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(p) && /cover/i.test(p));
       if (first) cover = addAsset(first);
     }
-    const clean = dedupeTitle(html, stripHtml(chapter.raw), title);
+    // 只有 EPUB 自带真实标题才去重；缺标题的章节是「第N章」自动名，
+    // 与正文无关，去重可能误删正文里的真标题 —— 宁可不删
+    const clean = realTitle
+      ? dedupeTitle(html, stripHtml(chapter.raw), title)
+      : { html, text: stripHtml(chapter.raw) };
     writeChapter(chapters.length + 1, title, clean.html, clean.text);
   }
 

@@ -292,10 +292,14 @@ def parse_epub(path: str) -> list[dict]:
             except UnicodeDecodeError:
                 html = raw.decode("gbk", errors="replace")
             title_m = re.search(r"<title[^>]*>([^<]+)</title>", html, re.I)
-            title = title_m.group(1).strip() if title_m else f"第{len(chapters) + 1}章"
-            ch_html, ch_text = _dedupe_leading_title(
-                extract_html(html, p, os.path.basename(path.replace("\\", "/")), z),
-                _strip_html(html), title)
+            real_title = title_m.group(1).strip() if title_m else ""
+            title = real_title or f"第{len(chapters) + 1}章"
+            ch_html = extract_html(html, p, os.path.basename(path.replace("\\", "/")), z)
+            ch_text = _strip_html(html)
+            # 只有 EPUB 自带真实标题时才去重;缺标题的章节用「第N章」自动名,
+            # 与正文无关,去重可能误删正文里的真标题 —— 宁可不删
+            if real_title:
+                ch_html, ch_text = _dedupe_leading_title(ch_html, ch_text, title)
             chapters.append({
                 "idx": len(chapters) + 1,
                 "title": title,
@@ -322,10 +326,13 @@ def parse_epub(path: str) -> list[dict]:
             epub_fname = os.path.basename(path.replace("\\", "/"))
             for k, a in enumerate(anchors):
                 seg = raw_html[a.start():positions[k + 1]]
-                title = re.sub(r"<[^>]+>", "", a.group(2)).strip() or f"第{k + 1}章"
-                ch_html, ch_text = _dedupe_leading_title(
-                    extract_html(seg, single["path"], epub_fname, z2),
-                    _strip_html(seg), title)
+                heading = re.sub(r"<[^>]+>", "", a.group(2)).strip()
+                title = heading or f"第{k + 1}章"
+                ch_html = extract_html(seg, single["path"], epub_fname, z2)
+                ch_text = _strip_html(seg)
+                # 锚点为空时标题是自动名,同样跳过去重
+                if heading:
+                    ch_html, ch_text = _dedupe_leading_title(ch_html, ch_text, title)
                 chapters.append({
                     "idx": k + 1,
                     "title": title,
