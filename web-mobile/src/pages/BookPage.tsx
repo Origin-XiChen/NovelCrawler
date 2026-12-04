@@ -215,6 +215,13 @@ function NovelDetail({
         </div>
       </section>
 
+      {local?.description && (
+        <section className="detail-desc-block">
+          <h2>简介</h2>
+          <p>{local.description}</p>
+        </section>
+      )}
+
       {error && (
         <div className="banner banner--error">
           <span>{error}</span>

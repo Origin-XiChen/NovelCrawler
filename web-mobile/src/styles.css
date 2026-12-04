@@ -4220,3 +4220,178 @@ img {
   opacity: 0.8;
   text-align: center;
 }
+
+/* ---- OPDS 详情浮层 / 卡片操作(1.7.14-dev.2) ---- */
+.opds-item {
+  width: 100%;
+  appearance: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.opds-item:active {
+  transform: scale(0.99);
+}
+
+.opds-chevron {
+  flex: none;
+  align-self: center;
+  color: var(--muted);
+  opacity: 0.55;
+}
+
+.opds-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.opds-chip--muted {
+  border-color: var(--line);
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.opds-sheet-backdrop {
+  position: fixed;
+  z-index: 80;
+  display: flex;
+  align-items: flex-end;
+  inset: 0;
+  background: rgba(12, 14, 18, 0.48);
+  animation: opds-fade 0.18s ease;
+}
+
+.opds-sheet {
+  width: 100%;
+  max-width: 760px;
+  max-height: 86vh;
+  margin: 0 auto;
+  padding: 18px 18px calc(16px + env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-radius: 20px 20px 0 0;
+  background: var(--surface);
+  animation: opds-rise 0.22s cubic-bezier(0.22, 0.9, 0.32, 1);
+}
+
+@keyframes opds-fade {
+  from { opacity: 0; }
+}
+
+@keyframes opds-rise {
+  from { transform: translateY(24px); opacity: 0.6; }
+}
+
+.opds-sheet__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 13px;
+}
+
+.opds-sheet__cover {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 82px;
+  height: 112px;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface-2);
+  color: var(--muted);
+}
+
+.opds-sheet__cover img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.opds-sheet__meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.opds-sheet__meta h2 {
+  margin: 2px 0 0;
+  font-size: 17px;
+  line-height: 1.4;
+}
+
+.opds-updated {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.opds-sheet__desc {
+  margin: 14px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-line;
+}
+
+.opds-sheet__error {
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.opds-sheet__actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.opds-sheet__actions .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.opds-sheet__busy {
+  flex: 1;
+  justify-content: center;
+  min-height: 42px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+}
+
+.opds-sheet__note {
+  margin: 13px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  opacity: 0.85;
+  text-align: center;
+}
+
+/* ---- 本地书详情:简介 ---- */
+.detail-desc-block {
+  margin: 4px 0 8px;
+  padding: 13px 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.detail-desc-block h2 {
+  margin: 0 0 7px;
+  font-size: 14px;
+}
+
+.detail-desc-block p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.7;
+  white-space: pre-line;
+}

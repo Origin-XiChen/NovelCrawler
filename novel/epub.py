@@ -2,6 +2,7 @@
 """EPUB 解析:解包 zip,按 spine 顺序提取章节标题、正文文本与图片资源地址。"""
 from __future__ import annotations
 
+import html as _html
 import os
 import posixpath
 import re
@@ -63,6 +64,34 @@ def _strip_html(html: str) -> str:
     # 清理残留空白
     lines = [ln.strip() for ln in text.split("\n")]
     return "\n".join(l for l in lines if l).strip()
+
+
+_TAG_STRIP_RE = re.compile(r"<[^>]+>")
+_WS_RE = re.compile(r"\s+")
+
+
+def _plain(s: str) -> str:
+    """HTML/实体 → 归一化纯文本(仅用于标题比对)。"""
+    return _WS_RE.sub(" ", _html.unescape(_TAG_STRIP_RE.sub("", s or ""))).strip()
+
+
+def _dedupe_leading_title(html: str, text: str, title: str) -> tuple[str, str]:
+    """EPUB 正文常自带与章节标题相同的首个标题元素(如 <h2>第一话 神隐</h2>),
+    阅读器本身会渲染章节标题,这里去掉正文里的重复一份。"""
+    key = _plain(title)
+    if not key:
+        return html, text
+    m = re.search(r"<(h[1-6])\b[^>]*>([\s\S]*?)</\1>", html, flags=re.I)
+    if m and _plain(m.group(2)) == key:
+        html = html[:m.start()] + html[m.end():]
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        if _plain(line) == key:
+            del lines[i]
+        break
+    return html, "\n".join(lines)
 
 
 _FONT_DECL_RE = re.compile(r"\bfont-family\s*:\s*[^;}]+;?", flags=re.I)
@@ -264,11 +293,14 @@ def parse_epub(path: str) -> list[dict]:
                 html = raw.decode("gbk", errors="replace")
             title_m = re.search(r"<title[^>]*>([^<]+)</title>", html, re.I)
             title = title_m.group(1).strip() if title_m else f"第{len(chapters) + 1}章"
+            ch_html, ch_text = _dedupe_leading_title(
+                extract_html(html, p, os.path.basename(path.replace("\\", "/")), z),
+                _strip_html(html), title)
             chapters.append({
                 "idx": len(chapters) + 1,
                 "title": title,
-                "text": _strip_html(html),
-                "html": extract_html(html, p, os.path.basename(path.replace("\\", "/")), z),
+                "text": ch_text,
+                "html": ch_html,
                 "path": p,
                 "volume": vol_map.get(p, "") or "",
             })
@@ -291,11 +323,14 @@ def parse_epub(path: str) -> list[dict]:
             for k, a in enumerate(anchors):
                 seg = raw_html[a.start():positions[k + 1]]
                 title = re.sub(r"<[^>]+>", "", a.group(2)).strip() or f"第{k + 1}章"
+                ch_html, ch_text = _dedupe_leading_title(
+                    extract_html(seg, single["path"], epub_fname, z2),
+                    _strip_html(seg), title)
                 chapters.append({
                     "idx": k + 1,
                     "title": title,
-                    "text": _strip_html(seg),
-                    "html": extract_html(seg, single["path"], epub_fname, z2),
+                    "text": ch_text,
+                    "html": ch_html,
                     "path": single["path"],
                 })
     return chapters

@@ -25,6 +25,8 @@ interface BundleManifest {
   src_mtime: number;
   generated: number;
   num_pages?: number;
+  /** 书籍简介(来自 OPDS summary 等外部元数据) */
+  description?: string;
   meta?: unknown;
   /** kind==="snapshot":电脑端「整包离线」里装了多本书 */
   books?: SnapshotBook[];
@@ -91,10 +93,19 @@ export async function importLocalFiles(
   return outcome;
 }
 
-export function importLocalFile(file: File): Promise<LocalBook> {
+export interface LocalImportOptions {
+  /** true=在线缓存:可阅读但不进书架(再点「下载」会转正) */
+  online?: boolean;
+  /** 外部元数据里的书名(OPDS 标题),优先于 EPUB 内嵌标题 */
+  title?: string;
+  /** 书籍简介,写进 manifest 供详情页展示 */
+  description?: string;
+}
+
+export function importLocalFile(file: File, options: LocalImportOptions = {}): Promise<LocalBook> {
   const name = file.name.toLowerCase();
   if (name.endsWith('.zip')) return importBundleZip(file);
-  if (name.endsWith('.epub')) return importEpub(file);
+  if (name.endsWith('.epub')) return importEpub(file, options);
   if (name.endsWith('.txt')) return importTxt(file);
   return Promise.reject(new Error('只支持 EPUB、TXT 和 NovelCrawler 离线 ZIP'));
 }
@@ -161,6 +172,7 @@ async function importBundleZip(file: File): Promise<LocalBook> {
     chapters: manifest.chapters || [],
     assets: manifest.assets || {},
     coverArc: manifest.cover || '',
+    description: manifest.description,
     size: file.size,
     srcMtime: Math.round(manifest.src_mtime || 0),
     srcSize: manifest.src_size || 0,
@@ -177,7 +189,7 @@ async function importBundleZip(file: File): Promise<LocalBook> {
 
 // ---------------- EPUB:浏览器内解析,重建离线包 ----------------
 
-async function importEpub(file: File): Promise<LocalBook> {
+async function importEpub(file: File, options: LocalImportOptions = {}): Promise<LocalBook> {
   const zip = await JSZip.loadAsync(file);
   const containerFile = zip.file('META-INF/container.xml');
   if (!containerFile) throw new Error('不是有效的 EPUB(缺少 META-INF/container.xml)');
@@ -252,7 +264,8 @@ async function importEpub(file: File): Promise<LocalBook> {
         const heading = stripTags(anchors[k][1]).trim() || `第${k + 1}章`;
         const html = await processEpubChapter(segment, single.path, zip);
         collectAssets(html, addAsset);
-        writeChapter(k + 1, heading, html, stripHtml(segment));
+        const clean = dedupeTitle(html, stripHtml(segment), heading);
+        writeChapter(k + 1, heading, clean.html, clean.text);
       }
       rawChapters.length = 0;
     }
@@ -269,7 +282,8 @@ async function importEpub(file: File): Promise<LocalBook> {
         .find((p) => /\.(jpe?g|png|gif|webp|bmp)$/i.test(p) && /cover/i.test(p));
       if (first) cover = addAsset(first);
     }
-    writeChapter(chapters.length + 1, title, html, stripHtml(chapter.raw));
+    const clean = dedupeTitle(html, stripHtml(chapter.raw), title);
+    writeChapter(chapters.length + 1, title, clean.html, clean.text);
   }
 
   const coverPath = epubCoverPath(opf, manifest, base);
@@ -284,7 +298,7 @@ async function importEpub(file: File): Promise<LocalBook> {
     output.file(asset.arc, await entry.async('uint8array'), { compression: 'STORE' });
   }
 
-  const title = titleTag || fileTitle(file.name);
+  const title = options.title?.trim() || titleTag || fileTitle(file.name);
   const manifestData: BundleManifest = {
     bundle_version: BUNDLE_VERSION,
     kind: 'epub',
@@ -298,10 +312,11 @@ async function importEpub(file: File): Promise<LocalBook> {
     src_size: file.size,
     src_mtime: Math.round((file.lastModified || Date.now()) / 1000),
     generated: Math.floor(Date.now() / 1000),
+    description: options.description?.trim() || undefined,
   };
   output.file('manifest.json', JSON.stringify(manifestData, null, 2));
   const blob = await output.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  return persistBundle(manifestData, blob, file);
+  return persistBundle(manifestData, blob, file, options);
 }
 
 function parseXml(text: string): Document {
@@ -341,6 +356,30 @@ async function decodeZipText(file: JSZip.JSZipObject): Promise<string> {
 
 function stripTags(html: string): string {
   return html.replace(/<[^>]+>/g, '');
+}
+
+/** HTML 片段 → 归一化纯文本(解实体,仅用于标题比对) */
+function plainText(html: string): string {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * EPUB 正文常自带与章节标题相同的首个标题元素(如 <h2>第一话 神隐</h2>),
+ * 阅读器本身会渲染章节标题,这里去掉正文里的重复一份。
+ */
+function dedupeTitle(html: string, text: string, title: string): { html: string; text: string } {
+  const key = plainText(title);
+  if (!key) return { html, text };
+  let nextHtml = html;
+  const match = /<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html);
+  if (match && plainText(match[2]) === key) {
+    nextHtml = html.slice(0, match.index) + html.slice(match.index + match[0].length);
+  }
+  const lines = text.split('\n');
+  const first = lines.findIndex((line) => line.trim());
+  if (first >= 0 && plainText(lines[first]) === key) lines.splice(first, 1);
+  return { html: nextHtml, text: lines.join('\n') };
 }
 
 function posixDir(path: string): string {
@@ -534,6 +573,42 @@ async function importTxt(file: File): Promise<LocalBook> {
   return persistBundle(manifestData, blob, file);
 }
 
+/** 在线缓存:可读但不占书架,不保存原文件,也不回传电脑 */
+async function persistBundle(
+  manifest: BundleManifest,
+  blob: Blob,
+  file: File,
+  options: LocalImportOptions = {},
+): Promise<LocalBook> {
+  const online = Boolean(options.online);
+  const id = `novel:${manifest.file}`;
+  const book: LocalBook = {
+    id,
+    kind: 'novel',
+    format: manifest.kind === 'epub' ? 'epub' : 'txt',
+    title: manifest.title,
+    file: manifest.file,
+    total: manifest.total,
+    chapters: manifest.chapters,
+    assets: manifest.assets,
+    coverArc: manifest.cover,
+    description: manifest.description,
+    size: file.size,
+    srcMtime: Math.round((file.lastModified || Date.now()) / 1000),
+    srcSize: file.size,
+    importedAt: Date.now(),
+    serverId: '',
+    serverName: online ? '在线缓存' : '本地导入',
+    origin: online ? 'online' : 'import',
+    syncState: online ? undefined : 'pending',
+  };
+  releaseZip(id);
+  await saveChunk(id, blob);
+  if (!online) await saveSource(id, file);
+  await putBook(book);
+  return book;
+}
+
 /** 解出来大量替换符通常是编码猜错了,给 GB18030 一次机会 */
 function looksGarbled(text: string): boolean {
   const sample = text.slice(0, 4000);
@@ -574,34 +649,6 @@ function fileTitle(name: string): string {
 
 function chapterName(idx: number): string {
   return `chapters/${String(idx).padStart(5, '0')}.json`;
-}
-
-async function persistBundle(manifest: BundleManifest, blob: Blob, file: File): Promise<LocalBook> {
-  const id = `novel:${manifest.file}`;
-  const book: LocalBook = {
-    id,
-    kind: 'novel',
-    format: manifest.kind === 'epub' ? 'epub' : 'txt',
-    title: manifest.title,
-    file: manifest.file,
-    total: manifest.total,
-    chapters: manifest.chapters,
-    assets: manifest.assets,
-    coverArc: manifest.cover,
-    size: file.size,
-    srcMtime: Math.round((file.lastModified || Date.now()) / 1000),
-    srcSize: file.size,
-    importedAt: Date.now(),
-    serverId: '',
-    serverName: '本地导入',
-    origin: 'import',
-    syncState: 'pending',
-  };
-  releaseZip(id);
-  await saveChunk(id, blob);
-  await saveSource(id, file);
-  await putBook(book);
-  return book;
 }
 
 // ---------------- 电脑端整包快照:一包多本,拆成各自的 bundle ----------------

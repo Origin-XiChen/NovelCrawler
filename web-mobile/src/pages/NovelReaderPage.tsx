@@ -65,6 +65,18 @@ function cleanHtml(html: string): string {
     );
 }
 
+/** 正文自带与章节标题相同的首个标题元素时去掉(老导入的 EPUB 也能生效) */
+function stripDupHeading(html: string, title: string): string {
+  const key = title.replace(/\s+/g, ' ').trim();
+  if (!key) return html;
+  const match = /<(h[1-6])\b[^>]*>([\s\S]*?)<\/\1>/i.exec(html);
+  if (!match) return html;
+  const inner = new DOMParser().parseFromString(`<body>${match[2]}</body>`, 'text/html')
+    .body.textContent;
+  if ((inner || '').replace(/\s+/g, ' ').trim() !== key) return html;
+  return html.slice(0, match.index) + html.slice(match.index + match[0].length);
+}
+
 function readRatio(element: HTMLElement | null, completeWhenFits = false): number {
   if (!element) return 0;
   const max = element.scrollHeight - element.clientHeight;
@@ -628,7 +640,8 @@ export default function NovelReaderPage() {
   const renderedHtml = useMemo(() => {
     const html = chapterData?.html || '';
     if (!html) return '';
-    return source?.mode === 'online' ? cleanHtml(html) : html;
+    const base = source?.mode === 'online' ? cleanHtml(html) : html;
+    return source?.epub ? stripDupHeading(base, chapterData?.title || '') : base;
   }, [chapterData, source]);
   // 滚动时百分比会频繁重渲染,段落节点缓存住,别每次都重建几千个 <p>
   const textBody = useMemo(

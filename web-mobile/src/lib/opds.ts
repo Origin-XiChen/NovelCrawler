@@ -133,3 +133,34 @@ export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
   const xml = await httpGetText(url);
   return parseCatalog(xml, url);
 }
+
+function base64ToBytes(base64: string): Uint8Array {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+/** 拉取 EPUB 字节(在线阅读用):原生端 arraybuffer 会以 base64 字符串返回。 */
+export async function fetchEpubFile(url: string, fileName: string): Promise<File> {
+  if (!IS_NATIVE) throw new Error('在线阅读需在 App 内使用');
+  const res = await CapacitorHttp.get({
+    url,
+    headers: {
+      'User-Agent': OPDS_UA,
+      Accept: 'application/epub+zip, application/octet-stream, */*',
+    },
+    responseType: 'arraybuffer',
+    connectTimeout: 15000,
+    readTimeout: 60000,
+  });
+  if (res.status >= 400) throw new Error(`EPUB 请求失败（HTTP ${res.status}）`);
+  const data: unknown = res.data;
+  const bytes =
+    typeof data === 'string' ? base64ToBytes(data) : new Uint8Array(data as ArrayBuffer);
+  if (bytes.length < 2 || bytes[0] !== 0x50 || bytes[1] !== 0x4b) {
+    throw new Error('返回内容不是有效的 EPUB');
+  }
+  const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
+  return new File([buffer], fileName, { type: 'application/epub+zip' });
+}

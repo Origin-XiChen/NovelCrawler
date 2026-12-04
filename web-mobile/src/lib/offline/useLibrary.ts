@@ -22,7 +22,9 @@ export function announceLibraryChange(): void {
 }
 
 export async function loadLibrary(): Promise<LocalLibrary> {
-  const [books, records] = await Promise.all([allBooks(), allProgress()]);
+  const [all, records] = await Promise.all([allBooks(), allProgress()]);
+  // 在线阅读缓存只供阅读器使用,不进书架/首页/书库列表
+  const books = all.filter((book) => book.origin !== 'online');
   books.sort((a, b) => (b.importedAt || 0) - (a.importedAt || 0));
   const progress: Record<string, LocalProgress> = {};
   for (const record of records) progress[record.bookId] = record;

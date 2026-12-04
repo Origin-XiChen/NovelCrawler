@@ -45,8 +45,10 @@ export interface LocalBook {
   /** 下载来源,便于提示"来自哪台电脑" */
   serverId: string;
   serverName: string;
-  /** download=从电脑下载,import=手机本地导入(可同步回电脑) */
-  origin?: 'download' | 'import';
+  /** 书籍简介(OPDS 等外部元数据) */
+  description?: string;
+  /** download=从电脑下载,import=手机本地导入(可同步回电脑),online=在线阅读缓存(不进书架) */
+  origin?: 'download' | 'import' | 'online';
   /** 本地导入的书是否已经回传给电脑 */
   syncState?: 'pending' | 'done';
 }

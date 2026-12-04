@@ -59,7 +59,8 @@ export default function SyncPage() {
 
   const loadLocal = useCallback(async () => {
     const [b, p] = await Promise.all([allBooks(), allProgress()]);
-    setBooks(b);
+    // 在线阅读缓存不是正式收藏,不参与和电脑的同步比对
+    setBooks(b.filter((book) => book.origin !== 'online'));
     setRecords(p);
   }, []);
 

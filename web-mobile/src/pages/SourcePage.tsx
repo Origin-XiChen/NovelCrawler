@@ -3,10 +3,12 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
+  ChevronRight,
   CircleAlert,
   Download,
   Loader2,
   Search,
+  X,
 } from 'lucide-react';
 import {
   BACKGROUND_DOWNLOAD_AVAILABLE,
@@ -16,8 +18,10 @@ import { isDevOptionsEnabled } from '../lib/dev-options';
 import { formatSize } from '../lib/format';
 import { IS_NATIVE } from '../lib/native';
 import { importLocalFile } from '../lib/offline/localImport';
+import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrary';
 import {
   fetchCatalog,
+  fetchEpubFile,
   opdsSearchUrl,
   OPDS_FEEDS,
   OPDS_UA,
@@ -46,9 +50,14 @@ function safeFileName(title: string): string {
   return `${cleaned || 'novel'}.epub`;
 }
 
+function shelfIdOf(entry: OpdsEntry): string {
+  return `novel:${safeFileName(entry.title)}`;
+}
+
 export default function SourcePage() {
   const navigate = useNavigate();
   const allowed = isDevOptionsEnabled();
+  const library = useLocalLibrary();
   const [feedKey, setFeedKey] = useState(OPDS_FEEDS[0].key);
   const [entries, setEntries] = useState<OpdsEntry[]>([]);
   const [next, setNext] = useState('');
@@ -58,12 +67,20 @@ export default function SourcePage() {
   const [query, setQuery] = useState('');
   const [activeSearch, setActiveSearch] = useState('');
   const [status, setStatus] = useState<Record<string, DownloadState>>({});
+  const [active, setActive] = useState<OpdsEntry | null>(null);
+  const [readingKey, setReadingKey] = useState('');
+  const [readError, setReadError] = useState('');
   const requestSeq = useRef(0);
 
   const currentUrl = useMemo(() => {
     if (activeSearch) return opdsSearchUrl(activeSearch);
     return (OPDS_FEEDS.find((feed) => feed.key === feedKey) || OPDS_FEEDS[0]).url;
   }, [activeSearch, feedKey]);
+
+  const shelfIds = useMemo(
+    () => new Set(library.books.map((book) => book.id)),
+    [library.books],
+  );
 
   const load = useCallback(async (url: string, append = false) => {
     const seq = ++requestSeq.current;
@@ -108,6 +125,11 @@ export default function SourcePage() {
     setActiveSearch(query.trim());
   };
 
+  const openDetail = (entry: OpdsEntry) => {
+    setReadError('');
+    setActive(entry);
+  };
+
   const startDownload = async (entry: OpdsEntry) => {
     const key = entryKey(entry);
     const current = status[key];
@@ -130,7 +152,8 @@ export default function SourcePage() {
         },
       );
       const file = new File([blob], fileName, { type: 'application/epub+zip' });
-      await importLocalFile(file);
+      await importLocalFile(file, { title: entry.title, description: entry.summary });
+      announceLibraryChange();
       setStatus((prev) => ({
         ...prev,
         [key]: { phase: 'done', received: blob.size, total: blob.size },
@@ -148,6 +171,34 @@ export default function SourcePage() {
     }
   };
 
+  const startReadOnline = async (entry: OpdsEntry) => {
+    const key = entryKey(entry);
+    if (readingKey) return;
+    setReadError('');
+    setReadingKey(key);
+    try {
+      const fileName = safeFileName(entry.title);
+      const file = await fetchEpubFile(entry.epub, fileName);
+      const book = await importLocalFile(file, {
+        online: true,
+        title: entry.title,
+        description: entry.summary,
+      });
+      announceLibraryChange();
+      navigate(`/local/read/${encodeURIComponent(book.id)}`);
+    } catch (cause) {
+      setReadError(cause instanceof Error ? cause.message : '在线阅读打开失败');
+      setReadingKey('');
+    }
+  };
+
+  const activeKey = active ? entryKey(active) : '';
+  const activeState = active ? status[activeKey] : undefined;
+  const activeBook = active
+    ? library.books.find((book) => book.id === shelfIdOf(active))
+    : undefined;
+  const activeDone = activeState?.phase === 'done' || Boolean(activeBook);
+
   return (
     <div className="opds-page">
       <header className="opds-head">
@@ -163,7 +214,7 @@ export default function SourcePage() {
           <h1>
             轻小说源<em className="opds-beta">Beta</em>
           </h1>
-          <p>wol.moe · 下载后离线阅读</p>
+          <p>wol.moe · 在线阅读或下载后离线看</p>
         </div>
       </header>
 
@@ -242,8 +293,14 @@ export default function SourcePage() {
         {entries.map((entry) => {
           const key = entryKey(entry);
           const state = status[key];
+          const inShelf = shelfIds.has(shelfIdOf(entry));
           return (
-            <article className="opds-item" key={key}>
+            <button
+              type="button"
+              className="opds-item"
+              key={key}
+              onClick={() => openDetail(entry)}
+            >
               <div className="opds-cover">
                 <BookOpen size={22} />
                 {entry.cover && (
@@ -269,31 +326,17 @@ export default function SourcePage() {
                         ? `${Math.min(100, Math.round((state.received * 100) / state.total))}%`
                         : formatSize(state.received)}
                     </span>
-                  ) : state?.phase === 'done' ? (
-                    <button
-                      type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => navigate('/shelf')}
-                    >
-                      已加入书架
-                    </button>
+                  ) : state?.phase === 'error' ? (
+                    <span className="opds-error-text">下载失败，点开重试</span>
+                  ) : inShelf || state?.phase === 'done' ? (
+                    <span className="opds-chip">已加入书架</span>
                   ) : (
-                    <button
-                      type="button"
-                      className="btn btn--primary btn--sm"
-                      disabled={!IS_NATIVE || !BACKGROUND_DOWNLOAD_AVAILABLE}
-                      onClick={() => void startDownload(entry)}
-                    >
-                      <Download size={14} />
-                      {state?.phase === 'error' ? '重试' : '下载 EPUB'}
-                    </button>
-                  )}
-                  {state?.phase === 'error' && (
-                    <span className="opds-error-text">{state.error}</span>
+                    <span className="opds-chip opds-chip--muted">EPUB</span>
                   )}
                 </div>
               </div>
-            </article>
+              <ChevronRight size={18} className="opds-chevron" />
+            </button>
           );
         })}
       </div>
@@ -310,6 +353,110 @@ export default function SourcePage() {
       )}
 
       <p className="opds-footnote">内容来自第三方 OPDS 源，仅供个人学习与技术研究</p>
+
+      {active && (
+        <div
+          className="opds-sheet-backdrop"
+          role="presentation"
+          onClick={() => setActive(null)}
+        >
+          <div
+            className="opds-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={active.title}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="opds-sheet__head">
+              <div className="opds-sheet__cover">
+                {active.cover ? (
+                  <img
+                    src={active.cover}
+                    alt=""
+                    onError={(event) => {
+                      event.currentTarget.style.display = 'none';
+                    }}
+                  />
+                ) : (
+                  <BookOpen size={26} />
+                )}
+              </div>
+              <div className="opds-sheet__meta">
+                <h2>{active.title}</h2>
+                {active.author && <p className="opds-author">{active.author}</p>}
+                {active.updated && <p className="opds-updated">更新于 {active.updated}</p>}
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="关闭"
+                onClick={() => setActive(null)}
+              >
+                <X size={20} />
+              </button>
+            </header>
+
+            {active.summary && <p className="opds-sheet__desc">{active.summary}</p>}
+            {readError && <p className="opds-sheet__error">{readError}</p>}
+
+            <div className="opds-sheet__actions">
+              {activeDone ? (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  onClick={() =>
+                    navigate(`/local/read/${encodeURIComponent(activeBook?.id || shelfIdOf(active))}`)
+                  }
+                >
+                  <BookOpen size={15} />
+                  打开阅读
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--ghost"
+                  disabled={!IS_NATIVE || Boolean(readingKey)}
+                  onClick={() => void startReadOnline(active)}
+                >
+                  {readingKey === activeKey ? (
+                    <Loader2 size={15} className="spin" />
+                  ) : (
+                    <BookOpen size={15} />
+                  )}
+                  {readingKey === activeKey ? '正在打开…' : '在线阅读'}
+                </button>
+              )}
+              {activeDone ? (
+                <button type="button" className="btn btn--primary" onClick={() => navigate('/shelf')}>
+                  <Download size={15} />
+                  已加入书架
+                </button>
+              ) : activeState?.phase === 'downloading' ? (
+                <span className="opds-progress opds-sheet__busy">
+                  <Loader2 size={14} className="spin" />
+                  {activeState.total > 0
+                    ? `${Math.min(100, Math.round((activeState.received * 100) / activeState.total))}%`
+                    : formatSize(activeState.received)}
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  className="btn btn--primary"
+                  disabled={!IS_NATIVE || !BACKGROUND_DOWNLOAD_AVAILABLE}
+                  onClick={() => void startDownload(active)}
+                >
+                  <Download size={15} />
+                  {activeState?.phase === 'error' ? '重试下载' : '下载 EPUB'}
+                </button>
+              )}
+            </div>
+
+            <p className="opds-sheet__note">
+              内容与封面来自第三方 OPDS 源（wol.moe），仅供个人学习与技术研究
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
