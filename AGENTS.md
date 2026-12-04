@@ -75,10 +75,12 @@ package-lock.json          其中的 "version" 字段（约 5~6 处）
 3. 等 CI `Release` 成功，产物必须齐三个：`latest.yml`、`NovelCrawler-Setup-X.Y.Z.exe`、`*.exe.blockmap`。  
    缺 `latest.yml` = **所有老用户的自动更新失效**（真实事故，见 §9）。
 
-**手机端（CI 不产 APK）**
+**手机端（CI 自动构建签名 APK）**
+
+tag 推送后 CI 的 `android` job 用仓库 secrets 生成 `release.keystore`/`keystore.properties`，执行 `npm run apk:release -w web-mobile`，并把 `NovelCrawler-Mobile-X.Y.Z.apk` 上传到同一 release，**无需手工构建**。仅当 CI android job 故障时才本机兜底：
 
 ```bash
-export JAVA_HOME="C:/Program Files/Android/openjdk/jdk-21.0.8"   # 必须 ≥21 且 <24
+export JAVA_HOME="C:/Program Files/Android/openjdk/jdk-21.0.8"   # 必须 ≥21 且 <24；路径失效时换本机可用 JDK 21
 export ANDROID_HOME="C:/Users/XiChen/AppData/Local/Android/Sdk"
 npm run apk:release -w web-mobile
 gh release upload vX.Y.Z <apk>#NovelCrawler-Mobile-X.Y.Z.apk --clobber
