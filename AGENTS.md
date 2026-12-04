@@ -173,6 +173,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.13 — 2026-12-04
+- 状态：已发布（正式版）。首个 C# 宿主 + 自绘安装向导正式版；四个产物齐全（`latest.yml` + Setup + blockmap + Mobile APK，APK 由 CI android job 签名构建），Release 作者 `Origin-XiChen`，`isLatest=true`
+- 新增：手机阅读器**翻页/滑动双模式**（翻页按页记进度、滑动按滚动比例，共享进度互通）；**音量键翻页**（`VolumeKeys` 原生插件，翻页模式且 App 内生效）；自定义阅读背景（导入图片压缩到长边 ≤1600px 本地保存，随纸张主题压暗保证可读）；设置页新增「阅读偏好」区块；小窗/横竖屏自动重排，字号保持用户设置不变
+- 修复：电脑端漫画阅读器浅色主题下 `.btn--ghost` 变白块；手机短页面/矮屏布局压缩（clamp 间距 + `max-height` 媒体查询），减少「只为看几行而滚动」
+- 风险遗留：音量键翻页与 C# 宿主/自绘安装向导未经真机验证（按用户要求直接发正式版）；翻页模式超长单章的重排性能待真机观察
+
 ### 1.7.12 — 2026-11-10
 - 状态：已发布（正式版）。桌面依赖安全升级，修复 Dependabot 告警；四个产物齐全（`latest.yml` + Setup + blockmap + Mobile APK），Release 作者 `Origin-XiChen`，`isLatest=true`
 - 新增：无
