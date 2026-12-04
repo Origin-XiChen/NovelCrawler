@@ -36,6 +36,7 @@ import {
   openApkDownload,
 } from '../lib/native';
 import { clearProgress, loadReaderPrefs, saveReaderPrefs, type ReaderPrefs } from '../lib/progress';
+import { isDevOptionsEnabled, setDevOptionsEnabled } from '../lib/dev-options';
 import type { DeviceList, MobileDevice, ServerEntry } from '../lib/types';
 
 export default function SettingsPage() {
@@ -58,6 +59,8 @@ export default function SettingsPage() {
   const [devChannel, setDevChannel] = useState(() => {
     try { return localStorage.getItem('nc.dev.channel') === '1'; } catch { return false; }
   });
+  // 开发者选项:开启后才显示内测功能入口
+  const [devOptions, setDevOptions] = useState(() => isDevOptionsEnabled());
 
   useEffect(() => {
     void currentAppVersion().then(setAppVersion);
@@ -559,6 +562,51 @@ export default function SettingsPage() {
               <ChevronRight size={18} className="muted" />
             )}
           </button>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <div className="settings-section__head">
+          <h2>开发者选项</h2>
+        </div>
+        <div className="settings-card">
+          <button
+            type="button"
+            className="settings-item"
+            onClick={() => {
+              const next = !devOptions;
+              setDevOptions(next);
+              setDevOptionsEnabled(next);
+              setNotice(next ? '已开启开发者选项：设置里会显示内测功能入口' : '已关闭开发者选项');
+            }}
+          >
+            <span className="settings-item__icon">
+              <FlaskConical size={19} />
+            </span>
+            <span className="settings-item__main">
+              <b>开发者选项</b>
+              <em>开启后显示内测功能入口，可能不稳定</em>
+            </span>
+            <span className={devOptions ? 'switch is-on' : 'switch'}>
+              <i />
+            </span>
+          </button>
+          {devOptions && (
+            <button
+              type="button"
+              className="settings-item"
+              onClick={() => navigate('/source')}
+            >
+              <span className="settings-item__icon">
+                <BookOpen size={19} />
+              </span>
+              <span className="settings-item__main">
+                <b>轻小说源（OPDS · Beta）</b>
+                <em>手机独立下载 wol.moe 轻小说，下载后离线阅读</em>
+              </span>
+              <ChevronRight size={18} className="muted" />
+            </button>
+          )}
         </div>
       </section>
 

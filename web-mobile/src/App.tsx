@@ -20,9 +20,11 @@ import LibraryPage from './pages/LibraryPage';
 import NovelReaderPage from './pages/NovelReaderPage';
 import SettingsPage from './pages/SettingsPage';
 import ShelfPage from './pages/ShelfPage';
+import SourcePage from './pages/SourcePage';
 import { apiGet } from './lib/api';
 import { loadedBuildId } from './lib/build';
 import { getActiveServer } from './lib/connection';
+import { isDevOptionsEnabled } from './lib/dev-options';
 import { IS_NATIVE } from './lib/native';
 import { recoverFinishedDownloads } from './lib/offline/transfer';
 import { syncImportedBooks } from './lib/offline/upload';
@@ -138,6 +140,12 @@ function RequireServer({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+/** 开发者选项里才显示的路由，关闭时即使知道地址也进不来 */
+function RequireDevOptions({ children }: { children: ReactNode }) {
+  if (!isDevOptionsEnabled()) return <Navigate to="/home" replace />;
+  return <>{children}</>;
+}
+
 function RootRedirect() {
   const hasPair = /[?&](pair|code)=/.test(window.location.search);
   if (hasPair) return <Navigate to="/connect" replace />;
@@ -200,6 +208,14 @@ export default function App() {
         <Route path="/local/read/:id" element={<NovelReaderPage />} />
         <Route path="/local/comic/:id" element={<ComicReaderPage />} />
         <Route path="/sync" element={<SyncPage />} />
+        <Route
+          path="/source"
+          element={
+            <RequireDevOptions>
+              <Shell><SourcePage /></Shell>
+            </RequireDevOptions>
+          }
+        />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     </HashRouter>

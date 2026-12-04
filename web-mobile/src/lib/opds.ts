@@ -1,0 +1,135 @@
+/**
+ * 轻小说 OPDS 源（wol.moe）的目录抓取与 Atom 解析。
+ * WebView 直接 fetch 外部域名会被 CORS 拦截，原生环境统一走 CapacitorHttp。
+ */
+import { CapacitorHttp } from '@capacitor/core';
+import { IS_NATIVE } from './native';
+
+export const OPDS_UA =
+  'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
+
+const BASE = 'https://opds.wol.moe/zh_CN';
+
+export interface OpdsFeed {
+  key: string;
+  label: string;
+  url: string;
+}
+
+export const OPDS_FEEDS: OpdsFeed[] = [
+  { key: 'latest', label: '最新', url: `${BASE}/lastUpdate.xml` },
+  { key: 'month', label: '月榜', url: `${BASE}/monthVisit.xml` },
+  { key: 'all', label: '总榜', url: `${BASE}/allVisit.xml` },
+  { key: 'done', label: '完结', url: `${BASE}/fullFlag.xml` },
+];
+
+export function opdsSearchUrl(query: string): string {
+  return `${BASE}/search.opds?q=${encodeURIComponent(query)}`;
+}
+
+export interface OpdsEntry {
+  id: string;
+  title: string;
+  author: string;
+  summary: string;
+  cover: string;
+  epub: string;
+  updated: string;
+}
+
+export interface OpdsCatalog {
+  entries: OpdsEntry[];
+  next: string;
+}
+
+async function httpGetText(url: string): Promise<string> {
+  if (IS_NATIVE) {
+    const res = await CapacitorHttp.get({
+      url,
+      headers: {
+        'User-Agent': OPDS_UA,
+        Accept: 'application/atom+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      responseType: 'text',
+      connectTimeout: 15000,
+      readTimeout: 30000,
+    });
+    if (res.status >= 400) throw new Error(`目录请求失败（HTTP ${res.status}）`);
+    return typeof res.data === 'string' ? res.data : '';
+  }
+  // 浏览器预览没有跨域豁免，是否成功取决于对方 CORS 头
+  const res = await fetch(url, { headers: { Accept: 'application/atom+xml' } });
+  if (!res.ok) throw new Error(`目录请求失败（HTTP ${res.status}）`);
+  return res.text();
+}
+
+function resolveHref(base: string, href: string): string {
+  if (!href) return '';
+  try {
+    return new URL(href, base).toString();
+  } catch {
+    return href;
+  }
+}
+
+function nodeText(parent: Element, tag: string): string {
+  const el = parent.getElementsByTagName(tag)[0] || null;
+  return (el?.textContent || '').replace(/\s+/g, ' ').trim();
+}
+
+function directLinks(parent: Element): Element[] {
+  return Array.from(parent.children).filter((child) => child.tagName === 'link');
+}
+
+function findLink(parent: Element, match: (link: Element) => boolean): string {
+  for (const link of directLinks(parent)) {
+    if (match(link)) return link.getAttribute('href') || '';
+  }
+  return '';
+}
+
+export function parseCatalog(xml: string, baseUrl: string): OpdsCatalog {
+  const doc = new DOMParser().parseFromString(xml, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) {
+    throw new Error('目录内容解析失败');
+  }
+  const entries: OpdsEntry[] = [];
+  for (const el of Array.from(doc.getElementsByTagName('entry'))) {
+    const epub = findLink(el, (link) => {
+      const type = link.getAttribute('type') || '';
+      const href = link.getAttribute('href') || '';
+      return type === 'application/epub+zip' || /\.epub(\?|$)/i.test(href);
+    });
+    // 只收录有 EPUB 可下载的条目，纯导航/不可下载条目直接跳过
+    if (!epub) continue;
+    const cover = findLink(el, (link) => {
+      const rel = link.getAttribute('rel') || '';
+      return (
+        rel === 'http://opds-spec.org/image' ||
+        rel === 'http://opds-spec.org/image/thumbnail' ||
+        rel === 'http://opds-spec.org/cover'
+      );
+    });
+    const authorEl = el.getElementsByTagName('author')[0];
+    const authorName = authorEl?.getElementsByTagName('name')[0];
+    entries.push({
+      id: nodeText(el, 'id') || epub,
+      title: nodeText(el, 'title') || '未命名',
+      author: (authorName?.textContent || '').replace(/\s+/g, ' ').trim(),
+      summary: nodeText(el, 'summary'),
+      cover: resolveHref(baseUrl, cover),
+      epub: resolveHref(baseUrl, epub),
+      updated: nodeText(el, 'updated'),
+    });
+  }
+  const next = resolveHref(
+    baseUrl,
+    findLink(doc.documentElement, (link) => link.getAttribute('rel') === 'next'),
+  );
+  return { entries, next };
+}
+
+export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
+  const xml = await httpGetText(url);
+  return parseCatalog(xml, url);
+}
