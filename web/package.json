@@ -1,6 +1,6 @@
 {
   "name": "@novelcrawler/web",
-  "version": "1.7.17-dev.4",
+  "version": "1.7.17",
   "private": true,
   "type": "module",
   "scripts": {
