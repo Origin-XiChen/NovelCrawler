@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -9,6 +10,11 @@ namespace NovelCrawler.Backend;
 
 public sealed class ApiServer : IAsyncDisposable
 {
+    // 与 gui_server 的 _cors_origin 保持一致:只放行 App WebView 与本机页面,
+    // 手机端源是 https://localhost(androidScheme),没有它所有 fetch 都会被浏览器按 CORS 拦掉。
+    private static readonly Regex CorsOriginPattern =
+        new(@"^https?://(localhost|127\.0\.0\.1|\[::1\])(:\d{1,5})?$", RegexOptions.Compiled);
+
     private readonly WebApplication _app;
     private readonly BackendRuntime _runtime;
 
@@ -28,6 +34,26 @@ public sealed class ApiServer : IAsyncDisposable
         var paths = new BackendPaths(dataDir);
         var runtime = new BackendRuntime(paths, port, httpBindHost);
         var router = new ApiRouter(paths, runtime, loopbackOnly, info);
+        app.Use(async (context, next) =>
+        {
+            var origin = context.Request.Headers.Origin.ToString().Trim();
+            if (IsAllowedCorsOrigin(origin))
+            {
+                var headers = context.Response.Headers;
+                headers["Access-Control-Allow-Origin"] = origin;
+                headers.Append("Vary", "Origin");
+                headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-NC-Token, X-NC-API";
+                headers["Access-Control-Allow-Methods"] = "GET, POST, PUT, DELETE, OPTIONS";
+                headers["Access-Control-Max-Age"] = "86400";
+            }
+            if (HttpMethods.IsOptions(context.Request.Method))
+            {
+                // 预检直接放行,不进路由(路由不认 OPTIONS)
+                context.Response.StatusCode = StatusCodes.Status204NoContent;
+                return;
+            }
+            await next();
+        });
         app.Run(async context =>
         {
             if (await router.HandleAsync(context)) return;
@@ -70,6 +96,9 @@ public sealed class ApiServer : IAsyncDisposable
         }
         return new ApiServer(app, runtime);
     }
+
+    private static bool IsAllowedCorsOrigin(string origin) =>
+        origin is "capacitor://localhost" or "ionic://localhost" || CorsOriginPattern.IsMatch(origin);
 
     public async ValueTask DisposeAsync()
     {

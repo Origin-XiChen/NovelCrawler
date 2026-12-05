@@ -23,7 +23,7 @@ import { mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { compressBackground } from '../lib/image';
 import { IS_NATIVE } from '../lib/native';
-import { setSystemBarsTheme } from '../lib/system-bars';
+import { clearSystemBarsOverride, overrideSystemBars } from '../lib/system-bars';
 import { onVolumeKey, setVolumeKeysEnabled } from '../lib/volume-keys';
 import {
   localBook,
@@ -531,15 +531,11 @@ export default function NovelReaderPage() {
   // 系统状态栏跟随阅读主题:夜间模式不再留下亮白的状态栏
   useEffect(() => {
     const color = THEMES.find((item) => item.id === prefs.theme)?.color || '#f7f4ee';
-    void setSystemBarsTheme(color, prefs.theme === 'night');
+    overrideSystemBars(color, prefs.theme === 'night');
   }, [prefs.theme]);
 
-  useEffect(
-    () => () => {
-      void setSystemBarsTheme('#f5f3ee', false);
-    },
-    [],
-  );
+  // 退出阅读页恢复跟随系统深浅色,而不是固定浅色
+  useEffect(() => () => clearSystemBarsOverride(), []);
 
   useEffect(() => {
     if (!tocOpen) return;

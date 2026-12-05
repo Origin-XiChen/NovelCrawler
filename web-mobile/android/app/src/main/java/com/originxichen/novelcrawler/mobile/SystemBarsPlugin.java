@@ -39,6 +39,10 @@ public class SystemBarsPlugin extends Plugin {
             controller.setAppearanceLightStatusBars(!dark);
             controller.setAppearanceLightNavigationBars(!dark);
             decor.setBackgroundColor(parsed);
+            if (Build.VERSION.SDK_INT >= 29) {
+                // 关掉系统给导航栏叠的半透明对比度遮罩,否则深色栏会被洗成灰白
+                window.setNavigationBarContrastEnforced(false);
+            }
             if (Build.VERSION.SDK_INT < 35) {
                 window.setStatusBarColor(parsed);
                 window.setNavigationBarColor(parsed);
