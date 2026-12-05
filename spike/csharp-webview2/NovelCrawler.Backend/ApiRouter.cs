@@ -17,6 +17,7 @@ using NovelCrawler.Backend.Opds;
 using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Runtime;
 using NovelCrawler.Backend.Search;
+using NovelCrawler.Backend.Sources;
 using NovelCrawler.Backend.Ssh;
 using NovelCrawler.Backend.Verify;
 using QRCoder;
@@ -79,6 +80,7 @@ public sealed partial class ApiRouter
     private readonly BrowserService _browser;
     private readonly OpdsTasks _opdsTasks;
     private readonly SourceHealth _health;
+    private readonly SourceRegistry _registry;
     private readonly BackendRuntime _runtime;
     private readonly SyncSessions _syncSessions = new();
     private readonly Dictionary<string, (double Time, JsonObject Info)> _tocCache = new(StringComparer.Ordinal);
@@ -121,6 +123,7 @@ public sealed partial class ApiRouter
         _browser = new BrowserService(paths);
         _opdsTasks = new OpdsTasks(_downloadTasks, _shelf, _covers, _taskLog, paths, _verify);
         _health = new SourceHealth(_config);
+        _registry = new SourceRegistry(paths, _config);
     }
 
     public async Task<bool> HandleAsync(HttpContext context)
@@ -149,6 +152,17 @@ public sealed partial class ApiRouter
                 "/api/sources" when method == "DELETE" => await DeleteSource(context),
                 "/api/source_toggle" when method == "POST" => await ToggleSourceAsync(context),
                 "/api/source_rule" when method == "GET" => await SourceRule(context),
+                "/api/source_import" when method == "POST" => await SourceImportAsync(context),
+                "/api/test_source" when method == "GET" => await TestSourceAsync(context),
+                "/api/source_candidates" when method == "GET" => await SourceCandidatesAsync(context),
+                "/api/source_candidates_import" when method == "POST" => await SourceCandidatesImportAsync(context),
+                "/api/source_cleanup" when method == "POST" => await SourceCleanupAsync(context),
+                "/api/source_sync" when method == "POST" => await SourceSyncAsync(context),
+                "/api/source_fix_search" when method == "POST" => await SourceFixSearchAsync(context),
+                "/api/subscriptions" when method == "GET" => await SubscriptionsListAsync(context),
+                "/api/subscriptions" when method == "POST" => await SubscriptionsAddAsync(context),
+                "/api/subscriptions" when method == "DELETE" => await SubscriptionsDeleteAsync(context),
+                "/api/subscriptions/refresh" when method == "POST" => await SubscriptionsRefreshAsync(context),
                 "/api/search" when method == "GET" => await SearchAsync(context),
                 "/api/search_async" when method == "GET" => await SearchStartAsync(context),
                 "/api/search_progress" when method == "GET" => await SearchProgressAsync(context),
@@ -158,6 +172,7 @@ public sealed partial class ApiRouter
                 "/api/shelf" when method == "POST" => await AddShelfAsync(context),
                 "/api/shelf" when method == "DELETE" => await DeleteShelf(context),
                 "/api/shelf/update" when method == "POST" => await UpdateShelfAsync(context),
+                "/api/shelf/refresh" when method == "POST" => await ShelfRefreshAsync(context),
                 "/api/shelf_import" when method == "POST" => await ImportShelfAsync(context),
                 "/api/shelf_backup" when method == "GET" => await ShelfBackup(context),
                 "/api/reading_progress" when method == "GET" => await GetProgress(context),
@@ -175,11 +190,19 @@ public sealed partial class ApiRouter
                 "/api/task_history" when method == "DELETE" => await TaskHistoryClearAsync(context),
                 "/api/convert" when method == "POST" => await ConvertAsync(context),
                 "/api/files" when method == "GET" => await FilesAsync(context),
+                "/api/file" when method == "DELETE" => await FileDeleteAsync(context),
+                "/api/upload" when method == "POST" => await UploadAsync(context),
                 "/api/read_meta" when method == "GET" => await ReadMetaAsync(context),
                 "/api/read" when method == "GET" => await ReadTxtAsync(context),
                 "/api/epub_meta" when method == "GET" => await EpubMetaAsync(context),
                 "/api/epub_read" when method == "GET" => await EpubReadAsync(context),
                 "/api/epub_asset" when method == "GET" => await EpubAssetAsync(context),
+                "/api/epub_online" when method == "GET" => await EpubOnlineAsync(context),
+                "/api/epub_online_read" when method == "GET" => await EpubOnlineReadAsync(context),
+                "/api/epub_online_asset" when method == "GET" => await EpubOnlineAssetAsync(context),
+                "/api/snapshot_start" when method == "POST" => await SnapshotStartAsync(context),
+                "/api/snapshot_status" when method == "GET" => await SnapshotStatusAsync(context),
+                "/api/snapshot_download" when method == "GET" => await SnapshotDownloadAsync(context),
                 "/api/cover" when method == "GET" => await CoverAsync(context),
                 "/api/book_cover" when method == "GET" => await BookCoverAsync(context),
                 "/api/mobile/ping" when method == "GET" => await MobilePingAsync(context),
@@ -3416,7 +3439,17 @@ public sealed partial class ApiRouter
     {
         var sid = FirstQuery(context, "sid").Trim();
         var hello = FirstQuery(context, "hello").Length > 0;
-        await WriteJsonAsync(context, 200, _syncSessions.Status(sid, hello, context));
+        var body = _syncSessions.Status(sid, hello, context);
+        if (sid.Length == 0)
+        {
+            // 兼容旧字段(书源仓库同步状态)，旧前端 pollSync 仍读 stage/processed/ok
+            foreach (var (key, value) in _registry.State.Snapshot())
+            {
+                if (key == "sessions") continue;
+                body[key] = value?.DeepClone();
+            }
+        }
+        await WriteJsonAsync(context, 200, body);
         return true;
     }
 

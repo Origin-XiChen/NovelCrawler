@@ -187,7 +187,7 @@ internal static class Wenku8
         return chapters;
     }
 
-    private static string FetchChapterText(string url, bool allowEmpty = false)
+    internal static string FetchChapterText(string url, bool allowEmpty = false)
     {
         var texts = new List<string>();
         for (var i = 0; i < 3; i++)

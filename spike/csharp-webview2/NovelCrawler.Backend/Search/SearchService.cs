@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using NovelCrawler.Backend.Sources;
 
 namespace NovelCrawler.Backend.Search;
 
@@ -123,6 +124,7 @@ public sealed class SearchService
                 {
                     status.Status = "error";
                     status.Error = Truncate(ex.Message, 150);
+                    SourceFailureCache.Record(JsonUtil.Str(captured["name"]));
                     books = new List<Book>();
                 }
                 var meta = new JsonObject
@@ -327,6 +329,7 @@ public sealed class SearchService
             {
                 status.Status = "error";
                 status.Error = Truncate(ex.Message, 150);
+                SourceFailureCache.Record(name);
                 break;
             }
         }

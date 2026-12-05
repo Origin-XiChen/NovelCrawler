@@ -17,6 +17,8 @@ public sealed class BackendPaths
     public string VerifyPath { get; }
     public string VerifyPendingPath { get; }
     public string OpdsCookiesPath { get; }
+    public string SubscriptionsPath { get; }
+    public string CandidatesPath { get; }
     public string TlsDir { get; }
     public string CaCertPath { get; }
     public string CaKeyPath { get; }
@@ -43,6 +45,8 @@ public sealed class BackendPaths
         VerifyPath = Path.Combine(DataDir, "verify_cookies.json");
         VerifyPendingPath = Path.Combine(DataDir, "verify_pending.json");
         OpdsCookiesPath = Path.Combine(DataDir, "opds_cookies.json");
+        SubscriptionsPath = Path.Combine(DataDir, "subscriptions.json");
+        CandidatesPath = Path.Combine(DataDir, "source_candidates.json");
         TlsDir = Path.Combine(DataDir, "tls");
         CaCertPath = Path.Combine(TlsDir, "ca.crt");
         CaKeyPath = Path.Combine(TlsDir, "ca.key");

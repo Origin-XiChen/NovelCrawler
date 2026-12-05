@@ -24,6 +24,8 @@ dist/
 .webview2-cache/
 .trae-html-share-packages/
 archive/
+.tmp-build/
+.tmp-install/
 
 # ================= 运行时用户数据(书架/阅读记录/配置,勿公开) =================
 downloads/
