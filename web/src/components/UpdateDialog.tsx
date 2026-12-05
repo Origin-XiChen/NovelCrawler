@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { ChevronUp, Download, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronUp, Download } from 'lucide-react';
 import { Modal } from './Modal';
 import { Markdown } from '../lib/markdown';
 import { formatBytes } from '../lib/format';
@@ -8,7 +8,7 @@ import { useUpdate } from '../lib/updater';
 /**
  * 更新弹窗：公告 + 通道测速选择 + 下载进度。
  * 侧边栏只放一张简洁卡片，细节都收在这里；
- * 通道列表从底部抽屉上提展开，弹窗本体高度不变、不会被测速结果推动。
+ * 通道列表像纸片一样从选择行向上抽出，覆盖在公告之上、不推动弹窗布局。
  */
 export function UpdateDialog() {
   const {
@@ -23,11 +23,22 @@ export function UpdateDialog() {
     appVersion,
   } = useUpdate();
   const [pickerOpen, setPickerOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
 
-  // 弹窗关了就把抽屉一起收掉，下次打开从干净状态开始
+  // 弹窗关了就把纸片一起收掉，下次打开从干净状态开始
   useEffect(() => {
     if (!dialogOpen) setPickerOpen(false);
   }, [dialogOpen]);
+
+  // 点纸片与选择行之外的地方收起；capture 阶段监听，避免被弹窗的 stopPropagation 吃掉
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (!pickerRef.current?.contains(event.target as Node)) setPickerOpen(false);
+    };
+    document.addEventListener('mousedown', onDown, true);
+    return () => document.removeEventListener('mousedown', onDown, true);
+  }, [pickerOpen]);
 
   const ordered = state.mirrors
     ? [...state.mirrors].sort((a, b) => Number(b.ok) - Number(a.ok) || b.speed - a.speed)
@@ -121,69 +132,58 @@ export function UpdateDialog() {
                   {ordered === undefined ? '正在测速…' : '按测速结果排序'}
                 </span>
               </div>
-              <button
-                type="button"
-                className={chosen ? 'update-channel-pick is-chosen' : 'update-channel-pick'}
-                disabled={ordered === undefined}
-                onClick={() => setPickerOpen(true)}
-              >
-                <span className="update-channel-pick__name">
-                  {ordered === undefined
-                    ? '正在测速各下载通道…'
-                    : chosen
-                      ? channelName(chosen.id, chosen.name)
-                      : '选择下载通道'}
-                </span>
-                {chosen && <span className="update-channel-pick__speed">{speedText(chosen.ok, chosen.speed)}</span>}
-                <ChevronUp size={15} className="update-channel-pick__chevron" />
-              </button>
+              <div className="update-channel-picker" ref={pickerRef}>
+                <button
+                  type="button"
+                  className={`update-channel-pick${chosen ? ' is-chosen' : ''}${pickerOpen ? ' is-open' : ''}`}
+                  disabled={ordered === undefined}
+                  onClick={() => setPickerOpen((open) => !open)}
+                  aria-expanded={pickerOpen}
+                >
+                  <span className="update-channel-pick__name">
+                    {ordered === undefined
+                      ? '正在测速各下载通道…'
+                      : chosen
+                        ? channelName(chosen.id, chosen.name)
+                        : '选择下载通道'}
+                  </span>
+                  {chosen && <span className="update-channel-pick__speed">{speedText(chosen.ok, chosen.speed)}</span>}
+                  <ChevronUp size={15} className="update-channel-pick__chevron" />
+                </button>
+
+                {pickerOpen && ordered && (
+                  <div className="update-channel-sheet" role="listbox" aria-label="选择下载通道">
+                    <div className="update-channel-sheet__head">
+                      <span>选择下载通道</span>
+                      <span className="update-channel-sheet__hint">按测速结果排序</span>
+                    </div>
+                    <div className="update-card__channels">
+                      {ordered.map((mirror) => (
+                        <button
+                          key={mirror.id}
+                          type="button"
+                          role="option"
+                          aria-selected={explicit === mirror.id}
+                          className={`update-channel${explicit === mirror.id ? ' is-active' : ''}`}
+                          disabled={downloading}
+                          onClick={() => {
+                            setChannel(mirror.id);
+                            setPickerOpen(false);
+                          }}
+                          title={mirror.ok ? `走 ${mirror.name} 下载` : `测速未通过，仍可尝试走 ${mirror.name} 下载`}
+                        >
+                          <span className="update-channel__name">{channelName(mirror.id, mirror.name)}</span>
+                          <span className="update-channel__speed">{speedText(mirror.ok, mirror.speed)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
             </section>
           )}
         </div>
       </Modal>
-
-      {dialogOpen && pickerOpen && ordered && (
-        <div className="update-drawer-layer" role="presentation" onMouseDown={() => setPickerOpen(false)}>
-          <div
-            className="update-drawer"
-            role="dialog"
-            aria-modal="true"
-            aria-label="选择下载通道"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <div className="update-drawer__head">
-              <span>选择下载通道</span>
-              <button
-                type="button"
-                className="btn btn--ghost btn--icon btn--sm"
-                aria-label="关闭"
-                onClick={() => setPickerOpen(false)}
-              >
-                <X size={15} />
-              </button>
-            </div>
-            <div className="update-card__channels">
-              {ordered.map((mirror) => (
-                <button
-                  key={mirror.id}
-                  type="button"
-                  className={`update-channel${explicit === mirror.id ? ' is-active' : ''}`}
-                  disabled={downloading}
-                  onClick={() => {
-                    setChannel(mirror.id);
-                    setPickerOpen(false);
-                  }}
-                  title={mirror.ok ? `走 ${mirror.name} 下载` : `测速未通过，仍可尝试走 ${mirror.name} 下载`}
-                >
-                  <span className="update-channel__name">{channelName(mirror.id, mirror.name)}</span>
-                  <span className="update-channel__speed">{speedText(mirror.ok, mirror.speed)}</span>
-                </button>
-              ))}
-            </div>
-            <div className="update-drawer__hint">选好后回到窗口，点「下载」开始</div>
-          </div>
-        </div>
-      )}
     </>
   );
 }
