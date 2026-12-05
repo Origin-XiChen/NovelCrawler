@@ -175,6 +175,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.18 — 2026-12-05
+- 状态：已发布（正式版，用户拍板跳过 Dev 直发）。CI success（windows+android 双 job），四产物齐全（`latest.yml` + Setup 130,181,632B + blockmap + Mobile APK 6,634,824B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.18，作者 `Origin-XiChen`
+- 新增：电脑「手机连接」页拆成 7 个独立页签（局域网扫码 / 热点接力 / 公网穿透 / 任意网络直连 / 手机同步 / 安全通道 / 离线手机包），同步状态与本地书、内建 SSH/自签 HTTPS/连接体检/OpenSSH 转发各自成区；热点页内嵌局域网开关并按 HTTPS scheme 生成地址；穿透页临时与自定义隧道共用一张扫码配对卡；手机返回键改为回历史上一页（无历史回落首页，首页才最小化）；手机导入/内容源下载的书新增「传到电脑」，电脑「手机同步」收进书库；OPDS 轻小说源转正（去 Dev 门禁，设置页新增「内容源」入口，默认源 `opds.wol.moe/zh_CN` 预置）；更新下载测速改 128KB×6 并行分块采样（剔除建连/302 耗时），更新弹窗新增「重新测速」按钮（C# `updater:probe` IPC + 手机端读数窗口修正）
+- 修复：书架头部标题/操作区挤压布局；C# 宿主 `/api/mobile/sync/upload` 的 30MB 默认请求体上限（改为 1GB+1MB，大书不再 413）；`SettingsPage` OPDS 入口原先只藏在开发者选项里
+- 风险遗留：按用户要求直接发正式版、未逐项真机验证（返回键、OPDS 下载、书回传、桌面新页签均已本机无头冒烟）；手机端 OPDS 搜索 0 条属源站行为
+
 ### 1.7.17 — 2026-12-05
 - 状态：已发布（正式版，用户确认转正）。CI success（windows+android 双 job），四产物齐全（`latest.yml` + Setup 130,142,208B + blockmap + Mobile APK 6,634,552B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.17
 - 新增：更新下载 6 连接并行分块（默认 6、`NOVELCRAWLER_UPDATE_CONNECTIONS` 可调 1~12、≥4MB 启用；本地 mock 130MB 17.2s→3.6s 即 4.8x；`{part}.json` 跨重启/跨通道续传、不支持 Range 回退单流、慢通道换道，详见 dev.4 条目）；安装器同目录升级提速 205.2s→18.3s（dev.3）；C# 宿主补齐 17 个后端接口 + 安卓暗色启动屏（dev.2）；系统栏跟随系统深浅色（dev.1）
