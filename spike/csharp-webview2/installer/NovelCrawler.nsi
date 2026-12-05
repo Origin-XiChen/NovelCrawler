@@ -75,7 +75,7 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !define MUI_ICON "..\..\..\app.ico"
 !define MUI_UNICON "..\..\..\app.ico"
 !define MUI_WELCOMEPAGE_TITLE "安装 ${PRODUCT_NAME} ${VERSION}"
-!define MUI_WELCOMEPAGE_TEXT "本向导将把 ${PRODUCT_NAME} 安装到此电脑。$\r$\n$\r$\n升级安装会自动关闭正在运行的旧版本、执行旧卸载程序，并保留书架与阅读记录（%APPDATA%\NovelCrawler）。"
+!define MUI_WELCOMEPAGE_TEXT "本向导将把 ${PRODUCT_NAME} 安装到此电脑。$\r$\n$\r$\n升级安装会自动关闭正在运行的旧版本并就地更新（更换安装目录时清理旧目录），保留书架与阅读记录（%APPDATA%\NovelCrawler）。"
 !ifndef SMOKE
   !define MUI_FINISHPAGE_RUN "$INSTDIR\${APP_EXE}"
   !define MUI_FINISHPAGE_RUN_TEXT "立即启动 ${PRODUCT_NAME}"
@@ -395,13 +395,23 @@ Section "Install"
   StrCpy $R9 "uninstalling"
   Call WriteStage
   StrCpy $LegacyUninstallerRan "0"
-  Call RunLegacyUninstaller
-  Call WaitLegacyUninstallFinished
+  ; 同目录升级（目录里有本程序的接管标记）不跑旧卸载器：旧卸载器会整目录删除，
+  ; 升级耗时的最大头就是"先删掉 591 个文件、Defender 扫一遍，再原样写一遍"。
+  ; 改为就地覆盖（配合下方 SetOverwrite ifnewer 跳过未变化的文件）；卸载记录、
+  ; 快捷方式在安装末尾都会重写，行为等价。换目录升级、旧版是 Electron 时代目录
+  ; （无接管标记）时仍执行旧卸载程序。
+  ${IfNot} ${FileExists} "$INSTDIR\.novelcrawler"
+    Call RunLegacyUninstaller
+    Call WaitLegacyUninstallFinished
+  ${EndIf}
   Call CleanLegacyFiles
 
   ; 分块解压并写进度："installing:N" 由自绘向导映射到进度条。
   StrCpy $R9 "installing:10"
   Call WriteStage
+  ; ifnewer：时间戳与包内一致的视为同一文件直接跳过（.NET 运行时 / NuGet 依赖
+  ; 跨版本不变，通常是全部文件的三分之二）；新构建的产物时间戳必比旧版新，照常覆盖。
+  SetOverwrite ifnewer
   SetOutPath "$INSTDIR"
   File /r /x web /x icon "_stage\payload\*"
   StrCpy $R9 "installing:55"
