@@ -1,15 +1,17 @@
 using System.Buffers;
 using System.Net;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using Microsoft.Win32.SafeHandles;
 
 namespace NovelCrawler.Host;
 
 /// <summary>
 /// 应用内更新：查 GitHub Releases（含 Dev 预发布通道）→ 各下载通道测速 →
-/// Range 续传下载（可跨通道续传，按测速排序轮换）→ sha256 校验 → 拉起 NSIS 安装器。
+/// 多连接分块 Range 下载（可跨通道/跨重启续传）→ sha256 校验 → 拉起 NSIS 安装器。
 /// </summary>
 internal sealed class UpdateService : IDisposable
 {
@@ -17,6 +19,14 @@ internal sealed class UpdateService : IDisposable
     private const string UserAgent = "NovelCrawler-Desktop";
     private const int MaxAttempts = 6;
     private const int ProbeBytes = 256 * 1024;
+
+    // 多连接分块下载：每连接一个 Range 窗口，并发写同一个 .part 的不同偏移。
+    // 单连接在校园网/镜像上经常只有几百 KB/s，6 连接基本能把链路吃满。
+    private const int DefaultConnections = 6;
+    private const int MaxConnections = 12;
+    private const long ParallelMinSize = 4L * 1024 * 1024; // 小于 4MB 不值得分块
+    private const long ChunkMinSize = 2L * 1024 * 1024;    // 每块至少 2MB，连接数按文件大小收缩
+    private const long StateLagBytes = 1024 * 1024;        // 状态永远滞后 1MB 记账，防断电后"假完成"
 
     private static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(8);
 
@@ -40,7 +50,7 @@ internal sealed class UpdateService : IDisposable
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private static readonly Regex PartialFilePattern = new(
-        @"^NovelCrawler-Setup-.*\.exe(\.part)?$",
+        @"^NovelCrawler-Setup-.*\.exe(\.part(\.json(\.tmp)?)?)?$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     private readonly string _updatesDir;
@@ -551,7 +561,9 @@ internal sealed class UpdateService : IDisposable
         var safeVersion = Regex.Replace(target.Version, @"[^\w.-]", "_");
         var dest = Path.Combine(_updatesDir, $"NovelCrawler-Setup-{safeVersion}.exe");
         var part = dest + ".part";
+        var statePath = part + ".json";
         var expected = target.Size;
+        var parallelEnabled = expected >= ParallelMinSize && ConnectionCount() > 1;
 
         // 已下完且体积对得上：直接复用，别重复下几百 MB
         if (File.Exists(dest))
@@ -572,38 +584,75 @@ internal sealed class UpdateService : IDisposable
             var channel = channels[(attempt - 1) % channels.Count];
             try
             {
-                var offset = SafeLength(part);
-                if (expected > 0 && offset > expected)
+                // 并行状态文件以磁盘为准：.part 在分块模式下被预分配到全长，
+                // 文件长度不能代表"下完了"，必须看状态里记录的有效字节数。
+                var hasState = File.Exists(statePath);
+                var stored = hasState ? TryLoadParallelState(statePath, expected) : null;
+                if (hasState && stored is null)
                 {
-                    File.Delete(part);
-                    offset = 0;
+                    // 状态损坏或与目标不符：预分配过的 .part 无法判断已写范围，整体重来
+                    SafeDelete(statePath);
+                    SafeDelete(part);
                 }
 
-                if (!(expected > 0 && offset == expected))
+                if (stored is not null && SafeLength(part) != stored.Total)
                 {
-                    var headers = offset > 0
-                        ? new[] { new KeyValuePair<string, string>("Range", $"bytes={offset}-") }
-                        : null;
-                    using var response = await SendAsync(ChannelUrl(channel, target.Url), headers);
-                    var status = (int)response.StatusCode;
-                    if (status != 416)
+                    // 数据没了（例如上一轮校验失败被删），状态作废
+                    stored = null;
+                    SafeDelete(statePath);
+                }
+
+                var partComplete = stored is not null
+                    ? SumReceived(stored.Received) >= stored.Total
+                    : expected > 0 && SafeLength(part) == expected;
+
+                if (!partComplete)
+                {
+                    var offset = SafeLength(part);
+                    if (expected > 0 && offset > expected)
                     {
-                        if (status != 200 && status != 206)
-                        {
-                            throw new InvalidOperationException($"下载失败：HTTP {status}（{channel.Name}）");
-                        }
+                        ResetPart(part);
+                        offset = 0;
+                    }
 
-                        // 服务器忽略 Range（回 200）时必须从头写，否则会拼出坏文件
-                        var start = status == 206 ? offset : 0;
-                        if (start != offset)
+                    // 首选通道不限速（用户自己挑的，慢也认）；换道重试时如果持续低于
+                    // 16KB/s 就直接放弃，别把几分钟耗在更慢的镜像上
+                    var slowFloor = attempt == 1 ? 0 : 16 * 1024;
+                    var done = false;
+                    if (stored is not null || parallelEnabled)
+                    {
+                        done = await ParallelDownloadAsync(channel, target.Url, part, expected, slowFloor);
+                        if (!done)
                         {
-                            File.Delete(part);
+                            // 通道忽略 Range（分块请求被回 200）：清理半截数据，改走单连接
+                            ResetPart(part);
+                            offset = 0;
                         }
+                    }
 
-                        // 首选通道不限速（用户自己挑的，慢也认）；换道重试时如果持续低于
-                        // 16KB/s 就直接放弃，别把几分钟耗在更慢的镜像上
-                        var slowFloor = attempt == 1 ? 0 : 16 * 1024;
-                        await WriteBodyAsync(response, part, start, ParseTotal(response, start), slowFloor);
+                    if (!done && !(expected > 0 && offset == expected))
+                    {
+                        var headers = offset > 0
+                            ? new[] { new KeyValuePair<string, string>("Range", $"bytes={offset}-") }
+                            : null;
+                        using var response = await SendAsync(ChannelUrl(channel, target.Url), headers);
+                        var status = (int)response.StatusCode;
+                        if (status != 416)
+                        {
+                            if (status != 200 && status != 206)
+                            {
+                                throw new InvalidOperationException($"下载失败：HTTP {status}（{channel.Name}）");
+                            }
+
+                            // 服务器忽略 Range（回 200）时必须从头写，否则会拼出坏文件
+                            var start = status == 206 ? offset : 0;
+                            if (start != offset)
+                            {
+                                File.Delete(part);
+                            }
+
+                            await WriteBodyAsync(response, part, start, ParseTotal(response, start), slowFloor);
+                        }
                     }
                 }
 
@@ -612,6 +661,8 @@ internal sealed class UpdateService : IDisposable
                 var size = SafeLength(part);
                 File.Delete(dest);
                 File.Move(part, dest);
+                SafeDelete(statePath);
+                SafeDelete(statePath + ".tmp");
                 PruneOldInstallers(Path.GetFileName(dest));
                 EmitProgress(100, size, size, 0);
                 return dest;
@@ -635,6 +686,492 @@ internal sealed class UpdateService : IDisposable
         throw new InvalidOperationException($"下载安装包失败：{lastError?.Message}");
     }
 
+    /// <summary>
+    /// 多连接分块下载。返回 false 表示通道忽略 Range（回了 200），调用方应
+    /// 清理 .part 后改走单连接；其余失败直接抛出交给通道轮换。
+    /// </summary>
+    private async Task<bool> ParallelDownloadAsync(
+        DownloadChannel channel,
+        string assetUrl,
+        string part,
+        long total,
+        long slowFloorBytesPerSecond)
+    {
+        if (total <= 0)
+        {
+            return false; // 不知道总长就没法分块
+        }
+
+        var statePath = part + ".json";
+        var stored = TryLoadParallelState(statePath, total);
+        if (stored is null && File.Exists(statePath))
+        {
+            // 状态损坏或与目标不符：预分配过的 .part 无法判断已写范围，整体重来
+            SafeDelete(statePath);
+            SafeDelete(part);
+        }
+
+        (long Start, long Length)[] chunks;
+        long[] received;
+        if (stored is not null)
+        {
+            chunks = SplitChunks(total, stored.Connections);
+            received = stored.Received;
+            if (SafeLength(part) != total)
+            {
+                // 文件被删或长度异常：记录作废，从头分块
+                Array.Clear(received);
+                SafeDelete(statePath);
+            }
+        }
+        else
+        {
+            chunks = SplitChunks(total, ConnectionCount());
+            received = new long[chunks.Length];
+            // 继承旧单连接续传的进度：顺序写入意味着 [0, existing) 是有效前缀
+            var carry = Math.Min(SafeLength(part), total);
+            for (var i = 0; i < chunks.Length && carry > 0; i++)
+            {
+                var take = Math.Min(carry, chunks[i].Length);
+                received[i] = take;
+                carry -= take;
+            }
+        }
+
+        using var file = new FileStream(
+            part,
+            FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,
+            FileShare.Read,
+            1 << 16,
+            FileOptions.Asynchronous);
+        file.SetLength(total);
+        var handle = file.SafeFileHandle;
+
+        // 预分配后先落一份状态：哪怕 1 秒内就被杀掉，下次也不会把
+        // "预分配成全长的 .part" 误判成下载完成（真的完成必须看 received 总和）
+        SaveParallelState(statePath, total, chunks.Length, received, 0);
+
+        using var cts = new CancellationTokenSource();
+        using var stateCts = new CancellationTokenSource();
+        var chunkTasks = new Task[chunks.Length];
+        var slowAbort = 0;
+
+        var stateWriter = Task.Run(async () =>
+        {
+            while (!stateCts.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(1000, stateCts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                SaveParallelState(statePath, total, chunks.Length, received, StateLagBytes);
+            }
+        });
+
+        var meter = Task.Run(async () =>
+        {
+            var lastAt = Environment.TickCount64;
+            var lastBytes = SumReceived(received);
+            long slowSince = 0;
+            while (!cts.IsCancellationRequested)
+            {
+                try
+                {
+                    await Task.Delay(500, cts.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    break;
+                }
+
+                var now = Environment.TickCount64;
+                var sum = SumReceived(received);
+                var seconds = (now - lastAt) / 1000d;
+                if (seconds <= 0) continue;
+                var speed = (long)Math.Max(0, (sum - lastBytes) / seconds);
+                lastAt = now;
+                lastBytes = sum;
+                EmitProgress(-1, sum, total, speed);
+
+                if (slowFloorBytesPerSecond <= 0) continue;
+                if (speed < slowFloorBytesPerSecond)
+                {
+                    if (slowSince == 0)
+                    {
+                        slowSince = now;
+                    }
+                    else if (now - slowSince >= 15_000)
+                    {
+                        Interlocked.Exchange(ref slowAbort, 1);
+                        cts.Cancel();
+                        return;
+                    }
+                }
+                else
+                {
+                    slowSince = 0;
+                }
+            }
+        });
+
+        Exception? failure = null;
+        try
+        {
+            for (var i = 0; i < chunks.Length; i++)
+            {
+                var index = i;
+                chunkTasks[i] = RunChunkGuardedAsync(channel, assetUrl, handle, chunks[index], received, index, cts);
+            }
+
+            await Task.WhenAll(chunkTasks);
+        }
+        catch
+        {
+            // 具体原因在下面从任务里提取：WhenAll 抛出的可能只是被连带取消的 OCE
+        }
+        finally
+        {
+            cts.Cancel();
+            stateCts.Cancel();
+            try
+            {
+                await stateWriter;
+            }
+            catch
+            {
+            }
+            try
+            {
+                await meter;
+            }
+            catch
+            {
+            }
+
+            // 进程内数据已落盘可见：按精确值记账（最终仍由 sha256 兜底）
+            SaveParallelState(statePath, total, chunks.Length, received, 0);
+        }
+
+        failure = chunkTasks
+            .Where(task => task.Exception is not null)
+            .SelectMany(task => task.Exception!.InnerExceptions)
+            .FirstOrDefault(error => error is not OperationCanceledException);
+
+        if (failure is RangeNotSupportedException)
+        {
+            return false;
+        }
+
+        // 防御：绝不把不完整的文件当成功 —— 预分配的 .part 长度天然等于全长，
+        // 完成与否只能看各分块已写字节的总和
+        if (SumReceived(received) >= total)
+        {
+            return true;
+        }
+
+        if (Volatile.Read(ref slowAbort) == 1)
+        {
+            throw new TimeoutException("通道速度过低，自动切换通道");
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Capture(failure).Throw();
+        }
+
+        throw new TimeoutException("下载被中断，请重试");
+    }
+
+    /// <summary>分块任务失败时立刻取消其他连接，避免整体等它跑满。</summary>
+    private async Task RunChunkGuardedAsync(
+        DownloadChannel channel,
+        string assetUrl,
+        SafeFileHandle handle,
+        (long Start, long Length) chunk,
+        long[] received,
+        int index,
+        CancellationTokenSource cts)
+    {
+        try
+        {
+            await DownloadChunkAsync(channel, assetUrl, handle, chunk, received, index, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            cts.Cancel();
+            throw;
+        }
+    }
+
+    private async Task DownloadChunkAsync(
+        DownloadChannel channel,
+        string assetUrl,
+        SafeFileHandle handle,
+        (long Start, long Length) chunk,
+        long[] received,
+        int index,
+        CancellationToken token)
+    {
+        Exception? lastError = null;
+        for (var attempt = 1; attempt <= MaxAttempts; attempt++)
+        {
+            token.ThrowIfCancellationRequested();
+            try
+            {
+                await ReadChunkAsync(channel, assetUrl, handle, chunk, received, index, token);
+                return;
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (RangeNotSupportedException)
+            {
+                throw;
+            }
+            catch (Exception ex)
+            {
+                lastError = ex;
+                if (attempt < MaxAttempts)
+                {
+                    try
+                    {
+                        await Task.Delay(600 * attempt, token);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        throw;
+                    }
+                }
+            }
+        }
+
+        throw new InvalidOperationException($"分块 {index + 1} 下载失败：{lastError?.Message}", lastError);
+    }
+
+    private async Task ReadChunkAsync(
+        DownloadChannel channel,
+        string assetUrl,
+        SafeFileHandle handle,
+        (long Start, long Length) chunk,
+        long[] received,
+        int index,
+        CancellationToken token)
+    {
+        var have = Interlocked.Read(ref received[index]);
+        if (have >= chunk.Length)
+        {
+            return;
+        }
+
+        var from = chunk.Start + have;
+        var to = chunk.Start + chunk.Length - 1; // HTTP Range 的 end 是闭区间
+        using var response = await SendAsync(
+            ChannelUrl(channel, assetUrl),
+            new[] { new KeyValuePair<string, string>("Range", $"bytes={from}-{to}") },
+            token);
+        var status = (int)response.StatusCode;
+        if (status == 200)
+        {
+            // 通道忽略了 Range（回整包）：分块模式不成立
+            throw new RangeNotSupportedException();
+        }
+
+        if (status != 206)
+        {
+            throw new InvalidOperationException($"下载失败：HTTP {status}（{channel.Name}）");
+        }
+
+        var contentRange = response.Content.Headers.ContentRange;
+        if (contentRange?.From is { } rangeFrom && rangeFrom != from)
+        {
+            throw new InvalidOperationException("服务器返回的分块范围不符");
+        }
+
+        await using var stream = await response.Content.ReadAsStreamAsync(token);
+        var buffer = ArrayPool<byte>.Shared.Rent(1 << 16);
+        var position = from;
+        var end = chunk.Start + chunk.Length; // 块末偏移（不含）
+        try
+        {
+            while (position < end)
+            {
+                int read;
+                using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(token))
+                {
+                    timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                    try
+                    {
+                        read = await stream.ReadAsync(
+                            buffer.AsMemory(0, (int)Math.Min(buffer.Length, end - position)),
+                            timeout.Token);
+                    }
+                    catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                    {
+                        throw new TimeoutException("下载超时");
+                    }
+                }
+
+                if (read <= 0) break;
+                await RandomAccess.WriteAsync(handle, buffer.AsMemory(0, read), position, token);
+                position += read;
+                received[index] = position - chunk.Start;
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+
+        if (position < end)
+        {
+            throw new IOException("分块下载提前结束");
+        }
+    }
+
+    private static int ConnectionCount()
+    {
+        var raw = Environment.GetEnvironmentVariable("NOVELCRAWLER_UPDATE_CONNECTIONS");
+        if (int.TryParse(raw, out var parsed))
+        {
+            return Math.Clamp(parsed, 1, MaxConnections);
+        }
+
+        return DefaultConnections;
+    }
+
+    /// <summary>把 [0,total) 均分成若干块；文件越小用的连接越少。</summary>
+    private static (long Start, long Length)[] SplitChunks(long total, int connections)
+    {
+        var count = (int)Math.Clamp(total / ChunkMinSize, 1L, Math.Max(1, connections));
+        var size = total / count;
+        var chunks = new (long Start, long Length)[count];
+        var position = 0L;
+        for (var i = 0; i < count; i++)
+        {
+            var length = i == count - 1 ? total - position : size;
+            chunks[i] = (position, length);
+            position += length;
+        }
+
+        return chunks;
+    }
+
+    private static long SumReceived(long[] received)
+    {
+        var sum = 0L;
+        for (var i = 0; i < received.Length; i++)
+        {
+            sum += Interlocked.Read(ref received[i]);
+        }
+
+        return sum;
+    }
+
+    private static void ResetPart(string part)
+    {
+        SafeDelete(part);
+        SafeDelete(part + ".json");
+        SafeDelete(part + ".json.tmp");
+    }
+
+    private static void SafeDelete(string path)
+    {
+        try
+        {
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+        }
+        catch
+        {
+        }
+    }
+
+    /// <summary>
+    /// 读取分块状态：{ version, total, connections, received[] }。
+    /// 只要和预期不符就返回 null（调用方负责清理，预分配过的 .part 不可信）。
+    /// </summary>
+    private static ParallelState? TryLoadParallelState(string path, long expected)
+    {
+        try
+        {
+            if (!File.Exists(path))
+            {
+                return null;
+            }
+
+            using var document = JsonDocument.Parse(File.ReadAllText(path));
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            if (!root.TryGetProperty("total", out var totalElement) || !totalElement.TryGetInt64(out var total)) return null;
+            if (total <= 0 || (expected > 0 && total != expected)) return null;
+            if (!root.TryGetProperty("connections", out var countElement) || !countElement.TryGetInt32(out var count)) return null;
+            if (!root.TryGetProperty("received", out var receivedElement) ||
+                receivedElement.ValueKind != JsonValueKind.Array)
+            {
+                return null;
+            }
+
+            var chunks = SplitChunks(total, Math.Clamp(count, 1, MaxConnections));
+            if (receivedElement.GetArrayLength() != chunks.Length) return null;
+
+            var received = new long[chunks.Length];
+            var index = 0;
+            foreach (var item in receivedElement.EnumerateArray())
+            {
+                if (!item.TryGetInt64(out var value)) return null;
+                received[index] = Math.Clamp(value, 0, chunks[index].Length);
+                index++;
+            }
+
+            return new ParallelState(total, chunks.Length, received);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>原子写入分块状态；lag 用于让记账落后于已写字节，防断电后"假完成"。</summary>
+    private static void SaveParallelState(string path, long total, int connections, long[] received, long lag)
+    {
+        try
+        {
+            var snapshot = new long[received.Length];
+            for (var i = 0; i < received.Length; i++)
+            {
+                var value = Interlocked.Read(ref received[i]);
+                snapshot[i] = value > lag ? value - lag : 0;
+            }
+
+            var node = new JsonObject
+            {
+                ["version"] = 1,
+                ["total"] = total,
+                ["connections"] = connections,
+                ["received"] = new JsonArray(snapshot.Select(value => (JsonNode?)JsonValue.Create(value)).ToArray()),
+            };
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, node.ToJsonString());
+            File.Move(temp, path, overwrite: true);
+        }
+        catch
+        {
+        }
+    }
+
     private static async Task VerifyInstallerAsync(string part, long expected, string digest)
     {
         if (!File.Exists(part))
@@ -650,13 +1187,19 @@ internal sealed class UpdateService : IDisposable
 
         // 卷首必须是 Windows 可执行文件（MZ）；镜像回 200 的 HTML 错误页会在这里被拦下
         var header = new byte[2];
+        bool validHeader;
         await using (var stream = File.OpenRead(part))
         {
-            if (await stream.ReadAsync(header.AsMemory(0, 2)) < 2 || header[0] != 'M' || header[1] != 'Z')
-            {
-                File.Delete(part);
-                throw new InvalidOperationException("下载内容不是有效的安装包，已丢弃");
-            }
+            validHeader = await stream.ReadAsync(header.AsMemory(0, 2)) >= 2 &&
+                          header[0] == 'M' &&
+                          header[1] == 'Z';
+        }
+
+        // 删除必须在文件句柄释放之后：Windows 上带打开句柄的文件删不掉
+        if (!validHeader)
+        {
+            File.Delete(part);
+            throw new InvalidOperationException("下载内容不是有效的安装包，已丢弃");
         }
 
         var normalized = (digest ?? string.Empty).Trim().ToLowerInvariant();
@@ -766,6 +1309,7 @@ internal sealed class UpdateService : IDisposable
     private async Task<HttpResponseMessage> SendAsync(
         string url,
         KeyValuePair<string, string>[]? headers,
+        CancellationToken token = default,
         int redirects = 0)
     {
         if (redirects > 8)
@@ -783,12 +1327,12 @@ internal sealed class UpdateService : IDisposable
             }
         }
 
-        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
+        var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         if ((int)response.StatusCode is >= 300 and < 400 && response.Headers.Location is { } location)
         {
             var next = new Uri(new Uri(url), location).ToString();
             response.Dispose();
-            return await SendAsync(next, headers, redirects + 1);
+            return await SendAsync(next, headers, token, redirects + 1);
         }
 
         return response;
@@ -998,4 +1542,14 @@ internal sealed class UpdateService : IDisposable
     private sealed record DownloadChannel(string Id, string Name, string Prefix);
 
     private sealed record ProbeResult(bool Ok, long Speed);
+
+    private sealed record ParallelState(long Total, int Connections, long[] Received);
+
+    /// <summary>通道对分块 Range 请求回了 200（整包），分块模式不成立。</summary>
+    private sealed class RangeNotSupportedException : Exception
+    {
+        public RangeNotSupportedException() : base("下载通道不支持分块请求")
+        {
+        }
+    }
 }
