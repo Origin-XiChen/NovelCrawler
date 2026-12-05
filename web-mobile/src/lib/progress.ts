@@ -94,6 +94,8 @@ export interface ReaderPrefs {
   volumeTurn: boolean;
   /** 自定义阅读背景,压缩后的 data URL;空串表示跟随主题 */
   background: string;
+  /** 用户是否主动选过主题;未选过时跟随系统黑夜模式 */
+  themePinned: boolean;
 }
 
 const DEFAULT_PREFS: ReaderPrefs = {
@@ -104,25 +106,42 @@ const DEFAULT_PREFS: ReaderPrefs = {
   mode: 'scroll',
   volumeTurn: true,
   background: '',
+  themePinned: false,
 };
+
+function systemPrefersDark(): boolean {
+  try {
+    return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  } catch {
+    return false;
+  }
+}
 
 export function loadReaderPrefs(): ReaderPrefs {
   try {
     const raw = localStorage.getItem(PREFS_KEY);
     const data = raw ? (JSON.parse(raw) as Partial<ReaderPrefs>) : {};
+    const background =
+      typeof data.background === 'string' && data.background.startsWith('data:image/')
+        ? data.background
+        : '';
+    const stored = (['paper', 'eye', 'sepia', 'night'] as ReaderTheme[]).includes(
+      data.theme as ReaderTheme,
+    )
+      ? (data.theme as ReaderTheme)
+      : undefined;
+    // 旧版本默认就是 paper：存的是 paper 且没有标记时视为没主动选过，跟随系统黑夜模式。
+    // 主动选过主题或自定义过背景的用户保持原样。
+    const pinned = data.themePinned === true || (stored !== undefined && stored !== 'paper') || Boolean(background);
     return {
       fontSize: Math.min(28, Math.max(14, Number(data.fontSize) || DEFAULT_PREFS.fontSize)),
       lineHeight: Math.min(2.4, Math.max(1.4, Number(data.lineHeight) || DEFAULT_PREFS.lineHeight)),
-      theme: (['paper', 'eye', 'sepia', 'night'] as ReaderTheme[]).includes(data.theme as ReaderTheme)
-        ? (data.theme as ReaderTheme)
-        : DEFAULT_PREFS.theme,
+      theme: pinned && stored ? stored : systemPrefersDark() ? 'night' : 'paper',
       family: data.family === 'sans' ? 'sans' : 'serif',
       mode: data.mode === 'page' ? 'page' : 'scroll',
       volumeTurn: data.volumeTurn !== false,
-      background:
-        typeof data.background === 'string' && data.background.startsWith('data:image/')
-          ? data.background
-          : '',
+      background,
+      themePinned: pinned,
     };
   } catch {
     return { ...DEFAULT_PREFS };

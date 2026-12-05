@@ -13,6 +13,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(SshTunnelPlugin.class);
         registerPlugin(BackgroundDownloadPlugin.class);
         registerPlugin(VolumeKeysPlugin.class);
+        registerPlugin(SystemBarsPlugin.class);
         super.onCreate(savedInstanceState);
     }
 

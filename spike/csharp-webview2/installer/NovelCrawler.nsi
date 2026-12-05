@@ -406,9 +406,13 @@ Section "Install"
   File /r /x web /x icon "_stage\payload\*"
   StrCpy $R9 "installing:55"
   Call WriteStage
+  ; web 与 icon 必须回到各自的子目录：宿主只认 <安装目录>\web\app\index.html。
+  ; 拆分分块时曾漏掉下面两处 SetOutPath，1.7.14 把 web 内容平铺到安装根目录，装完启动即退出。
+  SetOutPath "$INSTDIR\web"
   File /r "_stage\payload\web\*"
   StrCpy $R9 "installing:82"
   Call WriteStage
+  SetOutPath "$INSTDIR\icon"
   File /r "_stage\payload\icon\*"
   ${IfNot} ${FileExists} "$INSTDIR\${APP_EXE}"
     DetailPrint "主程序缺失，重新写入安装文件…"

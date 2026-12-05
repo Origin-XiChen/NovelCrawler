@@ -168,12 +168,12 @@ export function UpdateDialog() {
                   key={mirror.id}
                   type="button"
                   className={`update-channel${explicit === mirror.id ? ' is-active' : ''}`}
-                  disabled={!mirror.ok || downloading}
+                  disabled={downloading}
                   onClick={() => {
                     setChannel(mirror.id);
                     setPickerOpen(false);
                   }}
-                  title={mirror.ok ? `走 ${mirror.name} 下载` : `${mirror.name} 当前不可用`}
+                  title={mirror.ok ? `走 ${mirror.name} 下载` : `测速未通过，仍可尝试走 ${mirror.name} 下载`}
                 >
                   <span className="update-channel__name">{channelName(mirror.id, mirror.name)}</span>
                   <span className="update-channel__speed">{speedText(mirror.ok, mirror.speed)}</span>

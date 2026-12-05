@@ -89,6 +89,14 @@ function loadTheme(): ReaderTheme {
   } catch {
     /* 存储不可用时使用默认纸色 */
   }
+  // 用户从未选过阅读主题时跟随应用主题：应用是黑夜就默认夜间纸色
+  try {
+    const mode = localStorage.getItem('nc-theme');
+    if (mode === 'dark') return 'dark';
+    if (mode !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches) return 'dark';
+  } catch {
+    /* ignore */
+  }
   return 'light';
 }
 

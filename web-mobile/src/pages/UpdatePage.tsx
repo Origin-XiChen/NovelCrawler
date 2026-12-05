@@ -230,7 +230,6 @@ export default function UpdatePage() {
                   key={probe.id}
                   type="button"
                   className={selected === probe.id ? 'update-channel is-active' : 'update-channel'}
-                  disabled={probe.ok === false}
                   onClick={() => {
                     setSelected(probe.id);
                     savePreferredChannel(probe.id);

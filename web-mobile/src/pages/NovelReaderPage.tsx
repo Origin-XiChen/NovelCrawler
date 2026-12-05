@@ -23,6 +23,7 @@ import { mediaUrl } from '../lib/api';
 import { errorMessage } from '../lib/format';
 import { compressBackground } from '../lib/image';
 import { IS_NATIVE } from '../lib/native';
+import { setSystemBarsTheme } from '../lib/system-bars';
 import { onVolumeKey, setVolumeKeysEnabled } from '../lib/volume-keys';
 import {
   localBook,
@@ -527,6 +528,19 @@ export default function NovelReaderPage() {
     });
   }, [prefs.mode, prefs.volumeTurn]);
 
+  // 系统状态栏跟随阅读主题:夜间模式不再留下亮白的状态栏
+  useEffect(() => {
+    const color = THEMES.find((item) => item.id === prefs.theme)?.color || '#f7f4ee';
+    void setSystemBarsTheme(color, prefs.theme === 'night');
+  }, [prefs.theme]);
+
+  useEffect(
+    () => () => {
+      void setSystemBarsTheme('#f5f3ee', false);
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!tocOpen) return;
     const timer = window.setTimeout(() => {
@@ -987,7 +1001,7 @@ export default function NovelReaderPage() {
                     key={theme.id}
                     type="button"
                     className={`theme-swatch${prefs.theme === theme.id ? ' is-active' : ''}`}
-                    onClick={() => updatePrefs({ theme: theme.id })}
+                    onClick={() => updatePrefs({ theme: theme.id, themePinned: true })}
                   >
                     <i style={{ background: theme.color }} />
                     <span>{theme.label}</span>
