@@ -175,6 +175,18 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.17-dev.2 — 2026-12-05
+- 状态：Dev 预发布（CI success，四个产物齐全：`latest.yml` + Setup + blockmap + Mobile APK，APK 文件名版本与 tag 一致）；latest 仍指向 1.7.16，待真机验证后与 dev.1 一并转正
+- 新增：C# 内嵌后端补齐 17 个旧 Python 接口——文件删除/上传、书架刷新、离线快照（打包/进度/下载）、EPUB 在线阅读与资源代理、书源导入/测源/候选导入/清理/同步/搜索修正、订阅管理（响应结构与错误文案对齐 `gui_server.py`，隔离数据目录逐接口冒烟：上传→快照→下载解包结构、SSRF 拦截、404/400 文案均实测）；安卓夜间启动屏（`drawable-*-night` 深底柔光 splash + `values-night` 启动主题浅色系统栏图标）
+- 修复：`/api/sync_status` 从未同步时 `elapsed` 返回 1.79e9 时间戳（`SourceSyncState._t0` 初值为 0）；sid 为空时未合并书源仓库同步字段（旧前端 pollSync 读不到 stage/processed/ok）
+- 风险遗留：17 个接口仅本地冒烟，未在真机/安装版全链路验证；暗色启动屏需真机暗色确认观感
+
+### 1.7.17-dev.1 — 2026-12-05
+- 状态：Dev 预发布（CI 成功后 `--prerelease`，latest 仍指向 1.7.16）；含原生壳与连接链路改动，按 §4 规矩先发 Dev 待真机验证
+- 新增：手机系统状态栏/导航栏全局跟随系统深浅色（`SystemBarsPlugin`），阅读页主题临时覆盖、退出后回落全局；关闭 Android 导航栏对比度遮罩，避免深色栏被洗白
+- 修复：**C# 内嵌后端缺 CORS——手机 App 的 WebView 源是 `https://localhost`，跨源 fetch 全被浏览器拦截，表现为「所有候选地址都不通」，网络本身是通的**；按旧 Python 后端同规则补上放行
+- 风险遗留：CORS 修复与系统栏适配需真机确认
+
 ### 1.7.16 — 2026-12-05
 - 状态：已发布（正式版）。四个产物齐全（`latest.yml` + Setup + blockmap + Mobile APK），Release 作者 `Origin-XiChen`，`isLatest=true`
 - 新增：更新弹窗通道选择改为「向上抽纸」抽屉——纸片贴着「下载通道」行上沿向上抽出（clip-path 揭示 + 轻微上移），与选择行融合成一个抽屉口；展开时行顶角变直角、箭头翻转；选中自动收起并在行内显示通道与速度；点纸片外或再点该行收起（capture 阶段监听，不被弹窗 stopPropagation 吞掉）
