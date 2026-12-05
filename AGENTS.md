@@ -175,6 +175,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.17 — 2026-12-05
+- 状态：已发布（正式版，用户确认转正）。CI success（windows+android 双 job），四产物齐全（`latest.yml` + Setup 130,142,208B + blockmap + Mobile APK 6,634,552B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.17
+- 新增：更新下载 6 连接并行分块（默认 6、`NOVELCRAWLER_UPDATE_CONNECTIONS` 可调 1~12、≥4MB 启用；本地 mock 130MB 17.2s→3.6s 即 4.8x；`{part}.json` 跨重启/跨通道续传、不支持 Range 回退单流、慢通道换道，详见 dev.4 条目）；安装器同目录升级提速 205.2s→18.3s（dev.3）；C# 宿主补齐 17 个后端接口 + 安卓暗色启动屏（dev.2）；系统栏跟随系统深浅色（dev.1）
+- 修复：手机连接 CORS 根因——手机 WebView 源 `https://localhost` 跨源 fetch 全被浏览器拦截，表现为「所有候选地址都不通」（dev.1）；`/api/sync_status` 未同步时 `elapsed` 巨值、sid 为空时缺书源仓库同步字段（dev.2）；校验失败删 `.part` 时句柄未关误报「文件被占用」（dev.4）
+- 风险遗留：转正以用户确认为准，未逐项收集真机验证结论；弱网/代理镜像下多连接更新下载的稳定性待日常使用观察
+
 ### 1.7.17-dev.4 — 2026-12-05
 - 状态：Dev 预发布（CI success，windows+android 双 job 通过，四产物齐全：`latest.yml` + Setup + blockmap + Mobile APK，APK 文件名版本与 tag 一致）；`--prerelease` 已置，latest 仍指向 1.7.16
 - 新增：**更新下载多连接并行分块**（C# 宿主 `UpdateService.cs`）——默认 6 连接，`NOVELCRAWLER_UPDATE_CONNECTIONS` 可覆盖 1~12，仅 ≥4MB 启用、块 ≥2MB；本地 mock 实测 130MB：单连接 17.2s → 并行约 3.6s（4.8x）。断点续传状态进 `{part}.json`（各块已收字节，1s 落盘容 1MB 滞后；预分配后以字节**和**判定完成，不看文件长度），支持跨重启/跨通道续传与旧单连接 `.part` 前缀折算接手；通道回 200（不支持 Range）自动回退单流；单块失败立即取消其余块；慢通道 15s 低于 16KB/s 自动换道
