@@ -175,6 +175,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.16 — 2026-12-05
+- 状态：已发布（正式版）。四个产物齐全（`latest.yml` + Setup + blockmap + Mobile APK），Release 作者 `Origin-XiChen`，`isLatest=true`
+- 新增：更新弹窗通道选择改为「向上抽纸」抽屉——纸片贴着「下载通道」行上沿向上抽出（clip-path 揭示 + 轻微上移），与选择行融合成一个抽屉口；展开时行顶角变直角、箭头翻转；选中自动收起并在行内显示通道与速度；点纸片外或再点该行收起（capture 阶段监听，不被弹窗 stopPropagation 吞掉）
+- 修复：无
+- 风险遗留：无。浅色/深色均经 headless 渲染实测；发布前已把未发布前端备份后替换到本机安装目录 `web/app` 试玩验证
+
 ### 1.7.15 — 2026-12-05
 - 状态：已发布（正式版）。紧急修复 1.7.14 安装包损坏；四个产物齐全（`latest.yml` + Setup + blockmap + Mobile APK），Release 作者 `Origin-XiChen`，`isLatest=true`
 - 新增：更新通道不再禁用测速未通过的镜像，仅提示仍可尝试（桌面 `UpdateDialog` + 手机 `UpdatePage`）；手机状态栏/导航栏颜色跟随阅读主题（新增 `SystemBars` 原生插件）；双端阅读器黑夜模式默认夜间纸色（用户主动选过主题或有自定义背景则保持）
