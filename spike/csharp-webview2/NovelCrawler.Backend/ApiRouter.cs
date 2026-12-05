@@ -3516,6 +3516,12 @@ public sealed partial class ApiRouter
             await WriteJsonAsync(context, 401, Unauthorized());
             return true;
         }
+        // Kestrel 默认请求体上限 30MB，大书还没读到 body 就会被 413 挡掉；与 /api/upload 一样放宽到业务上限
+        var sizeFeature = context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>();
+        if (sizeFeature is { IsReadOnly: false })
+        {
+            sizeFeature.MaxRequestBodySize = Mobile.MobileSync.MaxUpload + 1024 * 1024;
+        }
         var length = context.Request.ContentLength ?? 0;
         var name = FirstQuery(context, "name");
         try

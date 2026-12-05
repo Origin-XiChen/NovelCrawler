@@ -185,6 +185,8 @@ function init(options) {
   register('updater:set-prerelease', (_event, flag) => setPrerelease(flag));
   register('updater:get-prerelease', () => readPrerelease());
   register('updater:check', () => check());
+  // 开发壳没有测速环节（check 直接回 dev），保留占位保持接口一致
+  register('updater:probe', () => null);
   register('updater:download', () => download());
   register('updater:install', () => install());
 }

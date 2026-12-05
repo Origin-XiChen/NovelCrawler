@@ -194,7 +194,6 @@ export function savePreferredChannel(id: string): void {
 export async function probeApkChannels(url: string): Promise<ApkChannelProbe[]> {
   const tasks = APK_CHANNELS.map(async (channel): Promise<ApkChannelProbe> => {
     const target = channelUrl(channel, url);
-    const started = Date.now();
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 6000);
     try {
@@ -206,6 +205,8 @@ export async function probeApkChannels(url: string): Promise<ApkChannelProbe[]> 
       if (!res.ok && res.status !== 206) {
         return { ...channel, url: target, ok: false, speed: 0 };
       }
+      // 速度只按「拿到响应头之后的读取窗口」算：建连/TLS/302 跳转的耗时不算进 128KB 传输，不然快通道被严重低估
+      const readStart = performance.now();
       let bytes = 0;
       const reader = res.body?.getReader();
       if (reader) {
@@ -227,7 +228,7 @@ export async function probeApkChannels(url: string): Promise<ApkChannelProbe[]> 
         const blob = await res.blob().catch(() => null);
         if (blob) bytes = Math.min(blob.size, PROBE_BYTES);
       }
-      const seconds = Math.max(0.001, (Date.now() - started) / 1000);
+      const seconds = Math.max(0.001, (performance.now() - readStart) / 1000);
       return { ...channel, url: target, ok: bytes > 0 ? true : null, speed: Math.round(bytes / seconds) };
     } catch (cause) {
       // AbortError=连接超时判不可用；其余(多为 CORS TypeError)标 null 交给用户决定

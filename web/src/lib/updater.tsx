@@ -34,6 +34,8 @@ export interface UpdateState {
   releaseNotes?: string;
   /** 各下载通道测速结果；available 后异步到达 */
   mirrors?: MirrorProbe[];
+  /** 正在测速（发现新版自动测一轮，用户也可点「重新测速」） */
+  probing?: boolean;
 }
 
 interface UpdateContextValue {
@@ -41,6 +43,8 @@ interface UpdateContextValue {
   appVersion: string;
   bridgeAvailable: boolean;
   check: () => void;
+  /** 对已发现的升级包重跑一遍通道测速 */
+  probe: () => void;
   /** 当前选中的下载通道 id；auto = 自动用测速最快的可用通道 */
   channel: string;
   setChannel: (id: string) => void;
@@ -66,19 +70,21 @@ const UpdateContext = createContext<UpdateContextValue | null>(null);
 function reduce(current: UpdateState, event: UpdaterStatus): UpdateState {
   switch (event.type) {
     case 'checking':
-      return { ...current, phase: 'checking', message: undefined, mirrors: undefined };
+      return { ...current, phase: 'checking', message: undefined, mirrors: undefined, probing: false };
     case 'available':
+      // 宿主发现新版后会自动开始测速
       return {
         phase: 'available',
         version: event.version,
         message: event.releaseName,
         size: event.size,
         releaseNotes: event.releaseNotes,
+        probing: true,
       };
     case 'mirrors':
-      return { ...current, mirrors: event.mirrors };
+      return { ...current, mirrors: event.mirrors, probing: false };
     case 'not-available':
-      return { phase: 'not-available', version: event.version };
+      return { phase: 'not-available', version: event.version, probing: false };
     case 'progress':
       return {
         ...current,
@@ -91,9 +97,9 @@ function reduce(current: UpdateState, event: UpdaterStatus): UpdateState {
     case 'downloaded':
       return { ...current, phase: 'downloaded', version: event.version, percent: 100 };
     case 'error':
-      return { ...current, phase: 'error', message: event.message };
+      return { ...current, phase: 'error', message: event.message, probing: false };
     case 'dev':
-      return { phase: 'dev' };
+      return { phase: 'dev', probing: false };
     default:
       return current;
   }
@@ -135,6 +141,16 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     void bridge.check();
   }, [bridge]);
 
+  const probe = useCallback(() => {
+    if (!bridge) return;
+    setState((current) => ({ ...current, probing: true }));
+    void bridge.probe();
+    // 兜底：万一宿主没回 mirrors 事件，20 秒后把按钮恢复可点
+    window.setTimeout(() => {
+      setState((current) => (current.probing ? { ...current, probing: false } : current));
+    }, 20000);
+  }, [bridge]);
+
   const download = useCallback(() => {
     if (!bridge) return;
     void bridge.download(effectiveChannel);
@@ -157,6 +173,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       appVersion: window.desktop?.version ?? 'dev',
       bridgeAvailable: Boolean(bridge),
       check,
+      probe,
       channel,
       setChannel,
       effectiveChannel,
@@ -171,6 +188,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       state,
       bridge,
       check,
+      probe,
       channel,
       effectiveChannel,
       dialogOpen,

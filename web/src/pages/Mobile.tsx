@@ -30,7 +30,7 @@ import { formatBytes } from '../lib/format';
 import { useToast } from '../lib/toast';
 import type { ComicFileGroup, FileEntry } from '../lib/types';
 
-type Tab = 'lan' | 'hotspot' | 'tunnel' | 'wrtc' | 'pack';
+type Tab = 'lan' | 'hotspot' | 'tunnel' | 'wrtc' | 'sync' | 'security' | 'pack';
 
 interface LanAdapter {
   ip: string;
@@ -219,6 +219,8 @@ const TABS: { value: Tab; label: string; icon: typeof Wifi }[] = [
   { value: 'hotspot', label: '热点接力', icon: Flame },
   { value: 'tunnel', label: '公网穿透', icon: Globe2 },
   { value: 'wrtc', label: '任意网络直连', icon: Zap },
+  { value: 'sync', label: '手机同步', icon: Send },
+  { value: 'security', label: '安全通道', icon: ShieldCheck },
   { value: 'pack', label: '离线手机包', icon: Package },
 ];
 
@@ -275,7 +277,6 @@ function stampText(value: number) {
 function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (value: boolean) => void }) {
   const { toast } = useToast();
   const [network, setNetwork] = useState<NetworkInfo | null>(null);
-  const [sessions, setSessions] = useState<SyncSession[]>([]);
   const [devices, setDevices] = useState<PairedDevice[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -284,10 +285,6 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
   const [pairLoading, setPairLoading] = useState(false);
   const [nowSec, setNowSec] = useState(() => Math.floor(Date.now() / 1000));
   const [revoking, setRevoking] = useState('');
-  const [localSync, setLocalSync] = useState<LocalSyncData | null>(null);
-  const [syncRefreshing, setSyncRefreshing] = useState(false);
-  const [syncRequesting, setSyncRequesting] = useState(false);
-  const [syncBusy, setSyncBusy] = useState('');
   // 手动选定的网卡(跨会话记住):校园网/AP 隔离下必须能选到虚拟组网那张网卡
   const [selectedIp, setSelectedIp] = useState<string>(() => {
     try {
@@ -296,101 +293,7 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
       return '';
     }
   });
-  const [doctor, setDoctor] = useState<DoctorInfo | null>(null);
-  const [doctorBusy, setDoctorBusy] = useState(false);
-  const [sshd, setSshd] = useState<SshdInfo | null>(null);
-  const [sshdBusy, setSshdBusy] = useState(false);
-  const [tlsInfo, setTlsInfo] = useState<TlsInfo | null>(null);
-  const [tlsBusy, setTlsBusy] = useState(false);
   const netSeq = useRef(0);
-
-  const loadTls = useCallback(
-    async (silent = true) => {
-      try {
-        const data = await apiGet<TlsInfo>('/api/tls');
-        setTlsInfo(data);
-      } catch (cause) {
-        if (!silent) toast(cause instanceof Error ? cause.message : String(cause), 'error');
-      }
-    },
-    [toast],
-  );
-
-  const applyTls = async (enabled: boolean, only: boolean) => {
-    setTlsBusy(true);
-    try {
-      const data = await apiPost<TlsInfo & { error?: string }>('/api/tls', { enabled, only });
-      if (data.error) {
-        toast(data.error, 'error');
-      } else {
-        toast(enabled ? 'HTTPS 已开启，手机改用加密端口' : 'HTTPS 已关闭', 'success');
-      }
-      await loadTls();
-      await loadNetwork(true);
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setTlsBusy(false);
-    }
-  };
-
-  const loadSshd = useCallback(async () => {
-    try {
-      setSshd(await apiGet<SshdInfo>('/api/sshd'));
-    } catch {
-      // 旧后端没有该接口时静默跳过
-    }
-  }, []);
-
-  const applySshd = async (patch: Record<string, unknown>) => {
-    setSshdBusy(true);
-    try {
-      const data = await apiPost<SshdInfo & { error?: string }>('/api/sshd', patch);
-      if (data.error) toast(data.error, 'error');
-      else toast(data.running ? '内建 SSH 通道已启动' : '内建 SSH 通道已关闭', 'success');
-      await loadSshd();
-      await loadNetwork(true);
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setSshdBusy(false);
-    }
-  };
-
-  const copyFingerprint = async () => {
-    const fp = tlsInfo?.fingerprint;
-    if (!fp) return;
-    try {
-      await navigator.clipboard.writeText(fp);
-      toast('证书指纹已复制', 'success');
-    } catch {
-      toast('复制失败，请手动选择文本', 'error');
-    }
-  };
-
-  const runDoctor = async () => {
-    setDoctorBusy(true);
-    try {
-      const data = await apiGet<DoctorInfo>('/api/doctor');
-      setDoctor(data);
-      toast(data.ok ? '体检通过，手机可以连进来' : '体检发现问题，见下方标注', data.ok ? 'success' : 'info');
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setDoctorBusy(false);
-    }
-  };
-
-  const copySshCommand = async () => {
-    const cmd = doctor?.ssh_command;
-    if (!cmd) return;
-    try {
-      await navigator.clipboard.writeText(cmd);
-      toast('SSH 命令已复制', 'success');
-    } catch {
-      toast('复制失败，请手动选择文本', 'error');
-    }
-  };
 
   const adapters = network?.adapters ?? [];
   const effectiveIp = (() => {
@@ -443,43 +346,14 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
     [toast],
   );
 
-  const loadLocalSync = useCallback(
-    async (silent = false) => {
-      if (!silent) setSyncRefreshing(true);
-      try {
-        const data = await apiGet<LocalSyncData>('/api/mobile/sync/local');
-        setLocalSync(data);
-      } catch (cause) {
-        if (!silent) toast(cause instanceof Error ? cause.message : String(cause), 'error');
-      } finally {
-        if (!silent) setSyncRefreshing(false);
-      }
-    },
-    [toast],
-  );
-
   useEffect(() => {
     void loadNetwork();
     void loadDevices(true);
-    void loadLocalSync(true);
-    void loadTls();
-    void loadSshd();
-    const timer = window.setInterval(() => {
-      void apiGet<{ sessions?: SyncSession[] }>('/api/sync_status')
-        .then((data) => setSessions(data.sessions ?? []))
-        .catch(() => undefined);
-    }, 2000);
     const deviceTimer = window.setInterval(() => void loadDevices(true), 6000);
-    const syncTimer = window.setInterval(() => void loadLocalSync(true), 3000);
-    void apiGet<{ sessions?: SyncSession[] }>('/api/sync_status')
-      .then((data) => setSessions(data.sessions ?? []))
-      .catch(() => undefined);
     return () => {
-      window.clearInterval(timer);
       window.clearInterval(deviceTimer);
-      window.clearInterval(syncTimer);
     };
-  }, [loadDevices, loadLocalSync, loadNetwork, loadTls, loadSshd]);
+  }, [loadDevices, loadNetwork]);
 
   useEffect(() => {
     if (!pair) return;
@@ -555,62 +429,6 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
     }
   };
 
-  const startLocalSync = async () => {
-    setSyncRequesting(true);
-    try {
-      const data = await apiPost<LocalSyncData>('/api/mobile/sync/request', {});
-      setLocalSync((prev) => ({
-        requested: data.requested,
-        requested_at: data.requested_at,
-        done_at: data.done_at,
-        files: prev?.files ?? [],
-      }));
-      toast('已通知手机上传本地书，手机保持联网即可', 'success');
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setSyncRequesting(false);
-    }
-  };
-
-  const importLocalFile = async (file: LocalSyncFile) => {
-    setSyncBusy(file.name);
-    try {
-      const result = await apiPost<{ ok: boolean; name?: string; existed?: boolean; error?: string }>(
-        '/api/mobile/sync/import',
-        { name: file.name },
-      );
-      if (!result.ok) throw new Error(result.error || '导入失败');
-      toast(
-        result.existed ? `书库里已有《${result.name}》，已清理暂存文件` : `已收进书库：${result.name}`,
-        'success',
-      );
-      await loadLocalSync(true);
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setSyncBusy('');
-    }
-  };
-
-  const discardLocalFile = async (file: LocalSyncFile) => {
-    if (!window.confirm(`从暂存区删除「${file.name}」？文件不会进入书库。`)) return;
-    setSyncBusy(file.name);
-    try {
-      const result = await apiPost<{ ok: boolean; error?: string }>('/api/mobile/sync/discard', {
-        name: file.name,
-      });
-      if (!result.ok) throw new Error(result.error || '删除失败');
-      toast('已删除暂存文件', 'success');
-      await loadLocalSync(true);
-    } catch (cause) {
-      toast(cause instanceof Error ? cause.message : String(cause), 'error');
-    } finally {
-      setSyncBusy('');
-    }
-  };
-
-  const localFiles = localSync?.files ?? [];
   // 开了自签 HTTPS 后,手机该连的是加密端口(network.port 已是 port+1),
   // 界面上展示的地址必须跟着换,否则用户照着手输会连到明文端口被 301
   const lanScheme = network?.scheme === 'https' ? 'https' : 'http';
@@ -681,187 +499,6 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
           </div>
         </div>
       )}
-
-      <details className="mobile-details mobile-card mobile-panel--advanced">
-        <summary>安全通道（自签 HTTPS / 内建 SSH）</summary>
-        <div className="mobile-stack" style={{ marginTop: 12 }}>
-      <div className="mobile-card">
-        <div className="mobile-card__title">
-          <Terminal size={16} />
-          内建 SSH 通道
-          {sshd?.running && <span className="tls-pill is-on">运行中 · {sshd.port}</span>}
-          {sshd && !sshd.running && sshd.enabled && <span className="tls-pill is-warn">未启动</span>}
-        </div>
-        <div className="tls-row">
-          <div>
-            <div className="settings-row__title">开启内建 SSH</div>
-            <div className="settings-row__desc">
-              程序自己起一个 SSH 服务端，账号密码都由这里掌握，不碰 Windows 账户，也不需要装系统 sshd。
-              手机扫配对码时会自动带上账号与密码，扫码即连。
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`switch${sshd?.enabled ? ' is-on' : ''}`}
-            disabled={sshdBusy}
-            onClick={() => void applySshd({ enabled: !sshd?.enabled, port: sshd?.port, user: sshd?.user })}
-          >
-            <i />
-          </button>
-        </div>
-        {sshd?.enabled && (
-          <>
-            <div className="tls-fp">
-              <div className="tls-fp__label">
-                <Terminal size={13} />
-                登录信息（只在本机可见）
-              </div>
-              <div className="tls-fp__value">
-                {sshd.user}@{sshd.password ? '••••••••••••••' : '（未设置）'} · 端口 {sshd.port}
-                {sshd.target_port ? ` → 转发到 127.0.0.1:${sshd.target_port}` : ''}
-              </div>
-              <div className="mobile-actions">
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={!sshd.password}
-                  onClick={() => void navigator.clipboard.writeText(
-                    `ssh -N -L ${sshd.target_port || 8899}:127.0.0.1:${sshd.target_port || 8899} ${sshd.user}@<本机IP> -p ${sshd.port}`,
-                  ).then(() => toast('命令已复制（密码请到上方点「显示密码」后手动填）', 'success'))
-                    .catch(() => toast('复制失败', 'error'))}
-                >
-                  <Copy size={12} />
-                  复制 ssh 命令
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={sshdBusy}
-                  onClick={() => void applySshd({ enabled: true, port: sshd.port, user: sshd.user, reset_password: true })}
-                >
-                  {sshdBusy ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
-                  重置密码
-                </button>
-              </div>
-              <div className="mobile-hint" style={{ marginTop: 8 }}>
-                密码只在电脑本机显示；手机端由配对二维码自动带入，不需要手输。
-              </div>
-            </div>
-          </>
-        )}
-        {!sshd?.enabled && (
-          <div className="mobile-hint">
-            开启后可选端口（默认 2222）。它只允许端口转发到本程序，不提供 shell，拿到密码也无法操作电脑其它东西。
-          </div>
-        )}
-      </div>
-
-      <div className="mobile-card">
-        <div className="mobile-card__title">
-          <Lock size={16} />
-          加密访问（自签 HTTPS）
-          {tlsInfo?.enabled && (
-            <span className={`tls-pill${tlsInfo.listening ? ' is-on' : ' is-warn'}`}>
-              {tlsInfo.listening ? '加密端口已就绪' : '证书已生成，端口未启动'}
-            </span>
-          )}
-        </div>
-        <div className="tls-row">
-          <div>
-            <div className="settings-row__title">开启 HTTPS</div>
-            <div className="settings-row__desc">
-              手机到电脑这一段走 TLS。同一 Wi-Fi 下抓包只能看到密文，配对令牌和阅读记录不再裸奔。
-              开关即时生效，不需要重启程序。
-            </div>
-          </div>
-          <button
-            type="button"
-            className={`switch${tlsInfo?.enabled ? ' is-on' : ''}`}
-            disabled={tlsBusy}
-            onClick={() => void applyTls(!tlsInfo?.enabled, tlsInfo?.only ?? false)}
-          >
-            <i />
-          </button>
-        </div>
-        {tlsInfo?.enabled && (
-          <>
-            <div className="tls-row">
-              <div>
-                <div className="settings-row__title">仅允许 HTTPS</div>
-                <div className="settings-row__desc">
-                  局域网里的明文请求会自动跳到加密端口。本机界面仍走明文，不受影响。
-                </div>
-              </div>
-              <button
-                type="button"
-                className={`switch${tlsInfo.only ? ' is-on' : ''}`}
-                disabled={tlsBusy}
-                onClick={() => void applyTls(true, !tlsInfo.only)}
-              >
-                <i />
-              </button>
-            </div>
-            <div className="mobile-hint">
-              手机（App 或浏览器）需要先信任本机 CA，否则会提示连接不安全。
-            </div>
-            <div className="tls-fp">
-              <div className="tls-fp__label">
-                <ShieldCheck size={13} />
-                证书指纹 SHA-256
-              </div>
-              <div className="tls-fp__value">{tlsInfo.fingerprint || '证书尚未生成'}</div>
-              <div className="mobile-actions">
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={!tlsInfo.fingerprint}
-                  onClick={() => void copyFingerprint()}
-                >
-                  <Copy size={12} />
-                  复制指纹
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  onClick={() => downloadUrl('/tls/ca.crt', 'novelist-ca.crt')}
-                >
-                  <Download size={12} />
-                  下载 CA 证书
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={tlsBusy}
-                  onClick={() => void applyTls(true, tlsInfo.only)}
-                >
-                  {tlsBusy ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
-                  按当前网卡重签
-                </button>
-              </div>
-            </div>
-            <details className="mobile-details">
-              <summary>手机怎么装这张 CA（一次即可）</summary>
-              <ol className="doctor-steps">
-                <li>点「下载 CA 证书」，把 novelist-ca.crt 传到手机（微信/数据线/文件管理器都行）。</li>
-                <li>安卓：设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 → 选择该文件。</li>
-                <li>iOS：把文件隔空投送过去 → 设置里「已下载描述文件」安装 → 通用 → 关于本机 → 证书信任设置里打开完全信任。</li>
-                <li>装完后手机访问 <code>{lanScheme}://{effectiveIp || '<本机IP>'}:{tlsInfo.https_port}</code> 就不再有安全提示。</li>
-              </ol>
-              <div className="mobile-hint">
-                App 版会在配对时用二维码里的指纹校验这张 CA（pin{' '}
-                <code>{tlsInfo.pin || '—'}</code>），证书被替换会直接拒绝连接。
-              </div>
-            </details>
-          </>
-        )}
-        {!tlsInfo?.enabled && (
-          <div className="mobile-hint">
-            开启后手机改用端口 {tlsInfo?.https_port ?? (network?.port ? Number(network.port) + 1 : 8900)}，原先的明文端口仍可供本机界面使用。
-          </div>
-        )}
-      </div>
-        </div>
-      </details>
 
       <div className="mobile-card">
         <div className="mobile-card__title">
@@ -984,202 +621,6 @@ function LanTab({ lanAccess, onLanChange }: { lanAccess: boolean; onLanChange: (
         )}
       </div>
 
-      <div className="mobile-card">
-        <div className="mobile-card__title">
-          <Link2 size={16} />
-          手机同步状态
-        </div>
-        {sessions.length === 0 ? (
-          <div className="mobile-hint">暂无手机连接</div>
-        ) : (
-          <div className="mobile-list">
-            {sessions.map((item) => (
-              <div className="mobile-list__row" key={item.sid}>
-                <span className={item.online ? 'dot dot--on' : 'dot'} />
-                <div className="mobile-list__main">
-                  <div className="mobile-list__title">
-                    {item.ip || '未知设备'}
-                    <span className="mobile-list__meta">{item.online ? '在线' : '离线'}</span>
-                  </div>
-                  <div className="mobile-list__sub">{item.ua || item.sid}</div>
-                  {(item.tasks ?? []).length > 0 && (
-                    <div className="mobile-list__tasks">
-                      {(item.tasks ?? []).slice(-3).map((task, index) => (
-                        <div key={`${task.name ?? task.title ?? 'task'}-${index}`}>
-                          {task.name ?? task.title ?? '任务'} · {task.done ?? 0}/
-                          {task.total ?? '?'}
-                          {task.state ? ` · ${task.state}` : ''}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="mobile-card">
-        <div className="mobile-card__title">
-          <Send size={16} />
-          手机本地书
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm mobile-card__title-action"
-            disabled={syncRefreshing}
-            onClick={() => void loadLocalSync()}
-          >
-            {syncRefreshing ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
-            刷新
-          </button>
-        </div>
-        <div className="mobile-hint">
-          手机上导入的 EPUB / TXT 会先落到这台电脑的暂存区，确认后再收进小说书库；同名不同内容不会覆盖电脑上的书。
-        </div>
-        <div className="mobile-actions">
-          <button
-            type="button"
-            className="btn btn--sm"
-            disabled={syncRequesting}
-            onClick={() => void startLocalSync()}
-          >
-            {syncRequesting ? <Loader2 size={14} className="spin" /> : <Smartphone size={14} />}
-            同步手机本地
-          </button>
-          <span className="mobile-hint">
-            {localSync?.done_at
-              ? `上次同步：${stampText(localSync.done_at)}`
-              : '手机会上传尚未回传的书，传完自动停止'}
-          </span>
-        </div>
-        {localSync?.requested && (
-          <div className="mobile-warn">
-            等待手机上传… 请在手机上打开 Novelist 并保持联网，App 每分钟会自动检查一次。
-          </div>
-        )}
-        {localFiles.length === 0 ? (
-          <div className="mobile-hint">暂存区没有待收的文件。</div>
-        ) : (
-          <div className="mobile-list">
-            {localFiles.map((file) => (
-              <div className="mobile-list__row mobile-device-row" key={file.name}>
-                <div className="mobile-list__main">
-                  <div className="mobile-list__title">
-                    {file.name}
-                    <span className="mobile-list__meta">{formatBytes(file.size)}</span>
-                  </div>
-                  <div className="mobile-list__sub">上传于 {stampText(file.mtime)}</div>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn--sm"
-                  disabled={syncBusy === file.name}
-                  onClick={() => void importLocalFile(file)}
-                >
-                  {syncBusy === file.name ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
-                  收进书库
-                </button>
-                <button
-                  type="button"
-                  className="btn btn--ghost btn--sm"
-                  disabled={syncBusy === file.name}
-                  onClick={() => void discardLocalFile(file)}
-                >
-                  <Trash2 size={12} />
-                  删除
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-
-      <div className="mobile-card">
-        <div className="mobile-card__title">
-          <Activity size={16} />
-          连接体检
-          <button
-            type="button"
-            className="btn btn--ghost btn--sm mobile-card__title-action"
-            disabled={doctorBusy}
-            onClick={() => void runDoctor()}
-          >
-            {doctorBusy ? <Loader2 size={12} className="spin" /> : <Activity size={12} />}
-            {doctor ? '重新体检' : '开始体检'}
-          </button>
-        </div>
-        <div className="mobile-hint">
-          逐项实测：局域网开关、绑定地址、回环、每张网卡、防火墙、SSH 服务端。手机连不上时先看这里。
-        </div>
-        {doctor && (
-          <>
-            <div className={`doctor-summary${doctor.ok ? ' is-ok' : ' is-bad'}`}>
-              {doctor.ok
-                ? `体检通过：${doctor.checks.filter((item) => item.status === 'ok').length} 项正常`
-                : `发现 ${doctor.checks.filter((item) => item.status === 'fail').length} 处阻断，按提示处理后重新体检`}
-            </div>
-            <div className="doctor-list">
-              {doctor.checks.map((check) => (
-                <div className={`doctor-item doctor-item--${check.status}`} key={check.key}>
-                  <span className="doctor-item__dot" />
-                  <div className="doctor-item__main">
-                    <div className="doctor-item__title">
-                      {check.label}
-                      {check.recommended && <em className="doctor-item__badge">推荐地址</em>}
-                    </div>
-                    <div className="doctor-item__detail">{check.detail}</div>
-                    {check.hint && <div className="doctor-item__hint">{check.hint}</div>}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
-      </div>
-
-      <details className="mobile-details mobile-card mobile-panel--advanced">
-        <summary>
-          <Terminal size={16} />
-          加密通道（SSH 转发）
-          {doctor?.ssh?.running && doctor?.ssh?.listening ? (
-            <span className="doctor-pill">sshd 运行中</span>
-          ) : null}
-        </summary>
-        <div className="mobile-hint">
-          局域网与虚拟组网都是明文 HTTP，配对令牌可能被同网段嗅探。用电脑上已装的 OpenSSH
-          服务端把端口经 SSH 转发到手机本地回环，全链路加密，且不必把 HTTP 端口暴露给网络。
-        </div>
-        {doctor?.ssh && !doctor.ssh.running && (
-          <div className="mobile-warn">
-            未检测到 sshd。Windows 可在「设置 → 系统 → 可选功能」中安装 OpenSSH 服务器。
-          </div>
-        )}
-        {doctor?.ssh_command ? (
-          <>
-            <div className="doctor-cmd">
-              <code>{doctor.ssh_command}</code>
-              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copySshCommand()}>
-                <Copy size={12} />
-                复制
-              </button>
-            </div>
-            <ol className="doctor-steps">
-              <li>手机装任意 SSH 客户端（Termux、JuiceSSH、Termius 均可），并与电脑处于同一网络或虚拟组网。</li>
-              <li>
-                把手机客户端的公钥追加到电脑的 <code>~/.ssh/authorized_keys</code>
-                （电脑端已设为{doctor.ssh?.password_auth === false ? '仅公钥登录' : '公钥/密码登录'}）。
-              </li>
-              <li>在手机上执行上面的命令，并保持会话不关闭。</li>
-              <li>
-                手机浏览器或 App 里把手动地址改成 <code>http://127.0.0.1:{doctor.port}</code> 即可加密访问。
-              </li>
-            </ol>
-          </>
-        ) : (
-          <div className="mobile-hint">点上方「开始体检」后生成专属命令。</div>
-        )}
-      </details>
     </div>
   );
 }
@@ -1289,10 +730,21 @@ function PairPanel({ baseUrl, hint }: { baseUrl: string; hint?: string }) {
 
 }
 
-function HotspotTab({ lanAccess, port }: { lanAccess: boolean; port: string }) {
+function HotspotTab({
+  lanAccess,
+  onLanChange,
+  port,
+  scheme,
+}: {
+  lanAccess: boolean;
+  onLanChange: (value: boolean) => void;
+  port: string;
+  scheme: string;
+}) {
   const { toast } = useToast();
   const [info, setInfo] = useState<HotspotInfo | null>(null);
   const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const load = useCallback(
     async (force = false) => {
@@ -1307,12 +759,31 @@ function HotspotTab({ lanAccess, port }: { lanAccess: boolean; port: string }) {
         setLoading(false);
       }
     },
-    [port, toast],
+    [toast],
   );
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const toggleLan = async () => {
+    const next = !lanAccess;
+    setSaving(true);
+    try {
+      const data = await apiPost<{ restart_required?: boolean }>('/api/settings', {
+        lan_access: next,
+      });
+      onLanChange(next);
+      toast(
+        data.restart_required ? '已保存，重启应用后生效' : '已保存局域网访问设置',
+        data.restart_required ? 'info' : 'success',
+      );
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const openSettings = async () => {
     try {
@@ -1324,7 +795,7 @@ function HotspotTab({ lanAccess, port }: { lanAccess: boolean; port: string }) {
   };
 
   const hotspotIp = info ? (info.hotspot_ips ?? [])[0] || info.hotspot_gw : '';
-  const myUrl = hotspotIp ? `http://${hotspotIp}:${port || location.port || '8899'}` : '';
+  const myUrl = hotspotIp ? `${scheme}://${hotspotIp}:${port || location.port || '8899'}` : '';
 
   return (
     <div className="mobile-stack">
@@ -1332,11 +803,23 @@ function HotspotTab({ lanAccess, port }: { lanAccess: boolean; port: string }) {
         校园网 / 公司网常开启 AP 隔离，同网段设备禁止互访。让电脑开启 Windows 移动热点，手机连上后即可绕开限制。
       </div>
 
-      {!lanAccess && (
-        <div className="mobile-warn">
-          局域网访问未开启：请到「局域网扫码」页签开启并重启应用，否则手机连上热点也打不开本程序。
+      <div className="settings-row">
+        <div>
+          <div className="settings-row__title">局域网访问</div>
+          <div className="settings-row__desc">
+            热点也属于局域网：手机连上热点后仍需开启这项才能打开本程序，修改后需重启生效。
+          </div>
         </div>
-      )}
+        <button
+          type="button"
+          className={`switch${lanAccess ? ' is-on' : ''}`}
+          aria-label="切换局域网访问"
+          disabled={saving}
+          onClick={() => void toggleLan()}
+        >
+          <i />
+        </button>
+      </div>
 
       <div className="mobile-card">
         <div className="mobile-card__title">
@@ -1421,11 +904,612 @@ function HotspotTab({ lanAccess, port }: { lanAccess: boolean; port: string }) {
   );
 }
 
+function SyncTab() {
+  const { toast } = useToast();
+  const [sessions, setSessions] = useState<SyncSession[]>([]);
+  const [localSync, setLocalSync] = useState<LocalSyncData | null>(null);
+  const [syncRefreshing, setSyncRefreshing] = useState(false);
+  const [syncRequesting, setSyncRequesting] = useState(false);
+  const [syncBusy, setSyncBusy] = useState('');
+
+  const loadSessions = useCallback(() => {
+    void apiGet<{ sessions?: SyncSession[] }>('/api/sync_status')
+      .then((data) => setSessions(data.sessions ?? []))
+      .catch(() => undefined);
+  }, []);
+
+  const loadLocalSync = useCallback(
+    async (silent = false) => {
+      if (!silent) setSyncRefreshing(true);
+      try {
+        const data = await apiGet<LocalSyncData>('/api/mobile/sync/local');
+        setLocalSync(data);
+      } catch (cause) {
+        if (!silent) toast(cause instanceof Error ? cause.message : String(cause), 'error');
+      } finally {
+        if (!silent) setSyncRefreshing(false);
+      }
+    },
+    [toast],
+  );
+
+  useEffect(() => {
+    loadSessions();
+    void loadLocalSync(true);
+    const sessionTimer = window.setInterval(loadSessions, 2000);
+    const filesTimer = window.setInterval(() => void loadLocalSync(true), 3000);
+    return () => {
+      window.clearInterval(sessionTimer);
+      window.clearInterval(filesTimer);
+    };
+  }, [loadLocalSync, loadSessions]);
+
+  const startLocalSync = async () => {
+    setSyncRequesting(true);
+    try {
+      const data = await apiPost<LocalSyncData>('/api/mobile/sync/request', {});
+      setLocalSync((prev) => ({
+        requested: data.requested,
+        requested_at: data.requested_at,
+        done_at: data.done_at,
+        files: prev?.files ?? [],
+      }));
+      toast('已通知手机上传本地书，手机保持联网即可', 'success');
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setSyncRequesting(false);
+    }
+  };
+
+  const importLocalFile = async (file: LocalSyncFile) => {
+    setSyncBusy(file.name);
+    try {
+      const result = await apiPost<{ ok: boolean; name?: string; existed?: boolean; error?: string }>(
+        '/api/mobile/sync/import',
+        { name: file.name },
+      );
+      if (!result.ok) throw new Error(result.error || '导入失败');
+      toast(
+        result.existed ? `书库里已有《${result.name}》，已清理暂存文件` : `已收进书库：${result.name}`,
+        'success',
+      );
+      await loadLocalSync(true);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setSyncBusy('');
+    }
+  };
+
+  const discardLocalFile = async (file: LocalSyncFile) => {
+    if (!window.confirm(`从暂存区删除「${file.name}」？文件不会进入书库。`)) return;
+    setSyncBusy(file.name);
+    try {
+      const result = await apiPost<{ ok: boolean; error?: string }>('/api/mobile/sync/discard', {
+        name: file.name,
+      });
+      if (!result.ok) throw new Error(result.error || '删除失败');
+      toast('已删除暂存文件', 'success');
+      await loadLocalSync(true);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setSyncBusy('');
+    }
+  };
+
+  const localFiles = localSync?.files ?? [];
+
+  return (
+    <div className="mobile-stack">
+      <div className="mobile-note">
+        手机上传的书先落到暂存区，确认后再收进小说书库；同名不同内容会另起名字，不会覆盖电脑上的书。
+      </div>
+
+      <div className="mobile-card">
+        <div className="mobile-card__title">
+          <Link2 size={16} />
+          手机同步状态
+        </div>
+        {sessions.length === 0 ? (
+          <div className="mobile-hint">暂无手机连接</div>
+        ) : (
+          <div className="mobile-list">
+            {sessions.map((item) => (
+              <div className="mobile-list__row" key={item.sid}>
+                <span className={item.online ? 'dot dot--on' : 'dot'} />
+                <div className="mobile-list__main">
+                  <div className="mobile-list__title">
+                    {item.ip || '未知设备'}
+                    <span className="mobile-list__meta">{item.online ? '在线' : '离线'}</span>
+                  </div>
+                  <div className="mobile-list__sub">{item.ua || item.sid}</div>
+                  {(item.tasks ?? []).length > 0 && (
+                    <div className="mobile-list__tasks">
+                      {(item.tasks ?? []).slice(-3).map((task, index) => (
+                        <div key={`${task.name ?? task.title ?? 'task'}-${index}`}>
+                          {task.name ?? task.title ?? '任务'} · {task.done ?? 0}/
+                          {task.total ?? '?'}
+                          {task.state ? ` · ${task.state}` : ''}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      <div className="mobile-card">
+        <div className="mobile-card__title">
+          <Send size={16} />
+          手机本地书
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm mobile-card__title-action"
+            disabled={syncRefreshing}
+            onClick={() => void loadLocalSync()}
+          >
+            {syncRefreshing ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
+            刷新
+          </button>
+        </div>
+        <div className="mobile-hint">
+          手机上导入或从内容源下载的 EPUB / TXT 会先落到这台电脑的暂存区，确认后再收进小说书库。
+        </div>
+        <div className="mobile-actions">
+          <button
+            type="button"
+            className="btn btn--sm"
+            disabled={syncRequesting}
+            onClick={() => void startLocalSync()}
+          >
+            {syncRequesting ? <Loader2 size={14} className="spin" /> : <Smartphone size={14} />}
+            同步手机本地
+          </button>
+          <span className="mobile-hint">
+            {localSync?.done_at
+              ? `上次同步：${stampText(localSync.done_at)}`
+              : '手机会上传尚未回传的书，传完自动停止'}
+          </span>
+        </div>
+        {localSync?.requested && (
+          <div className="mobile-warn">
+            等待手机上传… 请在手机上打开 Novelist 并保持联网，App 每分钟会自动检查一次。
+          </div>
+        )}
+        {localFiles.length === 0 ? (
+          <div className="mobile-hint">暂存区没有待收的文件。</div>
+        ) : (
+          <div className="mobile-list">
+            {localFiles.map((file) => (
+              <div className="mobile-list__row mobile-device-row" key={file.name}>
+                <div className="mobile-list__main">
+                  <div className="mobile-list__title">
+                    {file.name}
+                    <span className="mobile-list__meta">{formatBytes(file.size)}</span>
+                  </div>
+                  <div className="mobile-list__sub">上传于 {stampText(file.mtime)}</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn--sm"
+                  disabled={syncBusy === file.name}
+                  onClick={() => void importLocalFile(file)}
+                >
+                  {syncBusy === file.name ? <Loader2 size={12} className="spin" /> : <Download size={12} />}
+                  收进书库
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  disabled={syncBusy === file.name}
+                  onClick={() => void discardLocalFile(file)}
+                >
+                  <Trash2 size={12} />
+                  删除
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function SecurityTab() {
+  const { toast } = useToast();
+  const [network, setNetwork] = useState<NetworkInfo | null>(null);
+  const [doctor, setDoctor] = useState<DoctorInfo | null>(null);
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [sshd, setSshd] = useState<SshdInfo | null>(null);
+  const [sshdBusy, setSshdBusy] = useState(false);
+  const [tlsInfo, setTlsInfo] = useState<TlsInfo | null>(null);
+  const [tlsBusy, setTlsBusy] = useState(false);
+
+  const loadNetwork = useCallback(async (force = false) => {
+    try {
+      setNetwork(await apiGet<NetworkInfo>('/api/network', force ? { force: 1 } : undefined));
+    } catch {
+      // 仅用于展示加密端口与 IP，失败时界面用兜底文案
+    }
+  }, []);
+
+  const loadTls = useCallback(
+    async (silent = true) => {
+      try {
+        const data = await apiGet<TlsInfo>('/api/tls');
+        setTlsInfo(data);
+      } catch (cause) {
+        if (!silent) toast(cause instanceof Error ? cause.message : String(cause), 'error');
+      }
+    },
+    [toast],
+  );
+
+  const applyTls = async (enabled: boolean, only: boolean) => {
+    setTlsBusy(true);
+    try {
+      const data = await apiPost<TlsInfo & { error?: string }>('/api/tls', { enabled, only });
+      if (data.error) {
+        toast(data.error, 'error');
+      } else {
+        toast(enabled ? 'HTTPS 已开启，手机改用加密端口' : 'HTTPS 已关闭', 'success');
+      }
+      await loadTls();
+      await loadNetwork(true);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setTlsBusy(false);
+    }
+  };
+
+  const loadSshd = useCallback(async () => {
+    try {
+      setSshd(await apiGet<SshdInfo>('/api/sshd'));
+    } catch {
+      // 旧后端没有该接口时静默跳过
+    }
+  }, []);
+
+  const applySshd = async (patch: Record<string, unknown>) => {
+    setSshdBusy(true);
+    try {
+      const data = await apiPost<SshdInfo & { error?: string }>('/api/sshd', patch);
+      if (data.error) toast(data.error, 'error');
+      else toast(data.running ? '内建 SSH 通道已启动' : '内建 SSH 通道已关闭', 'success');
+      await loadSshd();
+      await loadNetwork(true);
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setSshdBusy(false);
+    }
+  };
+
+  const copyFingerprint = async () => {
+    const fp = tlsInfo?.fingerprint;
+    if (!fp) return;
+    try {
+      await navigator.clipboard.writeText(fp);
+      toast('证书指纹已复制', 'success');
+    } catch {
+      toast('复制失败，请手动选择文本', 'error');
+    }
+  };
+
+  const runDoctor = async () => {
+    setDoctorBusy(true);
+    try {
+      const data = await apiGet<DoctorInfo>('/api/doctor');
+      setDoctor(data);
+      toast(data.ok ? '体检通过，手机可以连进来' : '体检发现问题，见下方标注', data.ok ? 'success' : 'info');
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setDoctorBusy(false);
+    }
+  };
+
+  const copySshCommand = async () => {
+    const cmd = doctor?.ssh_command;
+    if (!cmd) return;
+    try {
+      await navigator.clipboard.writeText(cmd);
+      toast('SSH 命令已复制', 'success');
+    } catch {
+      toast('复制失败，请手动选择文本', 'error');
+    }
+  };
+
+  useEffect(() => {
+    void loadNetwork();
+    void loadTls();
+    void loadSshd();
+  }, [loadNetwork, loadSshd, loadTls]);
+
+  const lanScheme = network?.scheme === 'https' ? 'https' : 'http';
+  const effectiveIp = network?.primary_ip || network?.ips?.[0] || '';
+
+  return (
+    <div className="mobile-stack">
+      <div className="mobile-note">
+        给手机连接加一层保护：自签 HTTPS 让同网段的流量不可读，内建 SSH 让公网访问不必暴露 HTTP 端口。
+      </div>
+
+      <div className="mobile-card">
+        <div className="mobile-card__title">
+          <Lock size={16} />
+          加密访问（自签 HTTPS）
+          {tlsInfo?.enabled && (
+            <span className={`tls-pill${tlsInfo.listening ? ' is-on' : ' is-warn'}`}>
+              {tlsInfo.listening ? '加密端口已就绪' : '证书已生成，端口未启动'}
+            </span>
+          )}
+        </div>
+        <div className="tls-row">
+          <div>
+            <div className="settings-row__title">开启 HTTPS</div>
+            <div className="settings-row__desc">
+              手机到电脑这一段走 TLS。同一 Wi-Fi 下抓包只能看到密文，配对令牌和阅读记录不再裸奔。
+              开关即时生效，不需要重启程序。
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`switch${tlsInfo?.enabled ? ' is-on' : ''}`}
+            disabled={tlsBusy}
+            onClick={() => void applyTls(!tlsInfo?.enabled, tlsInfo?.only ?? false)}
+          >
+            <i />
+          </button>
+        </div>
+        {tlsInfo?.enabled && (
+          <>
+            <div className="tls-row">
+              <div>
+                <div className="settings-row__title">仅允许 HTTPS</div>
+                <div className="settings-row__desc">
+                  局域网里的明文请求会自动跳到加密端口。本机界面仍走明文，不受影响。
+                </div>
+              </div>
+              <button
+                type="button"
+                className={`switch${tlsInfo.only ? ' is-on' : ''}`}
+                disabled={tlsBusy}
+                onClick={() => void applyTls(true, !tlsInfo.only)}
+              >
+                <i />
+              </button>
+            </div>
+            <div className="mobile-hint">
+              手机（App 或浏览器）需要先信任本机 CA，否则会提示连接不安全。
+            </div>
+            <div className="tls-fp">
+              <div className="tls-fp__label">
+                <ShieldCheck size={13} />
+                证书指纹 SHA-256
+              </div>
+              <div className="tls-fp__value">{tlsInfo.fingerprint || '证书尚未生成'}</div>
+              <div className="mobile-actions">
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  disabled={!tlsInfo.fingerprint}
+                  onClick={() => void copyFingerprint()}
+                >
+                  <Copy size={12} />
+                  复制指纹
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => downloadUrl('/tls/ca.crt', 'novelist-ca.crt')}
+                >
+                  <Download size={12} />
+                  下载 CA 证书
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  disabled={tlsBusy}
+                  onClick={() => void applyTls(true, tlsInfo.only)}
+                >
+                  {tlsBusy ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
+                  按当前网卡重签
+                </button>
+              </div>
+            </div>
+            <details className="mobile-details">
+              <summary>手机怎么装这张 CA（一次即可）</summary>
+              <ol className="doctor-steps">
+                <li>点「下载 CA 证书」，把 novelist-ca.crt 传到手机（微信/数据线/文件管理器都行）。</li>
+                <li>安卓：设置 → 安全 → 加密与凭据 → 安装证书 → CA 证书 → 选择该文件。</li>
+                <li>iOS：把文件隔空投送过去 → 设置里「已下载描述文件」安装 → 通用 → 关于本机 → 证书信任设置里打开完全信任。</li>
+                <li>
+                  装完后手机访问 <code>{lanScheme}://{effectiveIp || '<本机IP>'}:{tlsInfo.https_port}</code> 就不再有安全提示。
+                </li>
+              </ol>
+              <div className="mobile-hint">
+                App 版会在配对时用二维码里的指纹校验这张 CA（pin{' '}
+                <code>{tlsInfo.pin || '—'}</code>），证书被替换会直接拒绝连接。
+              </div>
+            </details>
+          </>
+        )}
+        {!tlsInfo?.enabled && (
+          <div className="mobile-hint">
+            开启后手机改用端口 {tlsInfo?.https_port ?? (network?.port ? Number(network.port) + 1 : 8900)}，原先的明文端口仍可供本机界面使用。
+          </div>
+        )}
+      </div>
+
+      <div className="mobile-card">
+        <div className="mobile-card__title">
+          <Terminal size={16} />
+          内建 SSH 通道
+          {sshd?.running && <span className="tls-pill is-on">运行中 · {sshd.port}</span>}
+          {sshd && !sshd.running && sshd.enabled && <span className="tls-pill is-warn">未启动</span>}
+        </div>
+        <div className="tls-row">
+          <div>
+            <div className="settings-row__title">开启内建 SSH</div>
+            <div className="settings-row__desc">
+              程序自己起一个 SSH 服务端，账号密码都由这里掌握，不碰 Windows 账户，也不需要装系统 sshd。
+              手机扫配对码时会自动带上账号与密码，扫码即连。
+            </div>
+          </div>
+          <button
+            type="button"
+            className={`switch${sshd?.enabled ? ' is-on' : ''}`}
+            disabled={sshdBusy}
+            onClick={() => void applySshd({ enabled: !sshd?.enabled, port: sshd?.port, user: sshd?.user })}
+          >
+            <i />
+          </button>
+        </div>
+        {sshd?.enabled && (
+          <div className="tls-fp">
+            <div className="tls-fp__label">
+              <Terminal size={13} />
+              登录信息（只在本机可见）
+            </div>
+            <div className="tls-fp__value">
+              {sshd.user}@{sshd.password ? '••••••••••••••' : '（未设置）'} · 端口 {sshd.port}
+              {sshd.target_port ? ` → 转发到 127.0.0.1:${sshd.target_port}` : ''}
+            </div>
+            <div className="mobile-actions">
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={!sshd.password}
+                onClick={() => void navigator.clipboard.writeText(
+                  `ssh -N -L ${sshd.target_port || 8899}:127.0.0.1:${sshd.target_port || 8899} ${sshd.user}@<本机IP> -p ${sshd.port}`,
+                ).then(() => toast('命令已复制（密码请到上方点「显示密码」后手动填）', 'success'))
+                  .catch(() => toast('复制失败', 'error'))}
+              >
+                <Copy size={12} />
+                复制 ssh 命令
+              </button>
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={sshdBusy}
+                onClick={() => void applySshd({ enabled: true, port: sshd.port, user: sshd.user, reset_password: true })}
+              >
+                {sshdBusy ? <Loader2 size={12} className="spin" /> : <RefreshCw size={12} />}
+                重置密码
+              </button>
+            </div>
+            <div className="mobile-hint" style={{ marginTop: 8 }}>
+              密码只在电脑本机显示；手机端由配对二维码自动带入，不需要手输。
+            </div>
+          </div>
+        )}
+        {!sshd?.enabled && (
+          <div className="mobile-hint">
+            开启后可选端口（默认 2222）。它只允许端口转发到本程序，不提供 shell，拿到密码也无法操作电脑其它东西。
+          </div>
+        )}
+      </div>
+
+      <div className="mobile-card">
+        <div className="mobile-card__title">
+          <Activity size={16} />
+          连接体检
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm mobile-card__title-action"
+            disabled={doctorBusy}
+            onClick={() => void runDoctor()}
+          >
+            {doctorBusy ? <Loader2 size={12} className="spin" /> : <Activity size={12} />}
+            {doctor ? '重新体检' : '开始体检'}
+          </button>
+        </div>
+        <div className="mobile-hint">
+          逐项实测：局域网开关、绑定地址、回环、每张网卡、防火墙、SSH 服务端。手机连不上时先看这里。
+        </div>
+        {doctor && (
+          <>
+            <div className={`doctor-summary${doctor.ok ? ' is-ok' : ' is-bad'}`}>
+              {doctor.ok
+                ? `体检通过：${doctor.checks.filter((item) => item.status === 'ok').length} 项正常`
+                : `发现 ${doctor.checks.filter((item) => item.status === 'fail').length} 处阻断，按提示处理后重新体检`}
+            </div>
+            <div className="doctor-list">
+              {doctor.checks.map((check) => (
+                <div className={`doctor-item doctor-item--${check.status}`} key={check.key}>
+                  <span className="doctor-item__dot" />
+                  <div className="doctor-item__main">
+                    <div className="doctor-item__title">
+                      {check.label}
+                      {check.recommended && <em className="doctor-item__badge">推荐地址</em>}
+                    </div>
+                    <div className="doctor-item__detail">{check.detail}</div>
+                    {check.hint && <div className="doctor-item__hint">{check.hint}</div>}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+
+      <details className="mobile-details mobile-card">
+        <summary>
+          <Terminal size={16} />
+          加密通道（SSH 转发）
+          {doctor?.ssh?.running && doctor?.ssh?.listening ? (
+            <span className="doctor-pill">sshd 运行中</span>
+          ) : null}
+        </summary>
+        <div className="mobile-hint">
+          局域网与虚拟组网都是明文 HTTP，配对令牌可能被同网段嗅探。用电脑上已装的 OpenSSH
+          服务端把端口经 SSH 转发到手机本地回环，全链路加密，且不必把 HTTP 端口暴露给网络。
+        </div>
+        {doctor?.ssh && !doctor.ssh.running && (
+          <div className="mobile-warn">
+            未检测到 sshd。Windows 可在「设置 → 系统 → 可选功能」中安装 OpenSSH 服务器。
+          </div>
+        )}
+        {doctor?.ssh_command ? (
+          <>
+            <div className="doctor-cmd">
+              <code>{doctor.ssh_command}</code>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => void copySshCommand()}>
+                <Copy size={12} />
+                复制
+              </button>
+            </div>
+            <ol className="doctor-steps">
+              <li>手机装任意 SSH 客户端（Termux、JuiceSSH、Termius 均可），并与电脑处于同一网络或虚拟组网。</li>
+              <li>
+                把手机客户端的公钥追加到电脑的 <code>~/.ssh/authorized_keys</code>
+                （电脑端已设为{doctor.ssh?.password_auth === false ? '仅公钥登录' : '公钥/密码登录'}）。
+              </li>
+              <li>在手机上执行上面的命令，并保持会话不关闭。</li>
+              <li>
+                手机浏览器或 App 里把手动地址改成 <code>http://127.0.0.1:{doctor.port}</code> 即可加密访问。
+              </li>
+            </ol>
+          </>
+        ) : (
+          <div className="mobile-hint">点上方「开始体检」后生成专属命令。</div>
+        )}
+      </details>
+    </div>
+  );
+}
+
 function TunnelTab() {
   const { toast } = useToast();
   const [status, setStatus] = useState<TunnelInfo | null>(null);
-  const [autoQr, setAutoQr] = useState('');
-  const [autoUrl, setAutoUrl] = useState('');
   const [cmd, setCmd] = useState('');
   const [args, setArgs] = useState('');
   const [presets, setPresets] = useState<Record<string, { label: string; args_hint: string }>>({});
@@ -1454,11 +1538,6 @@ function TunnelTab() {
         setArgs(data.config?.args?.join(' ') ?? (data.args ?? []).join(' '));
         setRegex(data.config?.url_regex ?? '');
       }
-      if (!(data.running && data.url)) {
-        // 隧道没起来:清掉旧的临时连接页二维码
-        setAutoQr('');
-        setAutoUrl('');
-      }
     } catch {
       /* 静默轮询 */
     }
@@ -1484,8 +1563,6 @@ function TunnelTab() {
         args,
         url_regex: regex,
       });
-      setAutoUrl('');
-      setAutoQr('');
       toast('隧道已启动，正在获取公网地址…', 'success');
       await load();
     } catch (cause) {
@@ -1499,8 +1576,6 @@ function TunnelTab() {
     setBusy('stop');
     try {
       await apiPost('/api/tunnel', { action: 'stop' });
-      setAutoUrl('');
-      setAutoQr('');
       toast('隧道已停止', 'success');
       await load();
     } catch (cause) {
@@ -1517,10 +1592,7 @@ function TunnelTab() {
         action: 'start_auto',
       });
       if (!data.ok || !data.url) throw new Error('免费隧道服务暂时不可用');
-      const direct = `${data.url.replace(/\/$/, '')}/direct?via=tunnel`;
-      setAutoUrl(direct);
-      setAutoQr(await fetchQr(direct));
-      toast(`临时隧道已建立（${data.preset ?? 'SSH'}）`, 'success');
+      toast(`临时隧道已建立（${data.preset ?? 'SSH'}），配对码见下方`, 'success');
       await load();
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : String(cause), 'error');
@@ -1560,16 +1632,17 @@ function TunnelTab() {
             下载连接文件
           </button>
         </div>
-        {autoUrl && autoQr ? (
-          <div className="mobile-card__row mobile-card__row--top">
-            <QrBox value={autoQr} size={132} alt="临时隧道连接页二维码" />
-            <div className="mobile-card__main">
-              <div className="mobile-hint">手机（任意网络）扫码打开远程直连页：</div>
-              <div className="mobile-url">{autoUrl}</div>
-            </div>
-          </div>
-        ) : null}
       </div>
+
+      {tunnelBase && (
+        <div className="mobile-card">
+          <div className="mobile-card__title">
+            <ShieldCheck size={16} />
+            扫码配对
+          </div>
+          <PairPanel baseUrl={tunnelBase} hint="公网地址每次重启可能变化，以本页二维码为准" />
+        </div>
+      )}
 
       <div className="mobile-card">
         <div className="mobile-card__title">
@@ -1586,13 +1659,6 @@ function TunnelTab() {
           <div className="mobile-status">
             <span className="dot" />
             隧道未运行
-          </div>
-        )}
-        {status?.running && status.url && (
-          <div className="mobile-stack">
-            <div className="mobile-hint">手机在任意网络下扫这一页的配对码即可，隧道地址变了就点「重新生成」：</div>
-            <div className="mobile-url">{tunnelBase}</div>
-            <PairPanel baseUrl={tunnelBase} hint="公网地址每次重启可能变化，以本页二维码为准" />
           </div>
         )}
         {status?.running && !status.url && (
@@ -2250,6 +2316,7 @@ export function MobilePage() {
   const [tab, setTab] = useState<Tab>('lan');
   const [lanAccess, setLanAccess] = useState(false);
   const [port, setPort] = useState('');
+  const [scheme, setScheme] = useState('http');
   const pageRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -2257,6 +2324,7 @@ export function MobilePage() {
       .then((data) => {
         setLanAccess(Boolean(data.lan_access));
         setPort(data.port || '');
+        setScheme(data.scheme === 'https' ? 'https' : 'http');
       })
       .catch(() => undefined);
   }, []);
@@ -2271,11 +2339,15 @@ export function MobilePage() {
     tab === 'lan' ? (
       <LanTab lanAccess={lanAccess} onLanChange={setLanAccess} />
     ) : tab === 'hotspot' ? (
-      <HotspotTab lanAccess={lanAccess} port={port} />
+      <HotspotTab lanAccess={lanAccess} onLanChange={setLanAccess} port={port} scheme={scheme} />
     ) : tab === 'tunnel' ? (
       <TunnelTab />
     ) : tab === 'wrtc' ? (
       <WrtcTab />
+    ) : tab === 'sync' ? (
+      <SyncTab />
+    ) : tab === 'security' ? (
+      <SecurityTab />
     ) : (
       <PackTab />
     );
@@ -2285,7 +2357,9 @@ export function MobilePage() {
       <div className="page-head">
         <div>
           <h1 className="page-title">手机连接</h1>
-          <p className="page-desc">局域网扫码、热点接力、公网穿透、点对点直连与离线手机包。</p>
+          <p className="page-desc">
+            每种连接方式各自成区：局域网扫码、热点接力、公网穿透、点对点直连，另有手机同步、安全通道与离线手机包。
+          </p>
         </div>
       </div>
 

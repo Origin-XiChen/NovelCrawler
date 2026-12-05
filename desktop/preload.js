@@ -31,6 +31,7 @@ contextBridge.exposeInMainWorld('desktop', {
     setPrerelease: (flag) => ipcRenderer.invoke('updater:set-prerelease', flag),
     getPrerelease: () => ipcRenderer.invoke('updater:get-prerelease'),
     check: () => ipcRenderer.invoke('updater:check'),
+    probe: () => ipcRenderer.invoke('updater:probe'),
     download: () => ipcRenderer.invoke('updater:download'),
     install: () => ipcRenderer.invoke('updater:install'),
     onStatus: (callback) => {

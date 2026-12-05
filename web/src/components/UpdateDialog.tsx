@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronUp, Download } from 'lucide-react';
+import { ChevronUp, Download, RefreshCw } from 'lucide-react';
 import { Modal } from './Modal';
 import { Markdown } from '../lib/markdown';
 import { formatBytes } from '../lib/format';
@@ -17,6 +17,7 @@ export function UpdateDialog() {
     closeDialog,
     channel,
     setChannel,
+    probe,
     download,
     install,
     openDownloadPage,
@@ -128,9 +129,16 @@ export function UpdateDialog() {
             <section className="update-dialog__section">
               <div className="update-dialog__label">
                 <span>下载通道</span>
-                <span className="update-dialog__label-hint">
-                  {ordered === undefined ? '正在测速…' : '按测速结果排序'}
-                </span>
+                <button
+                  type="button"
+                  className="update-dialog__reprobe"
+                  disabled={state.probing}
+                  onClick={probe}
+                  title="重新测速所有下载通道"
+                >
+                  <RefreshCw size={12} className={state.probing ? 'spin' : undefined} />
+                  {state.probing ? '测速中…' : '重新测速'}
+                </button>
               </div>
               <div className="update-channel-picker" ref={pickerRef}>
                 <button

@@ -15,20 +15,14 @@ export default function NativeBackButton() {
       const vetoed = !window.dispatchEvent(new CustomEvent('nc-native-back', { cancelable: true }));
       if (vetoed) return;
       const path = window.location.hash.replace(/^#/, '').split('?')[0] || '/';
-      if (
-        path.startsWith('/read/') ||
-        path.startsWith('/book/') ||
-        path.startsWith('/comic/') ||
-        path.startsWith('/local/')
-      ) {
+      // 默认回上一页：只要历史栈里还有来路就后退（阅读器、书详情、同步页等都一样）
+      const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
+      if (idx > 0) {
         navigate(-1);
         return;
       }
-      if (path === '/settings' || path === '/library') {
-        navigate('/home', { replace: true });
-        return;
-      }
-      if (path === '/connect') {
+      // 深链/冷启动没有来路：先落到主页，已在主页才最小化到后台，不直接退出
+      if (path !== '/home') {
         navigate('/home', { replace: true });
         return;
       }

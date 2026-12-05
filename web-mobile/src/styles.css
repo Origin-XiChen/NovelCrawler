@@ -3360,9 +3360,15 @@ img {
 
 .shelf-header {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+
+/* 左侧标题区必须可收缩：长书名/大字号下把空间让给按钮，而不是把按钮挤出去 */
+.shelf-header > div:first-child {
+  flex: 1;
+  min-width: 0;
 }
 
 .shelf-header h1 {
@@ -3371,16 +3377,32 @@ img {
   letter-spacing: -0.02em;
 }
 
+.shelf-header h1,
+.shelf-header p {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.shelf-header .library-header__eyebrow {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .shelf-header p {
   margin: 0;
   color: var(--muted);
   font-size: 12px;
 }
 
+/* 按钮横排：离线时「检查更新」消失只影响宽度，不再让整个顶栏高度跳变 */
 .shelf-header__actions {
   display: flex;
-  flex-direction: column;
-  align-items: flex-end;
+  flex-direction: row;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -4096,16 +4118,6 @@ img {
   margin: 3px 0 0;
   color: var(--muted);
   font-size: 12px;
-}
-
-.opds-beta {
-  padding: 1px 7px;
-  border: 1px solid var(--accent);
-  border-radius: 999px;
-  color: var(--accent);
-  font-size: 10px;
-  font-style: normal;
-  font-weight: 700;
 }
 
 .opds-note {

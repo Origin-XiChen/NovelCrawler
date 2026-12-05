@@ -654,6 +654,24 @@ export default function SettingsPage() {
 
       <section className="settings-section">
         <div className="settings-section__head">
+          <h2>内容源</h2>
+        </div>
+        <div className="settings-card">
+          <button type="button" className="settings-item" onClick={() => navigate('/source')}>
+            <span className="settings-item__icon">
+              <BookOpen size={19} />
+            </span>
+            <span className="settings-item__main">
+              <b>轻小说源</b>
+              <em>OPDS 在线书库 · 在线阅读或下载后离线看</em>
+            </span>
+            <ChevronRight size={18} className="muted" />
+          </button>
+        </div>
+      </section>
+
+      <section className="settings-section">
+        <div className="settings-section__head">
           <h2>手机 App</h2>
           {/* 版本号原样显示,不要和通道混在一起 —— 否则切开关会让"版本"看起来变了 */}
           <span className="settings-version">
@@ -756,21 +774,6 @@ export default function SettingsPage() {
           </button>
           {devOptions && (
             <>
-              <button
-                type="button"
-                className="settings-item"
-                onClick={() => navigate('/source')}
-              >
-                <span className="settings-item__icon">
-                  <BookOpen size={19} />
-                </span>
-                <span className="settings-item__main">
-                  <b>轻小说源（OPDS · Beta）</b>
-                  <em>手机独立下载轻小说，下载后离线阅读</em>
-                </span>
-                <ChevronRight size={18} className="muted" />
-              </button>
-
               <div className="settings-item settings-item--stack">
                 <div className="settings-item__row">
                   <span className="settings-item__icon">

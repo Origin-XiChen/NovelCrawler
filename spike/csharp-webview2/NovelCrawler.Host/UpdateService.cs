@@ -18,7 +18,11 @@ internal sealed class UpdateService : IDisposable
     private const string DefaultApiBase = "https://api.github.com/repos/Origin-XiChen/NovelCrawler";
     private const string UserAgent = "NovelCrawler-Desktop";
     private const int MaxAttempts = 6;
-    private const int ProbeBytes = 256 * 1024;
+
+    // 测速按下载器的真实形态来：多连接并行各读一小片，速度才能反映实际下载能力。
+    // 只按单连接测会把「建立连接/TLS/302 跳转」的时间算进 256KB 传输里，快通道被严重低估。
+    private const int ProbeSliceBytes = 128 * 1024;
+    private const int ProbeMaxConnections = 6;
 
     // 多连接分块下载：每连接一个 Range 窗口，并发写同一个 .part 的不同偏移。
     // 单连接在校园网/镜像上经常只有几百 KB/s，6 连接基本能把链路吃满。
@@ -188,7 +192,7 @@ internal sealed class UpdateService : IDisposable
             });
 
             // 发现更新后异步测各通道速度，结果以 mirrors 事件回到界面供用户选择。
-            _ = ProbeMirrorsSafelyAsync(found.Url);
+            _ = ProbeMirrorsSafelyAsync(found.Url, found.Size);
         }
         catch (Exception ex)
         {
@@ -409,12 +413,29 @@ internal sealed class UpdateService : IDisposable
     private static string ChannelUrl(DownloadChannel channel, string url)
         => channel.Prefix.Length == 0 ? url : channel.Prefix + url;
 
-    private async Task ProbeMirrorsSafelyAsync(string assetUrl)
+    /// <summary>界面「重新测速」：对最近发现的升级包重跑一遍通道测速。</summary>
+    public void ProbeMirrors()
+    {
+        ReleaseTarget? target;
+        lock (_gate)
+        {
+            target = _pending;
+        }
+
+        if (target is null)
+        {
+            return;
+        }
+
+        _ = ProbeMirrorsSafelyAsync(target.Url, target.Size);
+    }
+
+    private async Task ProbeMirrorsSafelyAsync(string assetUrl, long assetSize)
     {
         try
         {
             var channels = Channels();
-            var results = await Task.WhenAll(channels.Select(channel => ProbeChannelAsync(channel, assetUrl)));
+            var results = await Task.WhenAll(channels.Select(channel => ProbeChannelAsync(channel, assetUrl, assetSize)));
             lock (_gate)
             {
                 _probes.Clear();
@@ -437,65 +458,100 @@ internal sealed class UpdateService : IDisposable
         }
     }
 
-    private async Task<(string Id, string Name, bool Ok, long Speed)> ProbeChannelAsync(DownloadChannel channel, string url)
+    private async Task<(string Id, string Name, bool Ok, long Speed)> ProbeChannelAsync(
+        DownloadChannel channel,
+        string url,
+        long size)
     {
-        var started = Environment.TickCount64;
-        long bytes;
-        bool alive;
-        try
+        var slices = BuildProbeSlices(size, Math.Clamp(ConnectionCount(), 1, ProbeMaxConnections));
+        using var cts = new CancellationTokenSource(ProbeTimeout);
+        var results = await Task.WhenAll(slices.Select(async slice =>
         {
-            using var cts = new CancellationTokenSource(ProbeTimeout);
-            (alive, bytes) = await ProbeReadAsync(ChannelUrl(channel, url), cts.Token);
-        }
-        catch
+            try
+            {
+                return await ProbeReadAsync(ChannelUrl(channel, url), slice.From, slice.Length, cts.Token);
+            }
+            catch
+            {
+                // 连接层失败（DNS/超时/HTTP 错误码）才算不可用
+                return (Alive: false, Bytes: 0L, ReadMs: 0L);
+            }
+        }));
+
+        if (!results.Any(result => result.Alive))
         {
-            // 连接层失败（DNS/超时/HTTP 错误码）才算不可用
-            alive = false;
-            bytes = 0;
+            return (channel.Id, channel.Name, false, 0);
         }
 
-        var elapsed = Math.Max(1, Environment.TickCount64 - started);
-        return (channel.Id, channel.Name, alive, bytes * 1000 / elapsed);
+        // 聚合口径 = 各片已读字节之和 / 最慢一片的纯读取耗时（不含建连与跳转）
+        var bytes = results.Sum(result => result.Bytes);
+        var readMs = results.Where(result => result.Bytes > 0).Select(result => result.ReadMs).DefaultIfEmpty(1).Max();
+        return (channel.Id, channel.Name, true, bytes * 1000 / Math.Max(1, readMs));
+    }
+
+    /// <summary>把测速切成并行小片：优先沿文件均分偏移，避免所有连接读同一段缓存。</summary>
+    private static (long From, int Length)[] BuildProbeSlices(long size, int connections)
+    {
+        if (connections <= 1 || size <= 0)
+        {
+            var length = size > 0 ? (int)Math.Min(ProbeSliceBytes, size) : ProbeSliceBytes;
+            return [(0, length)];
+        }
+
+        var count = (int)Math.Min(connections, Math.Max(1, size / ProbeSliceBytes));
+        var maxStart = Math.Max(0, size - ProbeSliceBytes);
+        var slices = new (long From, int Length)[count];
+        for (var i = 0; i < count; i++)
+        {
+            var from = count == 1 ? 0 : maxStart * i / (count - 1);
+            var length = (int)Math.Min(ProbeSliceBytes, Math.Max(1, size - from));
+            slices[i] = (from, length);
+        }
+
+        return slices;
     }
 
     /// <summary>
-    /// 测一个通道：收到 2xx 就认为可用（真实网络下镜像可能只有几 KB/s，
-    /// 读不完预算也要按已读字节给出速度，而不是误判"不可用"）。
+    /// 测一片：收到 2xx 就认为可用（镜像可能只有几 KB/s，读不完预算也要按已读字节给出速度）；
+    /// 速度只按 ReadMs（拿到响应头之后的纯读取窗口）计算。
     /// </summary>
-    private async Task<(bool Alive, long Bytes)> ProbeReadAsync(
+    private async Task<(bool Alive, long Bytes, long ReadMs)> ProbeReadAsync(
         string url,
+        long from,
+        int length,
         CancellationToken token,
         int redirects = 0)
     {
         if (redirects > 6)
         {
-            return (false, 0);
+            return (false, 0, 0);
         }
 
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd(UserAgent);
-        request.Headers.TryAddWithoutValidation("Range", $"bytes=0-{ProbeBytes - 1}");
+        request.Headers.TryAddWithoutValidation("Range", $"bytes={from}-{from + length - 1}");
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, token);
         var status = (int)response.StatusCode;
         if (status is >= 300 and < 400 && response.Headers.Location is { } location)
         {
             var next = new Uri(new Uri(url), location).ToString();
-            return await ProbeReadAsync(next, token, redirects + 1);
+            return await ProbeReadAsync(next, from, length, token, redirects + 1);
         }
 
         if (status != 200 && status != 206)
         {
-            return (false, 0);
+            return (false, 0, 0);
         }
 
         long bytes = 0;
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
         try
         {
             await using var stream = await response.Content.ReadAsStreamAsync(token);
             var buffer = new byte[16 * 1024];
-            while (bytes < ProbeBytes)
+            while (bytes < length)
             {
-                var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, ProbeBytes - bytes)), token);
+                var read = await stream.ReadAsync(buffer.AsMemory(0, (int)Math.Min(buffer.Length, length - bytes)), token);
                 if (read <= 0) break;
                 bytes += read;
             }
@@ -509,7 +565,8 @@ internal sealed class UpdateService : IDisposable
             // 读一半断了也给个下限速度，交给下载环节的重试兜底
         }
 
-        return (true, bytes);
+        stopwatch.Stop();
+        return (true, bytes, Math.Max(1, stopwatch.ElapsedMilliseconds));
     }
 
     /// <summary>用户所选通道排最前，其余按测速降序；没测到速度的排后面但仍会参与轮换。</summary>

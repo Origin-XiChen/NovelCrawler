@@ -23,6 +23,16 @@ export interface UploadSummary {
 
 let running = false;
 
+/** 手动把单本书传回电脑：传到暂存区后，电脑端「手机本地书」里收进书库。 */
+export async function pushBookToServer(book: LocalBook): Promise<void> {
+  if (!getActiveServer()) throw new Error('还没有连接电脑');
+  const source = await loadSource(book.id);
+  if (!source) throw new Error('这本书没有可回传的原始文件');
+  await apiUpload<{ ok: boolean }>('/api/mobile/sync/upload', source, { name: book.file });
+  await putBook({ ...book, syncState: 'done' });
+  announceLibraryChange();
+}
+
 export async function syncImportedBooks(): Promise<UploadSummary> {
   if (running || !getActiveServer()) return { requested: false, uploaded: [], failed: 0 };
   running = true;

@@ -70,6 +70,7 @@ internal static class ShimScript
               setPrerelease: (flag) => call('updater:set-prerelease', { flag: Boolean(flag) }),
               getPrerelease: () => call('updater:get-prerelease'),
               check: () => call('updater:check'),
+              probe: () => call('updater:probe'),
               download: (channel) => call('updater:download', { channel: channel || '' }),
               install: () => call('updater:install'),
               onStatus: (callback) => subscribe('updater:status', callback),

@@ -14,7 +14,7 @@ public sealed class MobileSyncRejectedException : Exception
 /// <summary>手机 → 电脑的书本回传（与 novel/mobile_sync.py 同语义）。</summary>
 public sealed class MobileSync
 {
-    private const long MaxUpload = 1024L * 1024 * 1024;
+    public const long MaxUpload = 1024L * 1024 * 1024;
     private const int Chunk = 256 * 1024;
     private const string TmpSuffix = ".part";
     private const string BadChars = "<>:\"/\\|?*";

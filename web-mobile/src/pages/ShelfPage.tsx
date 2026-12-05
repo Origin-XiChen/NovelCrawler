@@ -10,6 +10,7 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Send,
   Trash2,
   Upload,
   WifiOff,
@@ -25,6 +26,7 @@ import { errorMessage, formatDate, formatSize } from '../lib/format';
 import { continuousPercent } from '../lib/reading-progress';
 import { importLocalFiles } from '../lib/offline/localImport';
 import { fetchCatalog, isOutdated } from '../lib/offline/transfer';
+import { pushBookToServer } from '../lib/offline/upload';
 import { useScrollMemory } from '../lib/useScrollMemory';
 import {
   dirtyRecords,
@@ -65,6 +67,7 @@ export default function ShelfPage() {
   const [checking, setChecking] = useState(false);
   const [notice, setNotice] = useState('');
   const [removing, setRemoving] = useState('');
+  const [pushing, setPushing] = useState('');
   // 批量删除:选择模式 + 已选的书(key)
   const [selecting, setSelecting] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
@@ -200,6 +203,19 @@ export default function ShelfPage() {
   };
 
   /** 删一台手机上的「一本书」= 删掉它名下的所有本地包(漫画多话会一起清) */
+  const pushToPc = async (group: ShelfGroup, book: LocalBook) => {
+    setPushing(group.key);
+    setNotice('');
+    try {
+      await pushBookToServer(book);
+      setNotice(`《${group.title}》已传到电脑，在电脑端「手机连接 → 手机本地书」里收进书库。`);
+    } catch (cause) {
+      setNotice(errorMessage(cause));
+    } finally {
+      setPushing('');
+    }
+  };
+
   const removeGroup = async (group: ShelfGroup) => {
     const detail =
       group.kind === 'comic'
@@ -488,6 +504,22 @@ export default function ShelfPage() {
                 </button>
                 {!selecting && (
                   <div className="shelf-row__actions">
+                    {server && group.kind !== 'comic' && opened.origin === 'import' && (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label={`把 ${group.title} 传到电脑`}
+                        title="传到电脑"
+                        disabled={pushing === group.key}
+                        onClick={() => void pushToPc(group, opened)}
+                      >
+                        {pushing === group.key ? (
+                          <Loader2 size={16} className="spin" />
+                        ) : (
+                          <Send size={16} />
+                        )}
+                      </button>
+                    )}
                     {hasOutdated && (
                       <DownloadButton
                         compact

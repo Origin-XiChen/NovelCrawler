@@ -21,6 +21,8 @@ export interface DesktopBridge {
     setPrerelease: (flag: boolean) => Promise<boolean>;
     getPrerelease: () => Promise<boolean>;
     check: () => Promise<void>;
+    /** 对已发现的升级包重跑一遍通道测速;结果仍以 mirrors 状态事件回来 */
+    probe: () => Promise<void>;
     /** 下载安装包;channel 为通道 id(direct/ghproxy/…),省略或 auto 用默认排序 */
     download: (channel?: string) => Promise<void>;
     install: () => Promise<void>;

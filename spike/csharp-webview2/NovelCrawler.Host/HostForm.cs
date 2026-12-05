@@ -398,6 +398,9 @@ internal sealed class HostForm : Form
             case "updater:check":
                 await _updates.CheckAsync();
                 return null;
+            case "updater:probe":
+                _updates.ProbeMirrors();
+                return null;
             case "updater:download":
                 _updates.StartDownload(GetString(args, "channel"));
                 return null;

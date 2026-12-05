@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { Navigate, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   BookOpen,
@@ -14,7 +14,6 @@ import {
   BACKGROUND_DOWNLOAD_AVAILABLE,
   downloadInBackground,
 } from '../lib/background-download';
-import { isDevOptionsEnabled } from '../lib/dev-options';
 import { formatSize } from '../lib/format';
 import { IS_NATIVE } from '../lib/native';
 import SkeletonList from '../components/SkeletonList';
@@ -58,7 +57,6 @@ function shelfIdOf(entry: OpdsEntry): string {
 
 export default function SourcePage() {
   const navigate = useNavigate();
-  const allowed = isDevOptionsEnabled();
   const library = useLocalLibrary();
   const [feedKey, setFeedKey] = useState(() => opdsFeeds()[0].key);
   const feeds = useMemo(() => opdsFeeds(), []);
@@ -117,16 +115,13 @@ export default function SourcePage() {
   }, []);
 
   useEffect(() => {
-    if (!allowed) return;
     if (!IS_NATIVE) {
       // 浏览器预览没有跨域豁免，不发起必然失败的请求
       setLoading(false);
       return;
     }
     void load(currentUrl);
-  }, [allowed, currentUrl, load]);
-
-  if (!allowed) return <Navigate to="/home" replace />;
+  }, [currentUrl, load]);
 
   const submitSearch = (event: FormEvent) => {
     event.preventDefault();
@@ -253,9 +248,7 @@ export default function SourcePage() {
           <ArrowLeft size={22} />
         </button>
         <div>
-          <h1>
-            轻小说源<em className="opds-beta">Beta</em>
-          </h1>
+          <h1>轻小说源</h1>
           <p>{sourceHost} · 在线阅读或下载后离线看</p>
         </div>
       </header>
@@ -263,7 +256,7 @@ export default function SourcePage() {
       {!IS_NATIVE && (
         <div className="opds-note">
           <CircleAlert size={15} />
-          开发者预览需在 App 内使用；浏览器预览受跨域限制，无法加载目录
+          该功能需在 App 内使用；浏览器预览受跨域限制，无法加载目录
         </div>
       )}
 
