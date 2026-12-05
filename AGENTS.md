@@ -175,6 +175,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.17-dev.4 — 2026-12-05
+- 状态：Dev 预发布（CI success，windows+android 双 job 通过，四产物齐全：`latest.yml` + Setup + blockmap + Mobile APK，APK 文件名版本与 tag 一致）；`--prerelease` 已置，latest 仍指向 1.7.16
+- 新增：**更新下载多连接并行分块**（C# 宿主 `UpdateService.cs`）——默认 6 连接，`NOVELCRAWLER_UPDATE_CONNECTIONS` 可覆盖 1~12，仅 ≥4MB 启用、块 ≥2MB；本地 mock 实测 130MB：单连接 17.2s → 并行约 3.6s（4.8x）。断点续传状态进 `{part}.json`（各块已收字节，1s 落盘容 1MB 滞后；预分配后以字节**和**判定完成，不看文件长度），支持跨重启/跨通道续传与旧单连接 `.part` 前缀折算接手；通道回 200（不支持 Range）自动回退单流；单块失败立即取消其余块；慢通道 15s 低于 16KB/s 自动换道
+- 修复：校验失败删除 `.part` 时读句柄未先关闭，Windows 上误报「文件被另一个进程使用」，掩盖真实的「下载内容不是有效的安装包 / 校验失败」
+- 风险遗留：真实 GitHub CDN（302→`objects.githubusercontent.com`）已实测 6 块并行推进（Range 跨跳转保留）；本机到 GitHub 总带宽仅 ~170-260KB/s，提速倍率与弱网/代理镜像下的稳定性需真机验证
+
 ### 1.7.17-dev.3 — 2026-12-05
 - 状态：Dev 预发布（CI success，windows+android 双 job 通过，四个产物齐全：`latest.yml` + Setup + blockmap + Mobile APK，APK 文件名版本与 tag 一致）；latest 仍指向 1.7.16
 - 新增：无（只做了安装提速，安装包体积未动）
