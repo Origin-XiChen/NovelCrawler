@@ -12,6 +12,7 @@ import {
 import { apiDelete, apiGet, apiPost, coverSrc } from '../lib/api';
 import { useToast } from '../lib/toast';
 import { Modal } from '../components/Modal';
+import { Pagination } from '../components/Pagination';
 import {
   fetchReadingProgress,
   shelfProgressKeys,
@@ -23,6 +24,8 @@ import { relativeTime } from '../lib/format';
 type Filter = 'all' | 'updates' | 'downloaded' | 'pending';
 type BusyAction = 'refresh' | 'remove';
 type Format = 'txt' | 'epub';
+
+const PAGE_SIZE = 12;
 
 const FILTERS: { value: Filter; label: string }[] = [
   { value: 'all', label: '全部' },
@@ -63,6 +66,7 @@ export function ShelfPage() {
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
+  const [page, setPage] = useState(1);
   const [busy, setBusy] = useState<Record<string, BusyAction>>({});
   const [checkingAll, setCheckingAll] = useState(false);
   const [downloadTarget, setDownloadTarget] = useState<ShelfEntry | null>(null);
@@ -112,6 +116,17 @@ export function ShelfPage() {
       return haystack.includes(keyword);
     });
   }, [entries, filter, query]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [filter, query]);
+
+  const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pages);
+  const visibleEntries = useMemo(
+    () => filtered.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [filtered, currentPage],
+  );
 
   const refreshOne = useCallback(
     async (entry: ShelfEntry) => {
@@ -298,8 +313,9 @@ export function ShelfPage() {
           ))}
         </div>
       ) : filtered.length ? (
-        <div className="shelf-grid">
-          {filtered.map((entry) => {
+        <>
+          <div className="shelf-grid">
+            {visibleEntries.map((entry) => {
             const local = entry.local_chapters ?? 0;
             const checked = entry.checked_chapters ?? 0;
             const fresh = newCount(entry);
@@ -450,7 +466,14 @@ export function ShelfPage() {
               </article>
             );
           })}
-        </div>
+          </div>
+          <Pagination
+            page={currentPage}
+            pages={pages}
+            onChange={setPage}
+            total={filtered.length}
+          />
+        </>
       ) : (
         <div className="empty">
           <div className="empty__icon">

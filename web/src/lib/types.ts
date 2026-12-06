@@ -239,6 +239,79 @@ export interface SearchBook {
   raw_title?: string;
 }
 
+export interface BookmarkMark {
+  ch: number;
+  scroll?: number;
+  name?: string;
+  chapter?: string;
+  ts?: number;
+}
+
+export interface BookmarkRow extends BookmarkMark {
+  key: string;
+  book?: string;
+  mode?: string;
+}
+
+export interface DiscoverItem {
+  title: string;
+  url: string;
+  source: string;
+  base?: string;
+  cover?: string;
+}
+
+export interface DiscoverState {
+  running: boolean;
+  items: DiscoverItem[];
+  sources: { name: string; ok: boolean; count: number; error?: string }[];
+  updated?: number;
+  error?: string;
+}
+
+export interface RecommendItem {
+  title: string;
+  url: string;
+  source: string;
+  base?: string;
+  cover?: string;
+  genre?: string;
+  epub?: string;
+  href?: string;
+  desc?: string;
+  category?: string;
+  list?: string;
+}
+
+export interface RecommendGenre {
+  key: string;
+  name: string;
+  count: number;
+}
+
+export interface RecommendWebState {
+  running: boolean;
+  items: RecommendItem[];
+  sources: { name: string; ok: boolean; count: number; error?: string }[];
+  genres: RecommendGenre[];
+  updated?: number;
+  error?: string;
+}
+
+export interface LightListOption {
+  key: string;
+  name: string;
+}
+
+export interface RecommendLightState {
+  key: string;
+  running: boolean;
+  items: RecommendItem[];
+  lists: LightListOption[];
+  updated?: number;
+  error?: string;
+}
+
 export interface SearchProgress {
   state: 'running' | 'done' | 'error' | 'paused' | 'cancelled';
   done: number;
