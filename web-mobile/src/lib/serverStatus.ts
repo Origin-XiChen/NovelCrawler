@@ -12,8 +12,10 @@ import { getActiveServer } from './connection';
 export type ServerStatus = 'unknown' | 'checking' | 'online' | 'offline';
 
 const INTERVAL = 15_000;
-const RETRY_DELAY = 2_000;
-const RETRY_TIMES = 2;
+// 探测本身已经带 4s 超时并会试候选地址，这里只补一次重试：
+// 之前 10s×3 次 + 4s 退避要 30 多秒才肯判离线，配对过但电脑关机时界面一直挂着“在线”。
+const RETRY_DELAY = 1_500;
+const RETRY_TIMES = 1;
 
 let status: ServerStatus = 'unknown';
 let timer: number | null = null;

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import BookCover from '../components/BookCover';
 import { getActiveServer } from '../lib/connection';
+import { useServerStatus } from '../lib/serverStatus';
 import { errorMessage, formatSize } from '../lib/format';
 import { localReaderHref } from '../lib/content';
 import { continuousPercent } from '../lib/reading-progress';
@@ -38,6 +39,7 @@ function greeting(): string {
 export default function HomePage() {
   const navigate = useNavigate();
   const [server] = useState(() => getActiveServer());
+  const link = useServerStatus();
   const library = useLocalLibrary();
   const [quota, setQuota] = useState<{ used: number; quota: number } | null>(null);
   const [syncing, setSyncing] = useState(false);
@@ -74,11 +76,11 @@ export default function HomePage() {
     }
   }, [readQuota]);
 
-  // 连上电脑就把上次没送出去的进度补上,顺手取回电脑上的进度(换手机/重装能接读)
+  // 只有电脑真的在线才同步：配对过不等于连得上，离线时静默跳过，别弹“连不上电脑”
   useEffect(() => {
-    if (!server) return;
+    if (!server || link !== 'online') return;
     void sync();
-  }, [server, sync]);
+  }, [server, link, sync]);
 
   const recent = lastReadBook(library);
   const dirty = dirtyRecords(library);
@@ -87,6 +89,20 @@ export default function HomePage() {
     library.books.filter((book) => book.kind === 'comic').map((book) => book.title),
   ).size;
   const shelfCount = novelCount + comicCount;
+  // 配对过 ≠ 连得上：首页状态跟随真实心跳，而不是“有服务器记录”就算已连接
+  const checking = link === 'checking' || link === 'unknown';
+  const online = link === 'online';
+  const statusLabel = !server
+    ? '未连接电脑'
+    : online
+      ? server.name
+      : checking
+        ? `${server.name} · 连接中`
+        : '电脑未响应 · 重连';
+  const statusHint = online
+    ? '电脑上的书，可以直接读，也能存到手机'
+    : '手机里的书，不联网也能读';
+  const statusTarget = server && (online || checking) ? '/settings' : '/connect';
 
   return (
     <div className="home-page">
@@ -94,15 +110,15 @@ export default function HomePage() {
         <div>
           <button
             type="button"
-            className={`home-status${server ? '' : ' is-offline'}`}
-            onClick={() => navigate(server ? '/settings' : '/connect')}
+            className={`home-status${online ? '' : ' is-offline'}`}
+            onClick={() => navigate(statusTarget)}
           >
             <span className="status-dot" />
-            {server ? server.name : '未连接电脑'}
+            {statusLabel}
             <ChevronRight size={13} />
           </button>
           <h1>{greeting()}</h1>
-          <p>{server ? '电脑上的书，可以直接读，也能存到手机' : '手机里的书，不联网也能读'}</p>
+          <p>{statusHint}</p>
         </div>
         <button
           type="button"

@@ -1,4 +1,4 @@
-import { getActiveServer, getCandidates, updateServerBase } from './connection';
+import { getActiveServer, getCandidates, trimBase, updateServerBase } from './connection';
 import { pinnedFetch, shouldPin } from './pinned';
 import { parseSshParam, sshConnect, sshStatus } from './ssh';
 import type { PairResult, PingResult, ServerEntry } from './types';
@@ -365,12 +365,14 @@ export async function pairServer(
   return data;
 }
 
-export async function checkServer(server: ServerEntry): Promise<boolean> {
-  if (server.transport === 'wrtc') return wrtcAlive();
-  const timeout = makeTimeout(10000);
+/** 带令牌探一次 /api/files：只有“接口真的响应且令牌有效”才算在线。 */
+async function probeAuthed(base: string, token: string, timeoutMs: number): Promise<boolean> {
+  const root = trimBase(base);
+  if (!root) return false;
+  const timeout = makeTimeout(timeoutMs);
   try {
-    const res = await netFetch(resolveUrl('/api/files', server), {
-      headers: { Accept: 'application/json', Authorization: `Bearer ${server.token}` },
+    const res = await netFetch(`${root}/api/files`, {
+      headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
       signal: timeout.signal,
       cache: 'no-store',
     });
@@ -380,6 +382,21 @@ export async function checkServer(server: ServerEntry): Promise<boolean> {
   } finally {
     timeout.clear();
   }
+}
+
+export async function checkServer(server: ServerEntry): Promise<boolean> {
+  if (server.transport === 'wrtc') return wrtcAlive();
+  if (await probeAuthed(server.baseUrl, server.token, 4000)) return true;
+
+  // 主地址不通很常见（校园网 AP 隔离 / 换了热点），探一遍候选再判死刑；
+  // 打通了就顺手把当前地址切过去，后面的请求不用再撞一次墙。
+  const current = trimBase(server.baseUrl);
+  const others = getCandidates(server).filter((url) => url !== current);
+  if (others.length === 0) return false;
+  const hit = await pickReachable(others, 2000);
+  if (!hit) return false;
+  updateServerBase(server.id, hit);
+  return probeAuthed(hit, server.token, 4000);
 }
 
 export interface ServerDownloadRequest {

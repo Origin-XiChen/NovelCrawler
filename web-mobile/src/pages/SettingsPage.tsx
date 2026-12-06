@@ -21,6 +21,7 @@ import {
   Trash2,
   Volume2,
   Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { apiGet, apiPost, checkServer } from '../lib/api';
 import { useConfirm } from '../components/ConfirmDialog';
@@ -33,6 +34,7 @@ import {
   touchServer,
 } from '../lib/connection';
 import { errorMessage, formatSize, relativeTime } from '../lib/format';
+import { useServerStatus } from '../lib/serverStatus';
 import { compressBackground } from '../lib/image';
 import {
   currentAppVersion,
@@ -68,6 +70,7 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [active] = useState<ServerEntry | null>(() => getActiveServer());
+  const link = useServerStatus();
   const [servers, setServers] = useState<ServerEntry[]>(() => getServers());
   const [devices, setDevices] = useState<MobileDevice[]>([]);
   const [devicesLoading, setDevicesLoading] = useState(true);
@@ -145,12 +148,13 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => {
-    if (!active) {
+    if (!active || link !== 'online') {
+      // 电脑不在线时不去请求设备列表：既省一次注定失败的请求，也不让“连不上电脑”盖住真正的离线状态
       setDevicesLoading(false);
       return;
     }
     void loadDevices();
-  }, [active, loadDevices]);
+  }, [active, link, loadDevices]);
 
   const testConnection = async () => {
     if (!active) return;
@@ -407,7 +411,7 @@ export default function SettingsPage() {
       )}
 
       {active ? (
-        <section className="settings-hero">
+        <section className={`settings-hero${link === 'online' ? '' : ' settings-hero--offline'}`}>
           <div className="settings-hero__icon">
             <Server size={24} />
           </div>
@@ -418,7 +422,19 @@ export default function SettingsPage() {
             </div>
             <div className="settings-hero__url">{active.baseUrl.replace(/^https?:\/\//, '')}</div>
             <div className="settings-hero__meta">
-              <Wifi size={13} /> 局域网直连 · API {active.api}
+              {link === 'online' ? (
+                <>
+                  <Wifi size={13} /> 局域网直连 · API {active.api}
+                </>
+              ) : link === 'checking' || link === 'unknown' ? (
+                <>
+                  <Loader2 size={13} className="spin" /> 正在检查电脑是否在线…
+                </>
+              ) : (
+                <>
+                  <WifiOff size={13} /> 电脑未响应 · 离线模式
+                </>
+              )}
             </div>
           </div>
           <button

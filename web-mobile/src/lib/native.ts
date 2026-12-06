@@ -164,7 +164,16 @@ const APK_CHANNELS: ApkChannel[] = [
 ];
 
 const CHANNEL_STORAGE_KEY = 'nc.update.channel';
-const PROBE_BYTES = 128 * 1024;
+// 手机端测速采样策略：
+//   桌面端可以开 6 条连接各拉 128KB 取最快，但手机上这么干 6 个通道会互相抢带宽，
+//   测出来的秒数和排名都是噪声。这里改成最多 3 条并发 + 单通道「≥400ms 且 ≥128KB」的
+//   观察窗口（上限 1.5s / 512KB），并把明显不是安装包的响应（HTML 错误页/限流页）判为不可用。
+const PROBE_CONCURRENCY = 3;
+const PROBE_MIN_BYTES = 128 * 1024;
+const PROBE_MAX_BYTES = 512 * 1024;
+const PROBE_MIN_MS = 400;
+const PROBE_MAX_MS = 1500;
+const PROBE_TIMEOUT_MS = 8000;
 
 export function channelUrl(channel: ApkChannel, url: string): string {
   return channel.prefix ? `${channel.prefix}${url}` : url;
@@ -186,61 +195,107 @@ export function savePreferredChannel(id: string): void {
   }
 }
 
+/** 最多 limit 条并发地跑同一批任务，按原顺序返回结果。 */
+async function mapLimited<T, R>(
+  list: T[],
+  limit: number,
+  task: (item: T) => Promise<R>,
+): Promise<R[]> {
+  const results: R[] = new Array(list.length);
+  let cursor = 0;
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, list.length)) }, async () => {
+    for (;;) {
+      const index = cursor;
+      cursor += 1;
+      if (index >= list.length) return;
+      results[index] = await task(list[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
+/** APK 是 ZIP：正常响应头两个字节一定是 "PK"。 */
+function looksLikeApk(head: Uint8Array): boolean {
+  return head.length >= 2 && head[0] === 0x50 && head[1] === 0x4b;
+}
+
 /**
- * 并行探测各通道速度：Range 取前 128KB 计时。
+ * 单通道测速：Range 取前 512KB，至少观察 400ms 再给速度。
+ * 之前的 128KB 采样在手机上太快就读完，耗时被建连抖动主导，快慢通道区分不出来；
+ * 另外镜像 200 返回 HTML 错误页会被当成"很快"，这里一并判成不可用。
+ */
+async function probeChannel(channel: ApkChannel, url: string): Promise<ApkChannelProbe> {
+  const target = channelUrl(channel, url);
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), PROBE_TIMEOUT_MS);
+  try {
+    const res = await fetch(target, {
+      headers: {
+        Range: `bytes=0-${PROBE_MAX_BYTES - 1}`,
+        Accept: 'application/octet-stream',
+      },
+      signal: controller.signal,
+      cache: 'no-store',
+    });
+    if (!res.ok) return { ...channel, url: target, ok: false, speed: 0 };
+    const contentType = (res.headers.get('content-type') || '').toLowerCase();
+    const reader = res.body?.getReader();
+    if (!reader) {
+      // 拿不到流（老 WebView）：只能判可用性，不报速度，免得编一个数出来
+      const blob = await res.blob().catch(() => null);
+      if (!blob || blob.size === 0) return { ...channel, url: target, ok: false, speed: 0 };
+      const head = new Uint8Array(await blob.slice(0, 2).arrayBuffer());
+      if (!looksLikeApk(head) && contentType.includes('html')) {
+        return { ...channel, url: target, ok: false, speed: 0 };
+      }
+      return { ...channel, url: target, ok: true, speed: 0 };
+    }
+
+    const start = performance.now();
+    let bytes = 0;
+    try {
+      for (;;) {
+        const elapsed = performance.now() - start;
+        if (bytes >= PROBE_MAX_BYTES || elapsed >= PROBE_MAX_MS) break;
+        if (bytes >= PROBE_MIN_BYTES && elapsed >= PROBE_MIN_MS) break;
+        const chunk = await reader.read();
+        if (chunk.done) break;
+        const value = chunk.value;
+        if (!value || value.byteLength === 0) continue;
+        if (bytes === 0) {
+          const isHtml = contentType.includes('html') || value[0] === 0x3c; // '<'
+          if (!looksLikeApk(value) && isHtml) {
+            return { ...channel, url: target, ok: false, speed: 0 };
+          }
+        }
+        bytes += value.byteLength;
+      }
+    } finally {
+      await reader.cancel().catch(() => undefined);
+    }
+
+    const seconds = Math.max(0.001, (performance.now() - start) / 1000);
+    if (bytes <= 0) return { ...channel, url: target, ok: null, speed: 0 };
+    return { ...channel, url: target, ok: true, speed: Math.round(bytes / seconds) };
+  } catch (cause) {
+    // AbortError=连接超时判不可用；其余(多为 CORS TypeError)标 null 交给用户决定
+    const aborted =
+      (cause instanceof DOMException && cause.name === 'AbortError') ||
+      (cause instanceof Error && cause.name === 'AbortError');
+    return { ...channel, url: target, ok: aborted ? false : null, speed: 0 };
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+/**
+ * 并行(限 3 条)探测各通道速度：Range 取前 512KB，至少观察 400ms。
  * 响应头到了就算可用（真实网络下可能只有几 KB/s），按已读字节给速度；
  * 手机 WebView 受 CORS 限制测不了速的通道标 null 而不是不可用。
  */
 export async function probeApkChannels(url: string): Promise<ApkChannelProbe[]> {
-  const tasks = APK_CHANNELS.map(async (channel): Promise<ApkChannelProbe> => {
-    const target = channelUrl(channel, url);
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 6000);
-    try {
-      const res = await fetch(target, {
-        headers: { Range: `bytes=0-${PROBE_BYTES - 1}` },
-        signal: controller.signal,
-        cache: 'no-store',
-      });
-      if (!res.ok && res.status !== 206) {
-        return { ...channel, url: target, ok: false, speed: 0 };
-      }
-      // 速度只按「拿到响应头之后的读取窗口」算：建连/TLS/302 跳转的耗时不算进 128KB 传输，不然快通道被严重低估
-      const readStart = performance.now();
-      let bytes = 0;
-      const reader = res.body?.getReader();
-      if (reader) {
-        try {
-          let chunk = await reader.read();
-          while (!chunk.done && bytes < PROBE_BYTES) {
-            bytes += chunk.value?.byteLength ?? 0;
-            chunk = await reader.read();
-          }
-          try {
-            await reader.cancel();
-          } catch {
-            // 读一半取消是预期行为
-          }
-        } catch {
-          // 6 秒预算内没读完：慢但活着，保留已读字节
-        }
-      } else {
-        const blob = await res.blob().catch(() => null);
-        if (blob) bytes = Math.min(blob.size, PROBE_BYTES);
-      }
-      const seconds = Math.max(0.001, (performance.now() - readStart) / 1000);
-      return { ...channel, url: target, ok: bytes > 0 ? true : null, speed: Math.round(bytes / seconds) };
-    } catch (cause) {
-      // AbortError=连接超时判不可用；其余(多为 CORS TypeError)标 null 交给用户决定
-      const aborted =
-        (cause instanceof DOMException && cause.name === 'AbortError') ||
-        (cause instanceof Error && cause.name === 'AbortError');
-      return { ...channel, url: target, ok: aborted ? false : null, speed: 0 };
-    } finally {
-      window.clearTimeout(timer);
-    }
-  });
-  return Promise.all(tasks);
+  return mapLimited(APK_CHANNELS, PROBE_CONCURRENCY, (channel) => probeChannel(channel, url));
 }
 
 /** 按选择解析下载地址：优先用户所选的可用通道，否则最快，最后直连兜底。 */
