@@ -22,14 +22,17 @@
 
 | 层          | 入口 / 源码                                                                  | 产物                                                                       |
 | ---------- | ------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
-| 后端         | `gui_server.py`（`ThreadingHTTPServer`，路由在 `do_GET`/`do_POST` 的 if 链）     | 源码运行；打包 `server_entry.py` + `NovelCrawlerBackend.spec` → `dist-backend/` |
-| 业务模块       | `novel/*.py`（书源、下载、导出、漫画、OPDS、配对、TLS、sshd、隧道、诊断）                         | —                                                                        |
-| 桌面 UI      | `web/`（React 19 + TS + Vite，**HashRouter**）                              | `static/app/`，后端以 `/app/` 托管                                             |
+| 宿主 + 后端   | `spike/csharp-webview2/NovelCrawler.Host`（.NET 10 WinForms + WebView2，进程内引用 `NovelCrawler.Backend`，同进程跑 Kestrel） | `dotnet publish -r win-x64 --self-contained` → 安装包载荷                     |
+| 业务模块       | `spike/csharp-webview2/NovelCrawler.Backend/*`（书源、下载、导出、漫画、OPDS、配对、TLS、sshd、隧道、诊断、更新） | 同上（**无独立后端进程**）                                                          |
+| 安装器        | `spike/csharp-webview2/installer/`（Tauri 2 自绘向导 + 内嵌经典 NSIS + 载荷）         | `NovelCrawler-Setup-X.Y.Z.exe`（发布主路径）                                   |
+| 桌面 UI      | `web/`（React 19 + TS + Vite，**HashRouter**）                              | `static/app/`，宿主以 `/app/` 托管                                             |
 | 手机 Web     | `web-mobile/`（React 19 + TS + Vite，HashRouter）                           | `static/mobile-app/`（`/m/`）                                              |
 | Android    | `web-mobile` + Capacitor 7，原生插件在 `web-mobile/android/app/src/main/java/` | `static/mobile-app-native/` → APK                                        |
-| Electron 壳 | `desktop/main.js`、`preload.js`、`backend.js`、`updater.js`                 | NSIS 安装包（发布主路径）                                                          |
+| 旧路线（归档）   | `archive/python-legacy/`（`gui_server.py` + `novel/*.py` + PyInstaller）、`desktop/`（Electron 壳） | **不参与构建与发布**，只供查阅/契约比对                                             |
 
-前后端同源、单端口；Electron 只做窗口/桥接/更新，不承载业务。桌面路由是 `#/` 形式：真实地址是 `/app/#/read?file=xxx`，直接访问 `/app/read` 会掉回首页。
+前后端同源、单端口：C# 宿主一个进程同时托管全部 `/api/*` 与静态站点（`/app`、`/m`、经典页面、`/downloads`、`/icon`），没有 Python 子进程。桌面路由是 `#/` 形式：真实地址是 `/app/#/read?file=xxx`，直接访问 `/app/read` 会掉回首页。
+
+> **Python 已退出主路径（2026-12-06）**：安装包是自包含 .NET，运行期不需要 Python；`archive/python-legacy` 只是参考实现。看旧行为去那里读，**不要**把新功能写进 Python。
 
 ---
 
@@ -37,7 +40,7 @@
 
 1. **发版只走 tag，发布交给 CI。**  
    `git tag vX.Y.Z && git push origin vX.Y.Z` → `.github/workflows/release.yml` 校验五处版本号后构建并发布。  
-   本地**不要**跑 `npm run dist:publish`，也不要用其它脚本手工造 release。
+   本地**不要**手工用 `gh release create` 造 release（本机 `npm run build:installer` 只用于自测）。
 2. **机密与运行数据禁止入库。**  
    不得提交：`web-mobile/android/release.keystore`、`keystore.properties`、`*.keystore`、`tls/`（含 CA 私钥）、`sshd/host_rsa`、`reading_progress.json`、`config.json`、`bookshelf.json`、`mobile_devices.json`、任何令牌/密码/配对码。  
    新增任何落盘文件，**同时**补 `.gitignore`。
@@ -49,16 +52,17 @@
 
 ---
 
-## §3 版本号：五处 + 锁文件必须完全一致
+## §3 版本号：四处 + 锁文件必须完全一致
 
 ```
-package.json               (根，Electron/workspace 版本)
+package.json               (根，workspace 版本)
 web/package.json
 web-mobile/package.json
-desktop/package.json
-novel/__init__.py          __version__
+desktop/package.json       (Electron 壳仍在本地调试用，保留同号)
 package-lock.json          其中的 "version" 字段（约 5~6 处）
 ```
+
+`novel/__init__.py` 的 `__version__` **已不参与发布门禁**（随 Python 归档，仅历史参考）；CI 只校验上面四处。
 
 - tag 必须是小写 `vX.Y.Z`。**大写 `V` 不匹配 CI 的 `v*` 过滤器，会静默不触发**（真实事故，见 §9）。
 - Android versionCode 由 `web-mobile/android/app/build.gradle` 从根 `package.json` 自动算：`major*10000 + minor*100 + patch`，不要手写死。
@@ -100,9 +104,9 @@ gh release upload vX.Y.Z <apk>#NovelCrawler-Mobile-X.Y.Z.apk --clobber
 - **`BUNDLE_VERSION` 是协议版本，两端必须同步**：改后端就得同步 `web-mobile/src/lib/offline/transfer.ts` 的
   `SUPPORTED_BUNDLE_VERSION` 与 `localImport.ts` 的 `BUNDLE_VERSION`，否则手机会报"离线包版本过新"拒绝导入；
   同时它已进后端缓存键，改它才会真正重打缓存。
-- **IPC 通道只能注册一次**：`ipcMain.handle` 对同一 channel 重复调用会抛
-  `Attempted to register a second handler`，直接让 `bootstrap` 失败、应用起不来。新增 updater 类 IPC 时
-  只改 `updater.init()` 一处，别在 `main.js` 再挂一遍。
+- **桌面构建链**：`release.yml` 的顺序是「`npm run build:web` / `build:mobile` → `installer/build-installer.ps1`（.NET publish + Tauri 向导 + NSIS）→ `scripts/make-update-info.mjs`」。
+  **不跑 PyInstaller，不进 `desktop/` 的 electron-builder**；`npm run dist` 已删除，本机要打包用 `npm run build:installer`。
+- **更新逻辑只在一处**：C# 的 `NovelCrawler.Backend/Update/UpdateService.cs`。`desktop/updates.js`、`updater.js` 是 Electron 旧壳的遗留（仅本地调试窗口会用到），改更新行为时别只改一边。
 - **不要依赖 GitHub release 列表顺序**：`/releases` 的返回顺序实测会出现新版本排在旧版本之后（dev.11 排第 9）。
   任何"取第一条"的写法都会卡在旧版本上，必须按版本号排序或全量比大小。`releases.atom` 的顺序是正常的。
 - **APK 版本必须等于 tag**：上传前核对文件名里的版本（手机端会校验，不一致直接不提示更新）。
@@ -116,10 +120,12 @@ gh release upload vX.Y.Z <apk>#NovelCrawler-Mobile-X.Y.Z.apk --clobber
 
 ## §5 依赖与产物
 
-- **能用标准库就用标准库**（自签证书生成 `novel/x509.py` 是纯标准库实现，勿改成依赖 openssl 命令行）。
-- 新增第三方依赖必须同步三处：`requirements.txt`、`NovelCrawlerBackend.spec` 的 `hiddenimports`、必要时 `NovelCrawler.spec`。
+- **能用标准库就用标准库**；确需第三方时优先 NuGet 里维护活跃、体积小的包（现在只有 AngleSharp / BouncyCastle / FxSsh / OpenCvSharp / QRCoder / SIPSorcery / SkiaSharp / WebView2）。
+- 新增 C# 依赖只改对应 `.csproj`（`NovelCrawler.Backend` 或 `Host`）；**新增原生库要确认自包含发布会带上**，`installer/pack.ps1` 有 `$required` 断言兜底。
+- 新增嵌入资源（json/图片）记得在 csproj 加 `<EmbeddedResource>`，运行时按 `NovelCrawler.Backend.Resources.<文件名>` 读取。
 - `static/app`、`static/mobile-app*` 是**构建产物**，不要手改；改样式去 `web/` 或 `web-mobile/`。
-- 数据目录解析：`novel/paths.py` → `NOVEL_DATA_DIR` → 便携版/exe 同级 → 用户数据目录。测试不要写死路径。
+- 数据目录解析在后端 `BackendPaths`（`--data-dir` / `NOVEL_USER_DATA_DIR` / 安装态 `%APPDATA%\NovelCrawler`）；测试一律传 `--data-dir` 临时目录，不要写死路径。
+- **拼音反查索引是生成物**：`Backend/Resources/pinyin_index.json`，由 `archive/python-legacy/tools/gen_pinyin_index.py` 从旧 `ALIAS_MAP` 生成；给 `Fuzzy.cs` 加全新书名的汉字时要重跑，否则该书名只能靠英文别名命中。
 
 ---
 
@@ -130,15 +136,21 @@ gh release upload vX.Y.Z <apk>#NovelCrawler-Mobile-X.Y.Z.apk --clobber
 export JAVA_HOME="C:/Program Files/Android/openjdk/jdk-21.0.8"   # jdk-24 会让 Gradle 8.11 报 major version 68
 export ANDROID_HOME="C:/Users/XiChen/AppData/Local/Android/Sdk"  # 缺了报 SDK location not found
 
-# 前端构建（写文件失败时必读）
-export TMP=<仓库内临时目录> TEMP=$TMP TMPDIR=$TMP   # esbuild 用系统临时目录会 Access denied
+# 前端构建（报 “esbuild ... Access is denied” 时必读）
+# esbuild 会在临时目录建文件再删除；本仓库路径含中文，esbuild 认不出中文 TMP，会退回 %TEMP%，
+# 而那里删除会被拦（沙箱/安全软件）→ 构建在最后一步失败，且 static/app 已被清空。
+# 解法：给一个纯 ASCII 且位于工作区内的联接目录，再把它设成 TMP：
+#   cmd: mklink /J C:\nc-tmp2 "<仓库>\.tmp-esbuild"
+#   export TMP="C:/nc-tmp2" TEMP="$TMP" TMPDIR="$TMP"
+# 本机已建好 C:\nc-tmp2 → .tmp-esbuild（该目录已进 .gitignore）。
 
 # cap sync（会被安全删除钩子卡死时）
 export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 ```
 
 - `web-mobile/vite.config.ts` 的 `manualChunks` **不能删**：它是绕"单 chunk >1MB 触发 esbuild 临时文件 Access denied"的补丁。
-- 标准入口：`npm run dev`（根目录，Electron + 前端联调）。
+- 桌面工具链：**.NET 10 SDK**（`global.json` 钉 `10.0.100` + `rollForward: latestFeature`；本机无 PATH 时用 `~/.dotnet/dotnet.exe`）、Node 20+；打安装包还要 **Rust（Tauri 向导）** 与 **NSIS**（`macensis` 找不到时 `choco install nsis`）。
+- 标准入口：根目录 `npm run dev` = C# ApiDev 后端（8765）+ Vite（5173）+ Electron 窗口；`npm run dev:host` = 构建前端后启动真实 C# 宿主。
 
 ---
 
@@ -146,11 +158,11 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 | 对象                                                                  | 状态                                                             |
 | ------------------------------------------------------------------- | -------------------------------------------------------------- |
-| `desktop.py` / `window2.py` / `NovelCrawler.spec` / `build_exe.bat` | pywebview 旧路线，发布主路径已是 Electron；仅本地调试可能用到                       |
-| `static/index.html`                                                 | 经典单页已下线，但仍是 `reader.html` 的**生成源**；改样式后必须重跑 `_build_reader.py` |
+| `archive/python-legacy/`（`gui_server.py`、`novel/*.py`、`main.py`、`start.*`、`*.spec`、`build_exe*.bat`） | Python 旧后端与 PyInstaller 链路，**已归档，不参与构建**；只读参考，不要再改功能 |
+| `desktop/`（Electron 壳 `main.js`/`preload.js`/`updater.js`）              | 仅本地调试窗口；electron-builder 打包配置已移除，**发布物是 C# 宿主**             |
+| `static/index.html`                                                 | 经典单页已下线，但仍是 `reader.html` 的**生成源**；改样式后重跑 `scripts/build-reader.py`（注意会带入未发布的主题改版） |
 | `static/reader.html`、`reader-core.js`                               | 经典阅读器窗口，**生成物勿手改**；新 UI 在 `web/src/pages/Reader.tsx`           |
-| `static/mobile.html`                                                | 扫码默认入口（`/mobile`），与新 `/m/` 并存；`static/direct.html` 是它的生成物，勿手改  |
-| `/api/mobile/progress`、`novel/mobile_progress.py`                   | 仅兼容镜像；新代码用 `reading_progress.py`                               |
+| `static/mobile.html`                                                | 扫码默认入口（`/mobile`），与新 `/m/` 并存；`static/direct.html` 是它的生成物，重跑 `scripts/build-direct.py` |
 | `sw.js`                                                             | 已被新 UI 主动注销，不要再接                                               |
 
 ---

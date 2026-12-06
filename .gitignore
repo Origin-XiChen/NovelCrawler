@@ -1,14 +1,17 @@
 # ================= Python =================
+# 旧 Python 实现已归档到 archive/python-legacy（入库，供查阅/契约比对），
+# 主路径不再需要 Python：发布物是 C# 宿主 + 内置 Kestrel。
 __pycache__/
 *.py[cod]
 *.egg-info/
 .pytest_cache/
 .venv/
+bundle314/
 
 # ================= 构建与打包产物 =================
 # 注意用 build/* 而不是 build/:后者会把整个目录排除掉,导致 build/ 下的**手写构建脚本**
-# 也无法入库(实测如此),而 build_exe.bat 会调用其中的 make_readme_txt.py / audit_exe.py,
-# 全新克隆就会构建不起来。用 build/* 只排除内容,下面再按扩展名把脚本反选回来。
+# 也无法入库(实测如此),而旧 PyInstaller 链路会调用其中的脚本。用 build/* 只排除内容,
+# 下面再按扩展名把脚本反选回来。
 build/*
 !build/*.py
 !build/*.ps1
@@ -23,9 +26,13 @@ dist/
 .recovery/
 .webview2-cache/
 .trae-html-share-packages/
-archive/
+# archive/ 根下放的是个人探针与旧 spec（不入库）；归档的 Python 实现要入库
+archive/*
+!archive/python-legacy/
 .tmp-build/
 .tmp-install/
+.tmp-dev-data/
+.tmp-esbuild/
 
 # ================= 运行时用户数据(书架/阅读记录/配置,勿公开) =================
 downloads/

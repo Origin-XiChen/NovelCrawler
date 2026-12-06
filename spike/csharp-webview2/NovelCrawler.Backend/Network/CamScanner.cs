@@ -133,7 +133,9 @@ public sealed class CamScanner
         }
         catch (DllNotFoundException)
         {
-            _error = "未安装 opencv(摄像头扫码库)。请执行: pip install opencv-python-headless";
+            // OpenCvSharp 的原生库（OpenCvSharpExtern.dll）缺失：正常安装包一定自带，
+            // 出现说明安装不完整或被安全软件隔离，与 Python/pip 无关。
+            _error = "摄像头扫码组件缺失（OpenCvSharp 原生库未加载），请重新安装程序";
         }
         catch (Exception ex)
         {

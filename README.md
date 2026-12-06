@@ -102,93 +102,26 @@ npm run apk:release
 
 `npm run apk:debug` 可构建调试包。签名使用 `web-mobile/android/keystore.properties` 与本地 keystore(均已被 `.gitignore` 排除)。发布到 CI 需要配置四个仓库 Secrets:`ANDROID_KEYSTORE_BASE64`(keystore 的 base64)、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD`;缺少时 Release 会跳过 APK 任务,不影响桌面端发布。
 
-## 源码安装
+## 源码运行与开发
+
+正式安装包不需要 Python：桌面端是 **C# 宿主（.NET 10 + WebView2）+ 内置 Kestrel 后端**。
+本地开发只需要 **Node.js 20+** 和 **.NET 10 SDK**（构建安装包另需 Rust 工具链与 NSIS，见 `AGENTS.md` §6）。
 
 ```bash
-# 源码模式需要 Python 3.9+；前端/手机端开发与构建安装包需要 Node.js 20+
-pip install -r requirements.txt
+npm ci
+
+npm run dev          # C# ApiDev 后端(8765) + Vite(5173) + Electron 窗口
+npm run dev:host     # 先构建前端，再用真实 C# 宿主启动（含 WebView2 窗口、托盘、更新器）
+npm run build:installer   # 本机打安装包；正式发布仍由 CI 按 tag 构建
 ```
 
-> 源码模式运行 Python 后端(`gui_server.py`);正式安装包自 1.7.13 起由 C# 宿主与内置后端承载,不再打包 Python。
+- 只改前端：`npm run dev` 后直接访问 `http://127.0.0.1:5173`（浏览器版，窗口/文件夹等桥接能力会降级）。
+- 后端数据目录用 `.tmp-dev-data/`，不会碰你的真实书架；要隔离可用 `NOVEL_DATA_DIR` 覆盖。
+- 改 C# 后想跑真实窗口：`npm run dev:host`（内部走 `spike/csharp-webview2/run.ps1`）。
 
-## 快速开始
-
-### 0. 一键启动器(最简单)
-
-**双击 `start.bat`** 即可:自动找 Python → 装依赖(仅首次)→ 选空闲端口 → 启动 GUI → 打开浏览器。
-
-```bash
-python start.py                # 命令行方式
-python start.py --port 9000    # 指定端口
-python start.py --no-browser   # 不自动打开浏览器
-```
-
-> 想放桌面:右键 `start.bat` → 发送到 → 桌面快捷方式。
-
-### 0. 可视化 GUI(推荐)
-
-```bash
-python gui_server.py --open        # 自动打开浏览器
-python gui_server.py --port 8899   # 指定端口
-```
-
-浏览器打开后即可:
-- 🔍 顶部搜索框输入关键词(支持英文,如 `harry potter` → 《哈利波特》)
-- 🎯 点击书源标签可筛选搜索范围(默认全部)
-- 📋 点击左侧结果 → 右侧设置章节范围/间隔/目录 → 下载
-- 📊 实时进度条 + 日志 + 已下载文件列表(可直接点"打开"查看)
-- ⚙️ **设置栏目**(右上角),三个标签页:
-  - **书源管理**:全部书源列表(内置+自定义),可启用/停用、**测试连接**(实抓首页/搜索/正文验证可用性)、删除自定义源
-  - **添加书源**:填写名称/域名/编码/搜索接口/章节正则,添加自定义源
-  - **全局设置**:代理、默认章节间隔、默认输出目录、SSL 校验开关
-
-### 1. 交互模式(CLI)
-
-```bash
-python main.py
-```
-
-```
-🔍 搜索书名(支持英文,如 harry potter)> harry potter
-  [1] 哈利波特之法神  (笔趣阁365)
-  ...
-选择序号下载(回车=返回)> 1
-下载范围(如 1-50,回车=全部)> 1-50
-```
-
-### 2. 命令行搜索
-
-```bash
-python main.py search "harry potter"          # 自动映射为"哈利波特"
-python main.py search "lord of the rings"     # 自动映射为"指环王/魔戒"
-python main.py search "三体" --source 笔趣阁365
-```
-
-### 3. 直接填入 URL 下载
-
-```bash
-python main.py download "https://www.biquge365.net/book/76509/"
-python main.py download "https://www.biquge365.net/book/76509/" --start 1 --end 20 --delay 0.5
-```
-
-### 4. 其他命令
-
-```bash
-python main.py sources                # 查看已启用书源
-```
-
-## 命令行参数
-
-| 参数 | 说明 | 默认 |
-|------|------|------|
-| `--start N` | 起始章节(1-based) | 1 |
-| `--end N` | 结束章节 | 全部 |
-| `--delay S` | 章节间延迟秒数(防封禁) | 1.2 |
-| `--out DIR` | 输出目录 | downloads |
-| `--proxy URL` | HTTP 代理,如 `http://127.0.0.1:7890` | 无 |
-| `--workers N` | 搜索并发书源数 | 3 |
-
-也支持环境变量 `NOVEL_PROXY` 设置代理。
+> 旧 Python 后端（`gui_server.py`、`novel/`、CLI、PyInstaller 打包链）已整体归档到
+> [`archive/python-legacy`](archive/python-legacy)，只用于查历史行为、做 API 契约比对，
+> **不参与构建与发布**。需要临时跑旧后端时看那里的 README。
 
 ## 内置书源
 

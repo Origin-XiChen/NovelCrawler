@@ -68,11 +68,10 @@ jobs:
           DESKTOP=$(node -p "require('./desktop/package.json').version")
           WEB=$(node -p "require('./web/package.json').version")
           MOBILE=$(node -p "require('./web-mobile/package.json').version")
-          BACKEND=$(node -p "require('fs').readFileSync('novel/__init__.py','utf8').match(/__version__\s*=\s*\"([^\"]+)/)[1]")
           TAG=${GITHUB_REF_NAME#v}
-          echo "package=$PKG desktop=$DESKTOP web=$WEB mobile=$MOBILE backend=$BACKEND tag=$TAG"
-          if [ "$PKG" != "$TAG" ] || [ "$DESKTOP" != "$TAG" ] || [ "$WEB" != "$TAG" ] || [ "$MOBILE" != "$TAG" ] || [ "$BACKEND" != "$TAG" ]; then
-            echo "::error::版本号不一致：请同步 package.json / desktop / web / web-mobile / novel.__version__ 与 tag"
+          echo "package=$PKG desktop=$DESKTOP web=$WEB mobile=$MOBILE tag=$TAG"
+          if [ "$PKG" != "$TAG" ] || [ "$DESKTOP" != "$TAG" ] || [ "$WEB" != "$TAG" ] || [ "$MOBILE" != "$TAG" ]; then
+            echo "::error::版本号不一致：请同步 package.json / desktop / web / web-mobile 与 tag"
             exit 1
           fi
 

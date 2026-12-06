@@ -1,12 +1,15 @@
 using System.Globalization;
 using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 
 namespace NovelCrawler.Backend.Search;
 
 /// <summary>
 /// 关键词归一化与候选词扩展，逐条对齐 novel/fuzzy.py。
-/// 拼音反查依赖 pypinyin（Python 侧可选），C# 暂不实现，等宽输入仍会走英文别名匹配。
+/// 拼音反查使用内置索引 <c>Resources/pinyin_index.json</c>（由 pypinyin 一次性生成，
+/// 见 archive/python-legacy/tools/gen_pinyin_index.py），运行期不依赖 Python。
+/// 扩充 ALIAS_MAP 后若新增了全新汉字，需要重新生成该索引，否则这些书名只能靠英文别名命中。
 /// </summary>
 public static class Fuzzy
 {
@@ -104,6 +107,44 @@ public static class Fuzzy
 
     public static bool IsChinese(string value) => CnChars.IsMatch(value);
 
+    private static Dictionary<string, string[]>? _pinyinIndex;
+
+    /// <summary>全拼(去空格) → 中文名/别名列表，保持生成时的顺序（与 Python 字典插入序一致）。</summary>
+    private static Dictionary<string, string[]> PinyinIndex => _pinyinIndex ??= LoadPinyinIndex();
+
+    private static Dictionary<string, string[]> LoadPinyinIndex()
+    {
+        var result = new Dictionary<string, string[]>(StringComparer.Ordinal);
+        try
+        {
+            using var stream = typeof(Fuzzy).Assembly
+                .GetManifestResourceStream("NovelCrawler.Backend.Resources.pinyin_index.json");
+            if (stream is null) return result;
+            using var reader = new StreamReader(stream, Encoding.UTF8);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, string[]>>(reader.ReadToEnd());
+            if (parsed is null) return result;
+            foreach (var (key, value) in parsed) result[key] = value;
+        }
+        catch (Exception)
+        {
+            // 索引缺失或损坏只影响拼音反查，其余搜索不受影响
+        }
+        return result;
+    }
+
+    /// <summary>等价 Python <c>_looks_like_pinyin</c>：不含中文、去空格/连字符后为纯 ASCII 字母。</summary>
+    private static bool LooksLikePinyin(string value)
+    {
+        if (IsChinese(value)) return false;
+        var trimmed = Regex.Replace(value, @"[\s\-]", "");
+        if (trimmed.Length == 0) return false;
+        foreach (var ch in trimmed)
+        {
+            if (ch > 0x7F || !char.IsLetter(ch)) return false;
+        }
+        return true;
+    }
+
     public static string Normalize(string value)
     {
         var s = value.Normalize(NormalizationForm.FormKC);
@@ -191,6 +232,21 @@ public static class Fuzzy
         var queries = Candidates(keyword);
         queries.AddRange(DigitVariants(keyword));
         if (extra is not null) queries.AddRange(extra);
+
+        // 拼音反查：输入像拼音且未命中英文别名表时，用内置索引补中文书名（对齐 novel/fuzzy.py）
+        if (LooksLikePinyin(keyword) && !AliasMap.ContainsKey(Normalize(keyword)))
+        {
+            var pyn = Regex.Replace(keyword.ToLowerInvariant(), @"[\s\-]", "");
+            foreach (var (pyKey, names) in PinyinIndex)
+            {
+                if (pyKey == pyn
+                    || pyKey.StartsWith(pyn, StringComparison.Ordinal)
+                    || pyn.StartsWith(pyKey, StringComparison.Ordinal))
+                {
+                    queries.AddRange(names);
+                }
+            }
+        }
 
         queries = queries.Where(IsChinese).Concat(queries.Where(q => !IsChinese(q))).ToList();
 

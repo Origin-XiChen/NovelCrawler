@@ -14,6 +14,7 @@
     <EmbeddedResource Include="Resources\defaults.json" />
     <EmbeddedResource Include="Resources\white_page.jpg" />
     <EmbeddedResource Include="Resources\comic_rules.json" />
+    <EmbeddedResource Include="Resources\pinyin_index.json" />
   </ItemGroup>
 
   <ItemGroup>

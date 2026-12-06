@@ -11,12 +11,13 @@ const BACKEND = `http://127.0.0.1:${PORT}`;
 const VITE = 'http://127.0.0.1:5173/';
 const children = [];
 
-function resolvePython() {
+function resolveDotnet() {
   const candidates = [
-    process.env.NOVEL_PYTHON,
-    path.join(ROOT, '.venv', 'Scripts', 'python.exe'),
-    path.join(ROOT, 'bundle314', 'Scripts', 'python.exe'),
-    process.platform === 'win32' ? 'python' : 'python3',
+    process.env.NOVEL_DOTNET,
+    process.platform === 'win32' && process.env.USERPROFILE
+      ? path.join(process.env.USERPROFILE, '.dotnet', 'dotnet.exe')
+      : null,
+    'dotnet',
   ];
   for (const candidate of candidates) {
     if (!candidate) continue;
@@ -27,7 +28,7 @@ function resolvePython() {
     const probe = spawnSync(candidate, ['--version'], { windowsHide: true });
     if (probe.status === 0) return candidate;
   }
-  throw new Error('未找到 Python：请设置 NOVEL_PYTHON 或创建 .venv');
+  throw new Error('未找到 dotnet：请安装 .NET 10 SDK，或设置 NOVEL_DOTNET');
 }
 
 async function ping(url) {
@@ -84,20 +85,35 @@ try {
   if (backendReady) {
     console.log(`[dev] 复用已运行的后端 ${BACKEND}`);
   } else {
-    const python = resolvePython();
-    console.log(`[dev] 启动后端：${python} gui_server.py --port ${PORT}`);
-    const backend = run(python, ['gui_server.py', '--port', String(PORT)]);
+    // 后端是 C#（NovelCrawler.ApiDev 只跑 Kestrel，不开窗口），Python 旧后端已归档。
+    const dotnet = resolveDotnet();
+    const apiDev = path.join(ROOT, 'spike', 'csharp-webview2', 'NovelCrawler.ApiDev', 'NovelCrawler.ApiDev.csproj');
+    const dataDir = path.join(ROOT, '.tmp-dev-data');
+    console.log(`[dev] 启动 C# 后端：${dotnet} run --project ${path.relative(ROOT, apiDev)} --port ${PORT}`);
+    const backend = run(dotnet, [
+      'run',
+      '--project', apiDev,
+      '-c', 'Debug',
+      '--',
+      '--port', String(PORT),
+      '--data-dir', dataDir,
+      '--app-version', 'dev',
+    ]);
     backend.on('exit', (code) => {
       if (code !== null && code !== 0) {
         console.error(`[dev] 后端异常退出（${code}）`);
         shutdown(1);
       }
     });
-    await waitFor(`${BACKEND}/api/ping`, 45000, '后端');
+    // 首次启动要 restore + 编译，给足时间
+    await waitFor(`${BACKEND}/api/ping`, 180000, 'C# 后端');
   }
 
   console.log('[dev] 启动 Vite…');
-  run(NPM, ['run', 'dev', '-w', 'web'], { shell: process.platform === 'win32' });
+  run(NPM, ['run', 'dev', '-w', 'web'], {
+    shell: process.platform === 'win32',
+    env: { ...process.env, NOVEL_DEV_BACKEND_URL: BACKEND },
+  });
   await waitFor(VITE, 45000, 'Vite');
 
   console.log('[dev] 启动 Electron…');

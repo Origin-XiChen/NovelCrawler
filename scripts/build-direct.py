@@ -2,7 +2,7 @@
 """组装 static/direct.html:模板 + 从 mobile.html 提取的已验证代码块。"""
 import io, os, re, sys
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 脚本在 scripts/，仓库根是上一级
 mobile = io.open(os.path.join(ROOT, 'static', 'mobile.html'), encoding='utf-8').read()
 _s = mobile.index('<!-- 内联 QR 生成器')
 _e = mobile.index('</script>', _s) + len('</script>')

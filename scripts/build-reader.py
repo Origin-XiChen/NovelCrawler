@@ -7,7 +7,7 @@
 import io
 import os
 
-ROOT = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # 脚本在 scripts/，仓库根是上一级
 src = io.open(os.path.join(ROOT, 'static', 'index.html'), encoding='utf-8').read()
 
 
