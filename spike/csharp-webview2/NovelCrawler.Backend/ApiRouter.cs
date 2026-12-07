@@ -15,6 +15,7 @@ using NovelCrawler.Backend.Mobile;
 using NovelCrawler.Backend.Network;
 using NovelCrawler.Backend.Opds;
 using NovelCrawler.Backend.Reading;
+using NovelCrawler.Backend.Recommend;
 using NovelCrawler.Backend.Runtime;
 using NovelCrawler.Backend.Search;
 using NovelCrawler.Backend.Sources;
@@ -56,6 +57,7 @@ public sealed partial class ApiRouter
     private readonly ShelfStore _shelf;
     private readonly ReadingProgressStore _progress;
     private readonly NotesStore _notes;
+    private readonly RecommendService _recommend;
     private readonly SearchService _search;
     private readonly SearchTasks _searchTasks;
     private readonly BookFiles _files;
@@ -98,6 +100,7 @@ public sealed partial class ApiRouter
         _shelf = new ShelfStore(paths);
         _progress = new ReadingProgressStore(paths);
         _notes = new NotesStore(paths);
+        _recommend = new RecommendService(_config, paths);
         var fetcher = new HttpFetcher();
         _search = new SearchService(_config, fetcher);
         _searchTasks = new SearchTasks(_search);
@@ -179,6 +182,10 @@ public sealed partial class ApiRouter
                 "/api/reading_progress" when method == "POST" => await SaveProgressAsync(context),
                 "/api/notes" when method == "GET" => await GetNotes(context),
                 "/api/notes" when method == "POST" => await PostNotesAsync(context),
+                "/api/bookmarks_all" when method == "GET" => await BookmarksAllAsync(context),
+                "/api/discover" when method == "GET" => await DiscoverAsync(context),
+                "/api/recommend_web" when method == "GET" => await RecommendWebAsync(context),
+                "/api/recommend_light" when method == "GET" => await RecommendLightAsync(context),
                 "/api/book" when method == "GET" => await BookAsync(context),
                 "/api/online_read" when method == "GET" => await OnlineReadAsync(context),
                 "/api/download" when method == "POST" => await DownloadAsync(context),
@@ -847,7 +854,21 @@ public sealed partial class ApiRouter
             switch (action)
             {
                 case "bookmark_toggle":
-                    await WriteJsonAsync(context, 200, _notes.ToggleBookmark(key, JsonUtil.Int(data["ch"])));
+                    await WriteJsonAsync(context, 200, _notes.ToggleBookmark(
+                        key,
+                        JsonUtil.Int(data["ch"]),
+                        JsonUtil.Double(data["scroll"]),
+                        JsonUtil.Str(data["name"]),
+                        JsonUtil.Str(data["chapter"]),
+                        JsonUtil.Str(data["book"]),
+                        JsonUtil.Str(data["mode"])));
+                    return true;
+                case "bookmark_rename":
+                    await WriteJsonAsync(context, 200, _notes.RenameBookmark(
+                        key, JsonUtil.Int(data["ch"]), JsonUtil.Str(data["name"])));
+                    return true;
+                case "bookmark_del":
+                    await WriteJsonAsync(context, 200, _notes.DeleteBookmark(key, JsonUtil.Int(data["ch"])));
                     return true;
                 case "note_add":
                     await WriteJsonAsync(context, 200, new JsonObject
@@ -871,6 +892,34 @@ public sealed partial class ApiRouter
             await WriteJsonAsync(context, 500, new JsonObject { ["error"] = ex.Message });
             return true;
         }
+    }
+
+    private async Task<bool> BookmarksAllAsync(HttpContext context)
+    {
+        var raw = context.Request.Query["limit"].ToString().Trim();
+        var limit = int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed) ? parsed : 60;
+        await WriteJsonAsync(context, 200, new JsonObject { ["marks"] = _notes.AllBookmarks(limit) });
+        return true;
+    }
+
+    private async Task<bool> DiscoverAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, _recommend.DiscoverSnapshot(QueryFlag(context, "refresh")));
+        return true;
+    }
+
+    private async Task<bool> RecommendWebAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, _recommend.WebSnapshot(QueryFlag(context, "refresh")));
+        return true;
+    }
+
+    private async Task<bool> RecommendLightAsync(HttpContext context)
+    {
+        var key = context.Request.Query["list"].ToString().Trim();
+        await WriteJsonAsync(context, 200,
+            _recommend.LightSnapshot(key.Length > 0 ? key : "recent", QueryFlag(context, "refresh")));
+        return true;
     }
 
     private async Task<bool> BookAsync(HttpContext context)
