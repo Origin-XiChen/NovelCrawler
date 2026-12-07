@@ -2,6 +2,7 @@ import { Route, Routes } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
 import { AppShell } from './components/AppShell';
 import { Dashboard } from './pages/Dashboard';
+import { RecommendPage } from './pages/Recommend';
 import { SearchPage } from './pages/Search';
 import { ShelfPage } from './pages/Shelf';
 import { TasksPage } from './pages/Tasks';
@@ -21,6 +22,7 @@ export default function App() {
     <Routes>
       <Route element={<AppShell />}>
         <Route index element={<Dashboard />} />
+        <Route path="recommend" element={<RecommendPage />} />
         <Route path="search" element={<SearchPage />} />
         <Route path="shelf" element={<ShelfPage />} />
         <Route path="tasks" element={<TasksPage />} />

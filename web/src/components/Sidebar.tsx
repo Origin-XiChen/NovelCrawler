@@ -23,6 +23,7 @@ import { useUpdate } from '../lib/updater';
 
 const NAV = [
   { to: '/', label: '概览', icon: LayoutDashboard, end: true },
+  { to: '/recommend', label: '推荐', icon: Sparkles },
   { to: '/search', label: '搜索', icon: Search },
   { to: '/shelf', label: '书架', icon: Library },
   { to: '/tasks', label: '下载任务', icon: ListTodo, badge: true },

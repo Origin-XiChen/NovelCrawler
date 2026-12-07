@@ -2191,6 +2191,14 @@ class Handler(BaseHTTPRequestHandler):
             return self._api_epub_meta(qs)
         if path == "/api/notes":
             return self._api_notes(qs)
+        if path == "/api/bookmarks_all":
+            return self._api_bookmarks_all(qs)
+        if path == "/api/discover":
+            return self._api_discover(qs)
+        if path == "/api/recommend_web":
+            return self._api_recommend_web(qs)
+        if path == "/api/recommend_light":
+            return self._api_recommend_light(qs)
         if path == "/api/network":
             return self._api_network(qs)
         if path == "/api/doctor":
@@ -3426,7 +3434,7 @@ class Handler(BaseHTTPRequestHandler):
                 toc = _w8.fetch_toc(book_id)
                 total = len(toc)
                 have = self._local_chapters(entry.get("title", ""), entry.get("source", ""))
-                update_entry(url, checked_chapters=total, have=have)
+                update_entry(url, checked_chapters=total, have=have, last_check=time.time())
                 return self._send_json({
                     "ok": True, "title": entry.get("title", ""),
                     "total": total, "have": have, "new": max(0, total - have),
@@ -3440,7 +3448,7 @@ class Handler(BaseHTTPRequestHandler):
             toc = fetch_toc(book, _fetcher)
             total = len(toc)
             have = self._local_chapters(book.title, book.source)
-            update_entry(url, checked_chapters=total, have=have)
+            update_entry(url, checked_chapters=total, have=have, last_check=time.time())
             return self._send_json({
                 "ok": True, "title": book.title,
                 "total": total, "have": have, "new": max(0, total - have),
@@ -5357,7 +5365,20 @@ class Handler(BaseHTTPRequestHandler):
         from novel import notes as _notes
         try:
             if action == "bookmark_toggle":
-                return self._send_json(_notes.bookmark_toggle(key, int(data.get("ch", 0))))
+                return self._send_json(_notes.bookmark_toggle(
+                    key,
+                    int(data.get("ch", 0)),
+                    scroll=float(data.get("scroll", 0) or 0),
+                    name=data.get("name", "") or "",
+                    chapter=data.get("chapter", "") or "",
+                    book=data.get("book", "") or "",
+                    mode=data.get("mode", "") or "",
+                ))
+            if action == "bookmark_rename":
+                return self._send_json(_notes.bookmark_rename(
+                    key, int(data.get("ch", 0)), data.get("name", "") or ""))
+            if action == "bookmark_del":
+                return self._send_json(_notes.bookmark_del(key, int(data.get("ch", 0))))
             if action == "note_add":
                 return self._send_json({"notes": _notes.note_add(
                     key, int(data.get("ch", 0)), data.get("text", ""), data.get("quote", ""))})
@@ -5366,6 +5387,39 @@ class Handler(BaseHTTPRequestHandler):
             return self._send_json({"error": f"未知 action: {action}"}, 400)
         except Exception as exc:  # noqa: BLE001
             return self._send_json({"error": str(exc)}, 500)
+
+    def _api_bookmarks_all(self, qs):
+        """GET /api/bookmarks_all[?limit=] → 全书架书签汇总(首页展示)。"""
+        from novel.notes import bookmarks_all
+        try:
+            limit = int((qs.get("limit") or ["60"])[0])
+        except (TypeError, ValueError):
+            limit = 60
+        return self._send_json({"marks": bookmarks_all(limit)})
+
+    def _api_discover(self, qs):
+        """GET /api/discover[?refresh=1] → 从已启用书源首页抓取的新书推荐。
+
+        首次调用或 refresh=1 时在后台抓取,立即返回 running 快照;前端轮询。
+        """
+        from novel import discover as _discover
+        refresh = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
+        if refresh:
+            _discover.refresh_async()
+        return self._send_json(_discover.snapshot())
+
+    def _api_recommend_web(self, qs):
+        """GET /api/recommend_web[?refresh=1] → 网文推荐(按书源首页栏目分类)。"""
+        from novel import recommend as _recommend
+        refresh = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
+        return self._send_json(_recommend.web_snapshot(refresh=refresh))
+
+    def _api_recommend_light(self, qs):
+        """GET /api/recommend_light?list=recent[&refresh=1] → 轻小说 OPDS 列表。"""
+        from novel import recommend as _recommend
+        key = (qs.get("list") or ["recent"])[0]
+        refresh = (qs.get("refresh") or [""])[0] in ("1", "true", "yes")
+        return self._send_json(_recommend.light_snapshot(key, refresh=refresh))
 
     def _api_epub_read(self, qs):
         from novel.epub import read_chapter

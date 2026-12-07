@@ -10,12 +10,14 @@ import {
   Loader2,
   Plus,
   RefreshCw,
+  Sparkles,
   WifiOff,
 } from 'lucide-react';
 import BookCover from '../components/BookCover';
+import { apiGet, apiPost, mediaUrl } from '../lib/api';
 import { getActiveServer } from '../lib/connection';
 import { useServerStatus } from '../lib/serverStatus';
-import { errorMessage, formatSize } from '../lib/format';
+import { errorMessage, formatSize, gradientFor, initialOf } from '../lib/format';
 import { localReaderHref } from '../lib/content';
 import { continuousPercent } from '../lib/reading-progress';
 import { ensurePersistence, storageQuota } from '../lib/offline/db';
@@ -36,6 +38,58 @@ function greeting(): string {
   return '晚上好';
 }
 
+interface ServerShelfBook {
+  title: string;
+  url: string;
+  source?: string;
+  cover?: string;
+  checked_chapters?: number;
+  have?: number;
+  last_check?: number;
+}
+
+interface ServerDiscoverBook {
+  title: string;
+  url: string;
+  source: string;
+  cover?: string;
+}
+
+interface DiscoverResponse {
+  running?: boolean;
+  items?: ServerDiscoverBook[];
+}
+
+function newChapters(book: ServerShelfBook): number {
+  return Math.max(0, (book.checked_chapters ?? 0) - (book.have ?? 0));
+}
+
+/** 电脑端书籍封面:取不到就退回书名首字渐变。 */
+function ServerCover({
+  title,
+  cover,
+  className,
+}: {
+  title: string;
+  cover?: string;
+  className: string;
+}) {
+  const [broken, setBroken] = useState(false);
+  const url = cover ? mediaUrl(cover) : '';
+  return (
+    <div
+      className={className}
+      style={{ background: url && !broken ? undefined : gradientFor(title) }}
+    >
+      {url && !broken ? (
+        <img src={url} alt="" loading="lazy" onError={() => setBroken(true)} />
+      ) : (
+        <span>{initialOf(title)}</span>
+      )}
+    </div>
+  );
+}
+
 export default function HomePage() {
   const navigate = useNavigate();
   const [server] = useState(() => getActiveServer());
@@ -44,6 +98,10 @@ export default function HomePage() {
   const [quota, setQuota] = useState<{ used: number; quota: number } | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [notice, setNotice] = useState('');
+  const [serverShelf, setServerShelf] = useState<ServerShelfBook[]>([]);
+  const [discover, setDiscover] = useState<ServerDiscoverBook[]>([]);
+  const [discoverRunning, setDiscoverRunning] = useState(false);
+  const [serverNotice, setServerNotice] = useState('');
 
   const readQuota = useCallback(() => {
     storageQuota()
@@ -81,6 +139,67 @@ export default function HomePage() {
     if (!server || link !== 'online') return;
     void sync();
   }, [server, link, sync]);
+
+  const loadServerShelf = useCallback(async () => {
+    try {
+      const data = await apiGet<{ shelf?: ServerShelfBook[] }>('/api/shelf');
+      setServerShelf(data.shelf ?? []);
+    } catch {
+      setServerShelf([]);
+    }
+  }, []);
+
+  const loadDiscover = useCallback(async (refresh = false) => {
+    try {
+      const data = await apiGet<DiscoverResponse>(
+        '/api/discover',
+        refresh ? { refresh: 1 } : undefined,
+      );
+      setDiscover(data.items ?? []);
+      setDiscoverRunning(Boolean(data.running));
+    } catch {
+      setDiscoverRunning(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!server) return;
+    void loadServerShelf();
+    void loadDiscover();
+  }, [loadDiscover, loadServerShelf, server]);
+
+  // 新书发现后台抓取中时轮询,抓完自动停
+  useEffect(() => {
+    if (!server || !discoverRunning) return undefined;
+    const timer = window.setInterval(() => {
+      void loadDiscover();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [discoverRunning, loadDiscover, server]);
+
+  const updatedBooks = serverShelf
+    .filter((book) => newChapters(book) > 0)
+    .sort(
+      (a, b) =>
+        newChapters(b) - newChapters(a) || (b.last_check ?? 0) - (a.last_check ?? 0),
+    )
+    .slice(0, 6);
+
+  const addDiscoverBook = async (book: ServerDiscoverBook) => {
+    setServerNotice('');
+    try {
+      await apiPost('/api/shelf', {
+        title: book.title,
+        url: book.url,
+        source: book.source,
+        cover: book.cover ?? '',
+      });
+      setServerNotice(`已加入电脑书架：${book.title}`);
+      void loadServerShelf();
+    } catch (cause) {
+      setServerNotice(errorMessage(cause));
+    }
+  };
 
   const recent = lastReadBook(library);
   const dirty = dirtyRecords(library);
@@ -214,6 +333,85 @@ export default function HomePage() {
           </div>
         )}
       </section>
+
+      {server && updatedBooks.length > 0 && (
+        <section className="home-section">
+          <div className="home-section__head">
+            <h2>
+              <RefreshCw size={17} />
+              电脑追更
+            </h2>
+            <button type="button" className="text-btn" onClick={() => navigate('/library')}>
+              去书库
+            </button>
+          </div>
+          <div className="server-update-list">
+            {updatedBooks.map((book) => (
+              <button
+                type="button"
+                key={book.url}
+                className="server-update"
+                onClick={() => navigate('/library')}
+              >
+                <ServerCover
+                  title={book.title}
+                  cover={book.cover}
+                  className="server-update__cover"
+                />
+                <span className="server-update__body">
+                  <strong>{book.title}</strong>
+                  <small>
+                    {book.source || '电脑书架'} · 更新 {newChapters(book)} 章
+                  </small>
+                </span>
+                <ChevronRight size={16} className="server-update__go" />
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {server && (discover.length > 0 || discoverRunning) && (
+        <section className="home-section">
+          <div className="home-section__head">
+            <h2>
+              <Sparkles size={17} />
+              新书发现
+            </h2>
+            <button
+              type="button"
+              className="text-btn"
+              disabled={discoverRunning}
+              onClick={() => void loadDiscover(true)}
+            >
+              {discoverRunning ? '抓取中…' : '换一批'}
+            </button>
+          </div>
+          {serverNotice ? <p className="server-notice">{serverNotice}</p> : null}
+          <div className="server-discover-strip">
+            {discover.slice(0, 10).map((book) => (
+              <div className="server-discover-card" key={`${book.url}-${book.source}`}>
+                <ServerCover
+                  title={book.title}
+                  cover={book.cover}
+                  className="server-discover-card__cover"
+                />
+                <span className="server-discover-card__title" title={book.title}>
+                  {book.title}
+                </span>
+                <em>{book.source}</em>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => void addDiscoverBook(book)}
+                >
+                  加入书架
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <section className="home-stats">
         <button type="button" className="home-stat" onClick={() => navigate('/shelf')}>

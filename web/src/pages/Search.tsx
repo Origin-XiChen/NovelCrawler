@@ -1,11 +1,14 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { BookPlus, Check, Search as SearchIcon, XCircle } from 'lucide-react';
 import { apiGet, apiPost, coverSrc } from '../lib/api';
 import { useToast } from '../lib/toast';
+import { Pagination } from '../components/Pagination';
 import type { SearchBook, SearchProgress } from '../lib/types';
 
 type AddedState = 'adding' | 'done';
+
+const PAGE_SIZE = 12;
 
 function ResultRow({
   book,
@@ -60,6 +63,7 @@ export function SearchPage() {
   const [books, setBooks] = useState<SearchBook[]>([]);
   const [error, setError] = useState('');
   const [added, setAdded] = useState<Record<string, AddedState>>({});
+  const [page, setPage] = useState(1);
   const seq = useRef(0);
   const seen = useRef(new Set<string>());
   const lastQuery = useRef('');
@@ -73,6 +77,7 @@ export function SearchPage() {
     setBooks([]);
     setProgress(null);
     setAdded({});
+    setPage(1);
 
     try {
       const { task_id: tid } = await apiGet<{ task_id: string }>('/api/search_async', { q: keyword });
@@ -173,6 +178,12 @@ export function SearchPage() {
   const total = progress?.total ?? 0;
   const done = progress?.done ?? 0;
   const percent = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 8;
+  const pages = Math.max(1, Math.ceil(books.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pages);
+  const visibleBooks = useMemo(
+    () => books.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    [books, currentPage],
+  );
 
   return (
     <div className="page">
@@ -241,19 +252,27 @@ export function SearchPage() {
       ) : null}
 
       {books.length > 0 ? (
-        <div className="results">
-          {books.map((book) => {
-            const key = `${book.url}|${book.source}`;
-            return (
-              <ResultRow
-                key={key}
-                book={book}
-                state={added[key]}
-                onAdd={() => void addToShelf(book)}
-              />
-            );
-          })}
-        </div>
+        <>
+          <div className="results">
+            {visibleBooks.map((book) => {
+              const key = `${book.url}|${book.source}`;
+              return (
+                <ResultRow
+                  key={key}
+                  book={book}
+                  state={added[key]}
+                  onAdd={() => void addToShelf(book)}
+                />
+              );
+            })}
+          </div>
+          <Pagination
+            page={currentPage}
+            pages={pages}
+            onChange={setPage}
+            total={books.length}
+          />
+        </>
       ) : !running && !error && progress ? (
         <div className="empty">
           <div className="empty__icon">

@@ -9,17 +9,34 @@ import {
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
+  Bookmark,
   ChevronLeft,
   ChevronRight,
   ImagePlus,
   List,
   Loader2,
   Minus,
+  Pencil,
   Plus,
   RotateCcw,
+  Trash2,
   X,
 } from 'lucide-react';
 import { mediaUrl } from '../lib/api';
+import {
+  addServer,
+  bookmarksKey,
+  fetchServer,
+  listLocal,
+  mergeBookmarks,
+  removeLocal,
+  removeServer,
+  renameLocal,
+  renameServer,
+  replaceLocal,
+  toggleLocal,
+  type Bookmark as BookmarkMark,
+} from '../lib/bookmarks';
 import { errorMessage } from '../lib/format';
 import { compressBackground } from '../lib/image';
 import { IS_NATIVE } from '../lib/native';
@@ -93,6 +110,10 @@ export default function NovelReaderPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const [source, setSource] = useState<NovelSource | null>(null);
   const [initialChapter] = useState(() => Number(searchParams.get('ch')) || 0);
+  const [initialScroll] = useState(() => {
+    const value = Number(searchParams.get('scroll'));
+    return Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0;
+  });
 
   const [meta, setMeta] = useState<NovelMeta | null>(null);
   const [chapter, setChapter] = useState(0);
@@ -111,6 +132,10 @@ export default function NovelReaderPage() {
   const [pageIndex, setPageIndex] = useState(0);
   const [pageCount, setPageCount] = useState(1);
   const [bgError, setBgError] = useState('');
+  const [marks, setMarks] = useState<BookmarkMark[]>([]);
+  const [marksOpen, setMarksOpen] = useState(false);
+  const [renameCh, setRenameCh] = useState(0);
+  const [renameName, setRenameName] = useState('');
 
   const scrollRef = useRef<HTMLElement>(null);
   const chapterRef = useRef(chapter);
@@ -127,6 +152,7 @@ export default function NovelReaderPage() {
   const tocOpenRef = useRef(tocOpen);
   const settingsOpenRef = useRef(settingsOpen);
   const scrollFractionRef = useRef(scrollFraction);
+  const marksRef = useRef<BookmarkMark[]>([]);
   // 翻页模式的元素与测量结果
   const pagerWindowRef = useRef<HTMLDivElement>(null);
   const pagerTrackRef = useRef<HTMLDivElement>(null);
@@ -147,6 +173,9 @@ export default function NovelReaderPage() {
   tocOpenRef.current = tocOpen;
   settingsOpenRef.current = settingsOpen;
   scrollFractionRef.current = scrollFraction;
+  marksRef.current = marks;
+
+  const notesKey = source ? bookmarksKey(source.mode, file, source.bookId) : '';
 
   const total = meta?.chapters.length || 0;
   const currentTitle =
@@ -256,6 +285,31 @@ export default function NovelReaderPage() {
   }, [file, id, navigate]);
 
   useEffect(() => {
+    if (!source || !notesKey) {
+      setMarks([]);
+      marksRef.current = [];
+      return undefined;
+    }
+    let alive = true;
+    const local = listLocal(notesKey);
+    setMarks(local);
+    marksRef.current = local;
+    // 在线阅读:合并电脑端书签,手机和电脑看到的是同一份
+    if (source.mode === 'online') {
+      void fetchServer(notesKey).then((server) => {
+        if (!alive || !server) return;
+        const merged = mergeBookmarks(local, server);
+        replaceLocal(notesKey, merged);
+        setMarks(merged);
+        marksRef.current = merged;
+      });
+    }
+    return () => {
+      alive = false;
+    };
+  }, [notesKey, source]);
+
+  useEffect(() => {
     if (!source) return;
     let cancelled = false;
     setLoadingMeta(true);
@@ -275,9 +329,16 @@ export default function NovelReaderPage() {
         setChapterMap(seeded);
         chapterDataRef.current = null;
         setScrollFraction(0);
-        // 明确跳章时不回滚滚动位置,只有"接着上次读"才恢复
+        // 明确跳章时不回滚滚动位置,只有"接着上次读"才恢复;
+        // 带 scroll 参数(书签跳转)时按参数定位
+        const explicitScroll =
+          initialScroll > 0 && start === initialChapter ? clampRatio(initialScroll) : null;
         pendingScrollRef.current =
-          initialChapter && initialChapter !== saved?.ch ? 0 : saved?.scroll || 0;
+          explicitScroll !== null
+            ? explicitScroll
+            : initialChapter && initialChapter !== saved?.ch
+              ? 0
+              : saved?.scroll || 0;
         setChapter(start);
       })
       .catch((cause) => {
@@ -289,7 +350,7 @@ export default function NovelReaderPage() {
     return () => {
       cancelled = true;
     };
-  }, [initialChapter, reloadToken, source]);
+  }, [initialChapter, initialScroll, reloadToken, source]);
 
   useEffect(() => {
     if (!meta || !chapter) return;
@@ -411,6 +472,100 @@ export default function NovelReaderPage() {
       setScrollFraction(pages <= 1 ? 1 : clampRatio(index / (pages - 1)));
     },
     [pageFraction],
+  );
+
+  const applyMarks = useCallback((list: BookmarkMark[]) => {
+    setMarks(list);
+    marksRef.current = list;
+  }, []);
+
+  const currentMarked = marks.some((item) => item.ch === chapter);
+
+  /** 收藏 / 取消当前阅读位置;在线阅读同时写入电脑端。 */
+  const toggleCurrentMark = useCallback(async () => {
+    if (!source || !notesKey || !chapter) return;
+    const existing = marksRef.current.some((item) => item.ch === chapter);
+    const mark: BookmarkMark = {
+      ch: chapter,
+      scroll: clampRatio(currentFraction()),
+      chapter: currentTitle,
+      name: '',
+      ts: Math.floor(Date.now() / 1000),
+    };
+    let list = existing
+      ? removeLocal(notesKey, chapter)
+      : toggleLocal(notesKey, mark);
+    applyMarks(list);
+    if (source.mode === 'online') {
+      const server = existing
+        ? await removeServer(notesKey, chapter)
+        : await addServer(notesKey, mark, source.title);
+      if (server) {
+        list = mergeBookmarks(list, server);
+        replaceLocal(notesKey, list);
+        applyMarks(list);
+      }
+    }
+  }, [applyMarks, chapter, currentFraction, currentTitle, notesKey, source]);
+
+  const saveBookmarkName = useCallback(async () => {
+    if (!source || !notesKey || !renameCh) return;
+    const name = renameName.trim();
+    let list = renameLocal(notesKey, renameCh, name);
+    applyMarks(list);
+    if (source.mode === 'online') {
+      const server = await renameServer(notesKey, renameCh, name);
+      if (server) {
+        list = mergeBookmarks(list, server);
+        replaceLocal(notesKey, list);
+        applyMarks(list);
+      }
+    }
+    setRenameCh(0);
+    setRenameName('');
+  }, [applyMarks, notesKey, renameCh, renameName, source]);
+
+  const deleteBookmark = useCallback(
+    async (ch: number) => {
+      if (!source || !notesKey) return;
+      let list = removeLocal(notesKey, ch);
+      applyMarks(list);
+      if (source.mode === 'online') {
+        const server = await removeServer(notesKey, ch);
+        if (server) {
+          list = mergeBookmarks(list, server);
+          replaceLocal(notesKey, list);
+          applyMarks(list);
+        }
+      }
+      if (renameCh === ch) setRenameCh(0);
+    },
+    [applyMarks, notesKey, renameCh, source],
+  );
+
+  const jumpToMark = useCallback(
+    (mark: BookmarkMark) => {
+      setMarksOpen(false);
+      setChromeVisible(true);
+      const fraction = clampRatio(mark.scroll);
+      if (mark.ch === chapterRef.current) {
+        if (prefsRef.current.mode === 'page') {
+          layoutPages(fraction);
+        } else {
+          const element = scrollRef.current;
+          if (element) {
+            element.scrollTop =
+              fraction * Math.max(0, element.scrollHeight - element.clientHeight);
+            setScrollFraction(fraction);
+            persist(fraction);
+          }
+        }
+        return;
+      }
+      pendingScrollRef.current = fraction;
+      setChapter(mark.ch);
+    },
+    [layoutPages, persist],
   );
 
   // 章节/字号/字体变化后重新分页;图片晚到、字体晚加载、窗口尺寸变化也补算
@@ -763,6 +918,14 @@ export default function NovelReaderPage() {
         <button
           type="button"
           className="icon-btn"
+          aria-label="书签"
+          onClick={() => setMarksOpen(true)}
+        >
+          <Bookmark size={22} fill={currentMarked ? 'currentColor' : 'none'} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
           aria-label="目录"
           onClick={() => setTocOpen(true)}
         >
@@ -882,6 +1045,102 @@ export default function NovelReaderPage() {
               })
             )}
           </div>
+        </div>
+      )}
+
+      {marksOpen && (
+        <div className="reader-sheet" role="dialog" aria-modal="true" aria-label="书签">
+          <header className="reader-sheet__head">
+            <div>
+              <h2>书签</h2>
+              <p>
+                {marks.length} 条 · 在线阅读会自动同步到电脑
+              </p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="关闭书签"
+              onClick={() => setMarksOpen(false)}
+            >
+              <X size={22} />
+            </button>
+          </header>
+          <div className="bookmark-sheet__actions">
+            <button
+              type="button"
+              className="btn btn--primary btn--block"
+              onClick={() => void toggleCurrentMark()}
+            >
+              <Bookmark size={16} fill={currentMarked ? 'currentColor' : 'none'} />
+              {currentMarked ? '取消当前书签' : '收藏当前阅读位置'}
+            </button>
+          </div>
+          <div className="toc-list bookmark-list">
+            {marks.length === 0 ? (
+              <p className="muted toc-empty">还没有书签，点上面的按钮收藏当前位置</p>
+            ) : (
+              marks.map((item) => (
+                <div key={item.ch} className="bookmark-row">
+                  <button
+                    type="button"
+                    className="bookmark-row__main"
+                    onClick={() => jumpToMark(item)}
+                  >
+                    <span className="bookmark-row__title">
+                      {item.name || item.chapter || `第 ${item.ch} 章`}
+                    </span>
+                    <em>
+                      第 {item.ch} 章 · {Math.round(item.scroll * 100)}%
+                    </em>
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn bookmark-row__act"
+                    aria-label="重命名书签"
+                    onClick={() => {
+                      setRenameCh(item.ch);
+                      setRenameName(item.name || '');
+                    }}
+                  >
+                    <Pencil size={16} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn bookmark-row__act"
+                    aria-label="删除书签"
+                    onClick={() => void deleteBookmark(item.ch)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          {renameCh > 0 && (
+            <div className="bookmark-rename">
+              <input
+                className="input"
+                value={renameName}
+                onChange={(event) => setRenameName(event.target.value)}
+                placeholder="给书签起个名字，留空显示章节名"
+                maxLength={80}
+                autoFocus
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    void saveBookmarkName();
+                  }
+                }}
+              />
+              <button type="button" className="btn btn--primary btn--sm" onClick={() => void saveBookmarkName()}>
+                保存
+              </button>
+              <button type="button" className="btn btn--ghost btn--sm" onClick={() => setRenameCh(0)}>
+                取消
+              </button>
+            </div>
+          )}
         </div>
       )}
 

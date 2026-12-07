@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
+  AlignJustify,
   ArrowLeft,
   Bookmark,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   Copy,
@@ -12,6 +14,7 @@ import {
   Minimize2,
   Minus,
   NotebookPen,
+  Pencil,
   Plus,
   Search,
   Settings2,
@@ -35,10 +38,11 @@ import {
   seedLegacyChapters,
   type ReadingProgressRecord,
 } from '../lib/progress';
-import type { ReaderChapter, ReaderMeta } from '../lib/types';
+import type { BookmarkMark, ReaderChapter, ReaderMeta } from '../lib/types';
 
 type ReaderTheme = 'light' | 'green' | 'sepia' | 'dark';
 type ReaderMode = 'file' | 'online' | 'epub';
+type ViewMode = 'scroll' | 'page';
 
 interface ReaderLayout {
   fs: number;
@@ -53,6 +57,7 @@ const READ_KEY = 'novelist_reading_progress';
 const READ_POS_KEY = 'novelist_reading_scroll';
 const READER_ZOOM_KEY = 'novelist_reader_zoom';
 const TTS_RATE_KEY = 'novelist_reader_tts_rate';
+const VIEW_KEY = 'novelist_reader_view';
 const DEFAULT_LAYOUT: ReaderLayout = { fs: 17, lh: 2.05, ff: 'songti', w: 880 };
 const READER_FONTS = [
   { key: 'songti', name: '宋体', css: '"Georgia", "STSong", "SimSun", serif' },
@@ -178,6 +183,7 @@ interface Note {
 
 interface NotesData {
   bookmarks: number[];
+  marks: BookmarkMark[];
   notes: Note[];
 }
 
@@ -216,6 +222,8 @@ export function ReaderPage() {
   const titleParam = (params.get('title') ?? '').trim();
   const mode: ReaderMode = epubUrl ? 'epub' : onlineUrl ? 'online' : 'file';
   const bookKey = epubUrl || onlineUrl || file;
+  const jumpCh = Math.max(0, Number(params.get('ch')) || 0);
+  const jumpScroll = Math.max(0, Math.min(1, Number(params.get('scroll')) || 0));
   const localEpub = mode === 'file' && isEpub(file);
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -231,7 +239,7 @@ export function ReaderPage() {
   const [tocOpen, setTocOpen] = useState(false);
   const [notesOpen, setNotesOpen] = useState(false);
   const [tocQuery, setTocQuery] = useState('');
-  const [notes, setNotes] = useState<NotesData>({ bookmarks: [], notes: [] });
+  const [notes, setNotes] = useState<NotesData>({ bookmarks: [], marks: [], notes: [] });
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteChapter, setNoteChapter] = useState(1);
   const [noteQuote, setNoteQuote] = useState('');
@@ -250,9 +258,22 @@ export function ReaderPage() {
   const [immersive, setImmersive] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [scrollPercent, setScrollPercent] = useState(0);
+  const [viewMode, setViewMode] = useState<ViewMode>(() =>
+    localStorage.getItem(VIEW_KEY) === 'page' ? 'page' : 'scroll',
+  );
+  const [pageIndex, setPageIndex] = useState(0);
+  const [pageCount, setPageCount] = useState(1);
+  const [pageStep, setPageStep] = useState(0);
+  const [renameMark, setRenameMark] = useState<BookmarkMark | null>(null);
+  const [renameText, setRenameText] = useState('');
+  const [renaming, setRenaming] = useState(false);
   const [chapterMap, setChapterMap] = useState<Record<string, number>>({});
   const seq = useRef(0);
   const contentRef = useRef<HTMLElement>(null);
+  const paperRef = useRef<HTMLElement>(null);
+  const pendingFractionRef = useRef<number | null>(null);
+  const prevPageInfoRef = useRef({ index: 0, count: 1 });
+  const lastFlipRef = useRef(0);
   const htmlRef = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const settingsRef = useRef<HTMLDivElement>(null);
@@ -360,13 +381,17 @@ export function ReaderPage() {
   );
 
   const currentFraction = useCallback(() => {
+    if (viewMode === 'page') {
+      if (pageCount > 1) return clampRatio(pageIndex / (pageCount - 1));
+      return clampRatio(scrollFractionRef.current);
+    }
     const root = contentRef.current;
     if (!root) return 0;
     const max = root.scrollHeight - root.clientHeight;
     // 短章节整章都在屏幕里,滚不动也要算读完
     if (max <= 4) return loadedIdxRef.current === idxRef.current ? 1 : 0;
     return clampRatio(root.scrollTop / max);
-  }, []);
+  }, [pageCount, pageIndex, viewMode]);
 
   useEffect(() => {
     if (!bookKey) {
@@ -384,7 +409,7 @@ export function ReaderPage() {
     setMetaHint('');
     setSelBubble(null);
     pendingAnchor.current = null;
-    setNotes({ bookmarks: [], notes: [] });
+    setNotes({ bookmarks: [], marks: [], notes: [] });
     metaRef.current = null;
     loadedIdxRef.current = 0;
     chapterTitleRef.current = '';
@@ -480,6 +505,7 @@ export function ReaderPage() {
         if (cancelled) return;
         const chapterTotal = next.total ?? next.chapters.length;
         let start = shared?.ch || saved || 0;
+        if (jumpCh && next.chapters.some((item) => item.idx === jumpCh)) start = jumpCh;
         if (!next.chapters.some((item) => item.idx === start)) {
           start = next.chapters[0]?.idx ?? 1;
         }
@@ -497,10 +523,13 @@ export function ReaderPage() {
         chapterMapRef.current = chapters;
         setChapterMap(chapters);
         resumeFractionRef.current =
-          shared && shared.ch === start && shared.scroll > 0
-            ? { ch: start, scroll: clampRatio(shared.scroll) }
-            : null;
+          jumpCh && start === jumpCh && jumpScroll > 0
+            ? { ch: start, scroll: clampRatio(jumpScroll) }
+            : shared && shared.ch === start && shared.scroll > 0
+              ? { ch: start, scroll: clampRatio(shared.scroll) }
+              : null;
         scrollFractionRef.current = resumeFractionRef.current?.scroll ?? 0;
+        pendingFractionRef.current = resumeFractionRef.current?.scroll ?? 0;
         setIdx(start);
       } catch (cause) {
         if (!cancelled) setError(cause instanceof Error ? cause.message : '书籍加载失败');
@@ -512,7 +541,7 @@ export function ReaderPage() {
     return () => {
       cancelled = true;
     };
-  }, [bookKey, epubUrl, file, localEpub, mode, onlineUrl, progressKey, titleParam]);
+  }, [bookKey, epubUrl, file, jumpCh, jumpScroll, localEpub, mode, onlineUrl, progressKey, titleParam]);
 
   useEffect(() => {
     if (!meta || !bookKey) return;
@@ -547,6 +576,9 @@ export function ReaderPage() {
         const resume = resumeFractionRef.current;
         const startFraction = resume && resume.ch === idx ? resume.scroll : 0;
         scrollFractionRef.current = startFraction;
+        pendingFractionRef.current = resume && resume.ch === idx ? startFraction : 0;
+        prevPageInfoRef.current = { index: 0, count: 1 };
+        setPageIndex(0);
         queueProgress(idx, startFraction, true);
         try {
           localStorage.setItem(`reader:${bookKey}`, String(idx));
@@ -577,7 +609,11 @@ export function ReaderPage() {
     if (!bookKey) return;
     try {
       const data = await apiGet<NotesData>('/api/notes', { key: bookKey });
-      setNotes({ bookmarks: data.bookmarks ?? [], notes: data.notes ?? [] });
+      setNotes({
+        bookmarks: data.bookmarks ?? [],
+        marks: data.marks ?? [],
+        notes: data.notes ?? [],
+      });
     } catch {
       /* 笔记读取失败不阻塞阅读 */
     }
@@ -619,6 +655,117 @@ export function ReaderPage() {
       setSelBubble(null);
     },
     [go],
+  );
+
+  // 翻页模式:用 CSS 多栏把本章拆成整屏页面,按窗口尺寸 / 字号自适应重排
+  const layoutPages = useCallback(() => {
+    const main = contentRef.current;
+    const paper = paperRef.current;
+    if (viewMode !== 'page' || !main || !paper) return;
+    const style = window.getComputedStyle(main);
+    const padTop = parseFloat(style.paddingTop) || 0;
+    const padBottom = parseFloat(style.paddingBottom) || 0;
+    const height = Math.max(180, main.clientHeight - padTop - padBottom);
+    paper.style.height = `${height}px`;
+    const width = paper.clientWidth;
+    if (width <= 0) return;
+    const gap = 48;
+    paper.style.columnWidth = `${width}px`;
+    paper.style.columnGap = `${gap}px`;
+    const step = width + gap;
+    // scrollWidth = N*width + (N-1)*gap
+    const count = Math.max(1, Math.round((paper.scrollWidth + gap) / step));
+    const prev = prevPageInfoRef.current;
+    const fallback = prev.count > 1 ? prev.index / (prev.count - 1) : 0;
+    const pending = pendingFractionRef.current;
+    const fraction = pending ?? fallback;
+    const target =
+      count > 1 ? Math.min(count - 1, Math.max(0, Math.round(fraction * (count - 1)))) : 0;
+    if (count > 1) pendingFractionRef.current = null;
+    prevPageInfoRef.current = { index: target, count };
+    const current = count > 1 ? target / (count - 1) : clampRatio(fraction);
+    scrollFractionRef.current = current;
+    setScrollPercent(current * 100);
+    setPageStep(step);
+    setPageCount(count);
+    setPageIndex(target);
+  }, [viewMode]);
+
+  const flipPage = useCallback(
+    (delta: number) => {
+      if (viewMode !== 'page') return;
+      const target = pageIndex + delta;
+      if (target < 0) {
+        if (idxRef.current > 1) {
+          resumeFractionRef.current = { ch: idxRef.current - 1, scroll: 1 };
+          pendingFractionRef.current = 1;
+          go(idxRef.current - 1);
+        }
+        return;
+      }
+      if (target >= pageCount) {
+        if (total && idxRef.current < total) {
+          resumeFractionRef.current = { ch: idxRef.current + 1, scroll: 0 };
+          pendingFractionRef.current = 0;
+          go(idxRef.current + 1);
+        }
+        return;
+      }
+      const fraction = pageCount > 1 ? target / (pageCount - 1) : 1;
+      prevPageInfoRef.current = { index: target, count: pageCount };
+      scrollFractionRef.current = fraction;
+      setScrollPercent(fraction * 100);
+      setPageIndex(target);
+      queueProgress(idxRef.current, fraction);
+    },
+    [go, pageCount, pageIndex, queueProgress, total, viewMode],
+  );
+
+  const switchView = useCallback(
+    (next: ViewMode) => {
+      if (next === viewMode) return;
+      const fraction = currentFraction();
+      if (next === 'page') {
+        pendingFractionRef.current = fraction;
+        prevPageInfoRef.current = { index: 0, count: 1 };
+        setViewMode('page');
+      } else {
+        resumeFractionRef.current = { ch: idxRef.current, scroll: fraction };
+        scrollFractionRef.current = fraction;
+        restoredKeyRef.current = '';
+        setViewMode('scroll');
+      }
+    },
+    [currentFraction, viewMode],
+  );
+
+  const jumpToMark = useCallback(
+    (mark: BookmarkMark) => {
+      const scroll = clampRatio(mark.scroll ?? 0);
+      setTocOpen(false);
+      setNotesOpen(false);
+      setSelBubble(null);
+      if (mark.ch === idxRef.current) {
+        if (viewMode === 'page') {
+          pendingFractionRef.current = scroll;
+          layoutPages();
+        } else {
+          const root = contentRef.current;
+          if (root) {
+            const max = root.scrollHeight - root.clientHeight;
+            root.scrollTop = Math.round(max * scroll);
+            scrollFractionRef.current = scroll;
+            setScrollPercent(scroll * 100);
+            queueProgress(mark.ch, scroll, true);
+          }
+        }
+        return;
+      }
+      resumeFractionRef.current = { ch: mark.ch, scroll };
+      pendingFractionRef.current = scroll;
+      setIdx(mark.ch);
+    },
+    [layoutPages, queueProgress, viewMode],
   );
 
   const stopSpeak = useCallback(() => {
@@ -691,8 +838,49 @@ export function ReaderPage() {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(VIEW_KEY, viewMode);
+    } catch {
+      /* 存储不可用 */
+    }
+  }, [viewMode]);
+
+  // 翻页模式下尺寸/字号/行距/章节变化后重新分页
+  useEffect(() => {
+    if (viewMode !== 'page') return;
+    const main = contentRef.current;
+    if (!main) return;
+    const run = () => layoutPages();
+    const timers = [60, 320, 1000].map((ms) => window.setTimeout(run, ms));
+    const observer = new ResizeObserver(() => layoutPages());
+    observer.observe(main);
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      observer.disconnect();
+    };
+  }, [chapter?.html, chapter?.text, idx, layout, layoutPages, loadedIdx, viewMode, zoom]);
+
+  // 翻页模式下滚轮翻页
+  useEffect(() => {
+    if (viewMode !== 'page') return;
+    const main = contentRef.current;
+    if (!main) return;
+    const onWheel = (event: WheelEvent) => {
+      if (Math.abs(event.deltaY) < 4) return;
+      event.preventDefault();
+      const now = Date.now();
+      if (now - lastFlipRef.current < 220) return;
+      lastFlipRef.current = now;
+      flipPage(event.deltaY > 0 ? 1 : -1);
+    };
+    main.addEventListener('wheel', onWheel, { passive: false });
+    return () => main.removeEventListener('wheel', onWheel);
+  }, [flipPage, viewMode]);
+
   const handleScroll = useCallback(() => {
     setSelBubble(null);
+    if (viewMode === 'page') return;
     const root = contentRef.current;
     if (!root) return;
     const max = root.scrollHeight - root.clientHeight;
@@ -707,7 +895,7 @@ export function ReaderPage() {
       persistScroll(idxRef.current, root.scrollTop);
       queueProgress(idxRef.current, currentFraction());
     }, 250);
-  }, [currentFraction, persistScroll, queueProgress]);
+  }, [currentFraction, persistScroll, queueProgress, viewMode]);
 
   useEffect(() => {
     return () => {
@@ -800,24 +988,34 @@ export function ReaderPage() {
       }
       if (event.key === 'ArrowLeft') {
         event.preventDefault();
-        go(idx - 1);
+        if (viewMode === 'page') flipPage(-1);
+        else go(idx - 1);
       } else if (event.key === 'ArrowRight') {
         event.preventDefault();
-        go(idx + 1);
+        if (viewMode === 'page') flipPage(1);
+        else go(idx + 1);
       } else if (event.key === 'PageDown' || (event.key === ' ' && (!event.shiftKey || tag !== 'BUTTON'))) {
         if (event.key === ' ' && tag === 'BUTTON') return;
         event.preventDefault();
-        const root = contentRef.current;
-        if (root) {
-          root.scrollBy({
-            top: root.clientHeight * 0.85 * (event.shiftKey ? -1 : 1),
-            behavior: 'smooth',
-          });
+        if (viewMode === 'page') {
+          flipPage(event.shiftKey ? -1 : 1);
+        } else {
+          const root = contentRef.current;
+          if (root) {
+            root.scrollBy({
+              top: root.clientHeight * 0.85 * (event.shiftKey ? -1 : 1),
+              behavior: 'smooth',
+            });
+          }
         }
       } else if (event.key === 'PageUp') {
         event.preventDefault();
-        const root = contentRef.current;
-        if (root) root.scrollBy({ top: -root.clientHeight * 0.85, behavior: 'smooth' });
+        if (viewMode === 'page') {
+          flipPage(-1);
+        } else {
+          const root = contentRef.current;
+          if (root) root.scrollBy({ top: -root.clientHeight * 0.85, behavior: 'smooth' });
+        }
       } else if (event.key === 'f' || event.key === 'F') {
         toggleFullscreen();
       } else if (event.key === 't' || event.key === 'T') {
@@ -839,6 +1037,7 @@ export function ReaderPage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [
+    flipPage,
     go,
     idx,
     immersive,
@@ -848,11 +1047,13 @@ export function ReaderPage() {
     tocOpen,
     toggleFullscreen,
     toggleSpeak,
+    viewMode,
     zoomImage,
   ]);
 
   useEffect(() => {
     if (loadedIdx !== idx || !bookKey) return;
+    if (viewMode === 'page') return;
     const root = contentRef.current;
     if (!root) return;
     const token = `${bookKey}\u0000${idx}`;
@@ -893,7 +1094,7 @@ export function ReaderPage() {
       window.clearTimeout(timer);
       suppressSaveRef.current = false;
     };
-  }, [bookKey, chapter?.html, chapter?.text, idx, loadedIdx, queueProgress]);
+  }, [bookKey, chapter?.html, chapter?.text, idx, loadedIdx, queueProgress, viewMode]);
 
   // EPUB 章节 HTML 注入后的增强:插图放大、脚注锚点、跨章节链接
   useEffect(() => {
@@ -1012,20 +1213,38 @@ export function ReaderPage() {
     meta?.title?.replace(/\.(txt|epub)$/i, '').replace(/\[[^\]]*\]$/, '') ||
     titleParam ||
     (mode === 'file' ? file : mode === 'epub' ? 'EPUB 在线阅读' : '在线阅读');
-  const bookmarked = notes.bookmarks.includes(idx);
-  const noteCount = notes.bookmarks.length + notes.notes.length;
+  const bookmarked =
+    notes.marks.some((mark) => mark.ch === idx) || notes.bookmarks.includes(idx);
+  const noteCount = Math.max(notes.marks.length, notes.bookmarks.length) + notes.notes.length;
+
+  const bookmarkList: BookmarkMark[] = notes.marks.length
+    ? notes.marks
+    : notes.bookmarks.map((ch) => ({ ch }));
 
   const toggleBookmark = async () => {
     if (!bookKey) return;
     try {
-      const data = await apiPost<{ bookmarks: number[]; bookmarked: boolean }>('/api/notes', {
-        key: bookKey,
-        action: 'bookmark_toggle',
-        ch: idx,
-      });
-      setNotes((prev) => ({ ...prev, bookmarks: data.bookmarks ?? [] }));
+      const data = await apiPost<{ bookmarks: number[]; marks: BookmarkMark[]; bookmarked: boolean }>(
+        '/api/notes',
+        {
+          key: bookKey,
+          action: 'bookmark_toggle',
+          ch: idx,
+          scroll: currentFraction(),
+          chapter: chapterTitleRef.current,
+          book: title,
+          mode,
+        },
+      );
+      setNotes((prev) => ({
+        ...prev,
+        bookmarks: data.bookmarks ?? [],
+        marks: data.marks ?? [],
+      }));
       toast(
-        data.bookmarked ? `已添加书签：第 ${idx} 章` : `已取消书签：第 ${idx} 章`,
+        data.bookmarked
+          ? `已添加书签：${chapterTitleRef.current || `第 ${idx} 章`}`
+          : `已取消书签：${chapterTitleRef.current || `第 ${idx} 章`}`,
         'success',
       );
     } catch (cause) {
@@ -1036,15 +1255,43 @@ export function ReaderPage() {
   const removeBookmark = async (ch: number) => {
     if (!bookKey) return;
     try {
-      const data = await apiPost<{ bookmarks: number[] }>('/api/notes', {
+      const data = await apiPost<{ bookmarks: number[]; marks: BookmarkMark[] }>('/api/notes', {
         key: bookKey,
-        action: 'bookmark_toggle',
+        action: 'bookmark_del',
         ch,
       });
-      setNotes((prev) => ({ ...prev, bookmarks: data.bookmarks ?? [] }));
+      setNotes((prev) => ({
+        ...prev,
+        bookmarks: data.bookmarks ?? [],
+        marks: data.marks ?? [],
+      }));
       toast('已移除书签', 'success');
     } catch (cause) {
       toast(cause instanceof Error ? cause.message : '操作失败', 'error');
+    }
+  };
+
+  const saveRename = async () => {
+    if (!bookKey || !renameMark) return;
+    setRenaming(true);
+    try {
+      const data = await apiPost<{ bookmarks: number[]; marks: BookmarkMark[] }>('/api/notes', {
+        key: bookKey,
+        action: 'bookmark_rename',
+        ch: renameMark.ch,
+        name: renameText.trim(),
+      });
+      setNotes((prev) => ({
+        ...prev,
+        bookmarks: data.bookmarks ?? [],
+        marks: data.marks ?? [],
+      }));
+      setRenameMark(null);
+      toast('书签名称已更新', 'success');
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '改名失败', 'error');
+    } finally {
+      setRenaming(false);
     }
   };
 
@@ -1185,7 +1432,9 @@ export function ReaderPage() {
   return (
     <div
       ref={rootRef}
-      className={`reader reader--${theme}${immersive ? ' reader--immersive' : ''}`}
+      className={`reader reader--${theme}${viewMode === 'page' ? ' reader--page' : ''}${
+        immersive ? ' reader--immersive' : ''
+      }`}
       style={readerStyle}
     >      <header className="reader__bar">
         <button type="button" className="btn btn--ghost btn--sm" onClick={() => navigate(-1)}>
@@ -1242,6 +1491,29 @@ export function ReaderPage() {
           >
             <Bookmark size={15} fill={bookmarked ? 'currentColor' : 'none'} />
           </button>
+          <div className="segmented reader__viewmode" role="group" aria-label="阅读模式">
+            <button
+              type="button"
+              className={viewMode === 'scroll' ? 'is-on' : ''}
+              onClick={() => switchView('scroll')}
+              title="上下滚动阅读"
+            >
+              <AlignJustify size={13} />
+              滚动
+            </button>
+            <button
+              type="button"
+              className={viewMode === 'page' ? 'is-on' : ''}
+              onClick={() => {
+                switchView('page');
+                window.setTimeout(() => layoutPages(), 80);
+              }}
+              title="整屏翻页阅读"
+            >
+              <BookOpen size={13} />
+              翻页
+            </button>
+          </div>
           <div className="segmented reader__theme" role="group" aria-label="阅读主题">
             <button type="button" className={theme === 'light' ? 'is-on' : ''} onClick={() => setTheme('light')}>
               纸白
@@ -1501,38 +1773,61 @@ export function ReaderPage() {
               </button>
             </div>
             <div className="reader__toc-list reader__notes-list">
-              {notes.bookmarks.length ? (
+              {bookmarkList.length ? (
                 <>
-                  <div className="reader__notes-group">书签 · {notes.bookmarks.length}</div>
-                  {notes.bookmarks.map((ch) => {
-                    const chapterTitle =
-                      meta?.chapters.find((item) => item.idx === ch)?.title || `第 ${ch} 章`;
-                    return (
-                      <div
-                        key={`bookmark-${ch}`}
-                        className={`reader__bookmark-row${ch === idx ? ' is-current' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="reader__bookmark-main"
-                          onClick={() => jumpTo(ch)}
-                          title={chapterTitle}
+                  <div className="reader__notes-group">
+                    书签 · {Math.max(notes.marks.length, notes.bookmarks.length)}
+                  </div>
+                  {bookmarkList.map(
+                    (mark) => {
+                      const chapterTitle =
+                        meta?.chapters.find((item) => item.idx === mark.ch)?.title ||
+                        `第 ${mark.ch} 章`;
+                      const percent = Math.round((mark.scroll ?? 0) * 100);
+                      return (
+                        <div
+                          key={`bookmark-${mark.ch}`}
+                          className={`reader__bookmark-row${mark.ch === idx ? ' is-current' : ''}`}
                         >
-                          <Bookmark size={13} fill="currentColor" />
-                          <span>{chapterTitle}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="reader__note-del"
-                          onClick={() => void removeBookmark(ch)}
-                          title="移除书签"
-                          aria-label="移除书签"
-                        >
-                          <Trash2 size={13} />
-                        </button>
-                      </div>
-                    );
-                  })}
+                          <button
+                            type="button"
+                            className="reader__bookmark-main"
+                            onClick={() => jumpToMark(mark)}
+                            title={mark.name || chapterTitle}
+                          >
+                            <Bookmark size={13} fill="currentColor" />
+                            <span className="reader__bookmark-label">
+                              {mark.name || chapterTitle}
+                              {mark.scroll ? (
+                                <em className="reader__bookmark-pct">{percent}%</em>
+                              ) : null}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            className="reader__note-del"
+                            onClick={() => {
+                              setRenameMark(mark);
+                              setRenameText(mark.name || '');
+                            }}
+                            title="重命名书签"
+                            aria-label="重命名书签"
+                          >
+                            <Pencil size={13} />
+                          </button>
+                          <button
+                            type="button"
+                            className="reader__note-del"
+                            onClick={() => void removeBookmark(mark.ch)}
+                            title="移除书签"
+                            aria-label="移除书签"
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        </div>
+                      );
+                    },
+                  )}
                 </>
               ) : null}
 
@@ -1578,7 +1873,7 @@ export function ReaderPage() {
                 </>
               ) : null}
 
-              {!notes.bookmarks.length && !notes.notes.length ? (
+              {!notes.marks.length && !notes.bookmarks.length && !notes.notes.length ? (
                 <div className="reader__toc-empty">
                   暂无书签与笔记
                   <br />
@@ -1602,8 +1897,15 @@ export function ReaderPage() {
           style={{ zoom } as CSSProperties}
         >
           <article
+            ref={paperRef}
             className="reader__paper"
-            style={{ fontSize: `${layout.fs}px`, lineHeight: layout.lh, fontFamily: 'var(--reader-font)' }}
+            style={{
+              fontSize: `${layout.fs}px`,
+              lineHeight: layout.lh,
+              fontFamily: 'var(--reader-font)',
+              transform:
+                viewMode === 'page' ? `translateX(-${pageIndex * pageStep}px)` : undefined,
+            }}
             onMouseUp={captureSelection}
             onTouchEnd={captureSelection}
             onKeyUp={captureSelection}
@@ -1636,20 +1938,64 @@ export function ReaderPage() {
           </article>
 
           <div className="reader__nav">
-            <button type="button" className="btn btn--ghost" onClick={() => go(idx - 1)} disabled={idx <= 1}>
-              <ChevronLeft size={16} />
-              上一章
-            </button>
-            <span
-              className="reader__count"
-              title="总进度只统计从第 1 章起连续读过的部分，跳读不计入"
-            >
-              {idx} / {total || '—'} · 总进度 {percent}%
-            </span>
-            <button type="button" className="btn btn--ghost" onClick={() => go(idx + 1)} disabled={!total || idx >= total}>
-              下一章
-              <ChevronRight size={16} />
-            </button>
+            {viewMode === 'page' ? (
+              <>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => go(idx - 1)}
+                  disabled={idx <= 1}
+                >
+                  <ChevronLeft size={16} />
+                  上一章
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => flipPage(-1)}
+                  disabled={idx <= 1 && pageIndex <= 0}
+                >
+                  上一页
+                </button>
+                <span className="reader__count" title="翻页模式:滚轮 / 左右方向键也可翻页">
+                  {idx} / {total || '—'} 章 · {pageIndex + 1} / {pageCount} 页 · 总进度 {percent}%
+                </span>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => flipPage(1)}
+                  disabled={(!total || idx >= total) && pageIndex >= pageCount - 1}
+                >
+                  下一页
+                </button>
+                <button
+                  type="button"
+                  className="btn btn--ghost btn--sm"
+                  onClick={() => go(idx + 1)}
+                  disabled={!total || idx >= total}
+                >
+                  下一章
+                  <ChevronRight size={16} />
+                </button>
+              </>
+            ) : (
+              <>
+                <button type="button" className="btn btn--ghost" onClick={() => go(idx - 1)} disabled={idx <= 1}>
+                  <ChevronLeft size={16} />
+                  上一章
+                </button>
+                <span
+                  className="reader__count"
+                  title="总进度只统计从第 1 章起连续读过的部分，跳读不计入"
+                >
+                  {idx} / {total || '—'} · 总进度 {percent}%
+                </span>
+                <button type="button" className="btn btn--ghost" onClick={() => go(idx + 1)} disabled={!total || idx >= total}>
+                  下一章
+                  <ChevronRight size={16} />
+                </button>
+              </>
+            )}
           </div>
         </main>
       </div>
@@ -1709,6 +2055,45 @@ export function ReaderPage() {
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
                 event.preventDefault();
                 void saveNote();
+              }
+            }}
+          />
+        </div>
+      </Modal>
+
+      <Modal
+        title="重命名书签"
+        open={Boolean(renameMark)}
+        onClose={() => setRenameMark(null)}
+        width={420}
+        footer={
+          <>
+            <button type="button" className="btn btn--ghost" onClick={() => setRenameMark(null)}>
+              取消
+            </button>
+            <button type="button" className="btn" disabled={renaming} onClick={() => void saveRename()}>
+              {renaming ? '保存中…' : '保存'}
+            </button>
+          </>
+        }
+      >
+        <div className="reader__note-form">
+          <div className="reader__note-form-meta">
+            {renameMark
+              ? `第 ${renameMark.ch} 章${renameMark.scroll ? ` · ${Math.round(renameMark.scroll * 100)}%` : ''}`
+              : ''}
+          </div>
+          <input
+            className="input"
+            value={renameText}
+            onChange={(event) => setRenameText(event.target.value)}
+            placeholder="给书签起个名字，留空则显示章节名"
+            maxLength={80}
+            autoFocus
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                void saveRename();
               }
             }}
           />
