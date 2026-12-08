@@ -1,6 +1,6 @@
 {
   "name": "@novelcrawler/desktop",
-  "version": "1.7.21-dev.1",
+  "version": "1.7.21",
   "private": true,
   "description": "NovelCrawler Electron 桌面壳（仅本地调试，发布物是 C# 宿主）",
   "main": "main.js",
