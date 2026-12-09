@@ -206,3 +206,21 @@ export async function fetchEpubFile(url: string, fileName: string): Promise<File
   const buffer = bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer;
   return new File([buffer], fileName, { type: 'application/epub+zip' });
 }
+
+/** 把下载/打开失败翻译成一句人话：源站 5xx、地址失效、断网分别给不同提示。 */
+export function describeOpdsError(cause: unknown): string {
+  const raw = cause instanceof Error ? cause.message : String(cause ?? '');
+  if (/\(5\d\d\)|HTTP 5\d\d|Internal Server Error/i.test(raw)) {
+    return '轻小说源暂时不可用（站点 5xx），稍后重试或换个榜单';
+  }
+  if (/\(404\)|HTTP 404/.test(raw)) return '这本书的下载地址已失效，换一本试试';
+  if (/Failed to fetch|NetworkError|Load failed|net::ERR/i.test(raw)) {
+    return '网络不通，检查手机网络后重试';
+  }
+  const text = raw
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&[a-z]+;/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? text.slice(0, 120) : '操作失败，请重试';
+}

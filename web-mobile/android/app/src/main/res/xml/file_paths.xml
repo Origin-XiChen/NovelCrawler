@@ -2,4 +2,7 @@
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
     <external-path name="my_images" path="." />
     <cache-path name="my_cache_images" path="." />
+    <!-- 后台下载目录（含应用更新 APK）：FileProvider 需要能映射到这里 -->
+    <files-path name="downloads" path="downloads/" />
+    <cache-path name="downloads_cache" path="downloads/" />
 </paths>

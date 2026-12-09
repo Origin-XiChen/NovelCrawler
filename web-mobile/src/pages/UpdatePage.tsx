@@ -2,10 +2,13 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Check, ChevronUp, Download, Loader2, RefreshCw, X } from 'lucide-react';
 import { Markdown } from '../lib/markdown';
+import { downloadToPath } from '../lib/background-download';
 import {
+  APK_INSTALL_AVAILABLE,
   currentAppVersion,
   fetchLatestApk,
   formatSpeed,
+  installApk,
   IS_NATIVE,
   openApkDownload,
   probeApkChannels,
@@ -38,6 +41,7 @@ export default function UpdatePage() {
   const [selected, setSelected] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [opening, setOpening] = useState(false);
+  const [hint, setHint] = useState('');
   const alive = useRef(true);
 
   const check = useCallback(async () => {
@@ -100,10 +104,44 @@ export default function UpdatePage() {
   const startDownload = async () => {
     if (!picked) return;
     setOpening(true);
+    setHint('');
+    setError('');
     try {
-      await openApkDownload(picked.url);
-    } catch {
-      window.open(picked.url, '_blank', 'noopener');
+      if (APK_INSTALL_AVAILABLE) {
+        // 原生：先下载到 App 私有目录，再交给系统安装器。
+        // 直接在 WebView 里打开 APK 链接只会用内置浏览器下载、装不上。
+        const version = (update?.version || 'latest').replace(/[^\w.-]/g, '');
+        setHint('正在下载安装包…');
+        const { path } = await downloadToPath(
+          {
+            url: picked.url,
+            fileName: `NovelCrawler-${version}.apk`,
+            title: '应用更新',
+          },
+          (progress) => {
+            if (progress.total > 0) {
+              const percent = Math.min(99, Math.round((progress.received / progress.total) * 100));
+              setHint(`正在下载安装包… ${percent}%`);
+            } else if (progress.received > 0) {
+              setHint(`正在下载安装包… ${(progress.received / 1048576).toFixed(1)} MB`);
+            }
+          },
+        );
+        setHint('正在打开系统安装器…');
+        const result = await installApk(path);
+        if (result.ok) {
+          setHint('已交给系统安装器，按提示完成安装');
+        } else if (result.needPermission) {
+          setHint('请在设置里允许本应用「安装未知应用」，返回后再点一次下载');
+        } else {
+          setHint('没能打开安装器，请到文件管理器手动安装');
+        }
+      } else {
+        await openApkDownload(picked.url);
+      }
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '下载失败');
+      setHint('');
     } finally {
       setOpening(false);
     }
@@ -205,6 +243,7 @@ export default function UpdatePage() {
                 下载安装 v{update.version}
               </button>
             )}
+            {hint && <div className="update-hint">{hint}</div>}
           </section>
         </>
       )}

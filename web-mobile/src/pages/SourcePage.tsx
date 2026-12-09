@@ -20,6 +20,7 @@ import SkeletonList from '../components/SkeletonList';
 import { importLocalFile } from '../lib/offline/localImport';
 import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrary';
 import {
+  describeOpdsError,
   fetchCatalog,
   fetchEpubFile,
   opdsBaseHost,
@@ -202,7 +203,7 @@ export default function SourcePage() {
           phase: 'error',
           received: 0,
           total: 0,
-          error: cause instanceof Error ? cause.message : '下载失败',
+          error: describeOpdsError(cause),
         },
       }));
     }
@@ -224,7 +225,7 @@ export default function SourcePage() {
       announceLibraryChange();
       navigate(`/local/read/${encodeURIComponent(book.id)}`);
     } catch (cause) {
-      setReadError(cause instanceof Error ? cause.message : '在线阅读打开失败');
+      setReadError(describeOpdsError(cause));
       setReadingKey('');
     }
   };

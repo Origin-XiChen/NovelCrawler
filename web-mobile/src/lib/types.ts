@@ -136,3 +136,49 @@ export interface PairPayload {
   /** 二维码携带的内建 sshd 密码(仅内建服务端才有,扫码即用) */
   sshPassword?: string;
 }
+
+/** 推荐页:网文（书源首页栏目）/ 轻小说（OPDS 榜单） */
+export interface RecommendItem {
+  title: string;
+  url: string;
+  source: string;
+  base?: string;
+  cover?: string;
+  genre?: string;
+  epub?: string;
+  href?: string;
+  desc?: string;
+  category?: string;
+  list?: string;
+}
+
+export interface RecommendGenre {
+  key: string;
+  name: string;
+  count: number;
+}
+
+export interface RecommendSourceReport {
+  name: string;
+  ok: boolean;
+  count: number;
+  error?: string;
+}
+
+export interface RecommendWebState {
+  running: boolean;
+  items: RecommendItem[];
+  sources: RecommendSourceReport[];
+  genres: RecommendGenre[];
+  updated?: number;
+  error?: string;
+}
+
+export interface RecommendLightState {
+  key: string;
+  running: boolean;
+  items: RecommendItem[];
+  lists: { key: string; name: string }[];
+  updated?: number;
+  error?: string;
+}

@@ -381,15 +381,14 @@ export default function HomePage() {
             <button
               type="button"
               className="text-btn"
-              disabled={discoverRunning}
-              onClick={() => void loadDiscover(true)}
+              onClick={() => navigate('/recommend')}
             >
-              {discoverRunning ? '抓取中…' : '换一批'}
+              去推荐
             </button>
           </div>
           {serverNotice ? <p className="server-notice">{serverNotice}</p> : null}
           <div className="server-discover-strip">
-            {discover.slice(0, 10).map((book) => (
+            {discover.slice(0, 6).map((book) => (
               <div className="server-discover-card" key={`${book.url}-${book.source}`}>
                 <ServerCover
                   title={book.title}

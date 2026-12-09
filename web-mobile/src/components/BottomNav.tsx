@@ -1,8 +1,9 @@
-import { House, LibraryBig, Server, UserRound } from 'lucide-react';
+import { Compass, House, LibraryBig, Server, UserRound } from 'lucide-react';
 import { NavLink } from 'react-router-dom';
 
 const items = [
   { to: '/home', label: '首页', icon: House },
+  { to: '/recommend', label: '推荐', icon: Compass },
   { to: '/shelf', label: '书架', icon: LibraryBig },
   { to: '/library', label: '电脑', icon: Server },
   { to: '/settings', label: '我的', icon: UserRound },

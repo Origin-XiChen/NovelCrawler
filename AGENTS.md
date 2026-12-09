@@ -133,7 +133,9 @@ gh release upload vX.Y.Z <apk>#NovelCrawler-Mobile-X.Y.Z.apk --clobber
 
 ```bash
 # 桌面/安卓构建
-export JAVA_HOME="C:/Program Files/Android/openjdk/jdk-21.0.8"   # jdk-24 会让 Gradle 8.11 报 major version 68
+export JAVA_HOME="C:/Program Files/Java/jdk-21"   # 必须正好 21：Capacitor 的 source/target 是 21
+# 本机现装的 jdk-17 / jdk-24 都不能打 APK：17 报「无效的源发行版：21」，24 被 Gradle 8.11 拒绝
+# CI 的 android job 用 setup-java 21；本机要出 APK 需先装 Temurin 21（或让 CI 出包）
 export ANDROID_HOME="C:/Users/XiChen/AppData/Local/Android/Sdk"  # 缺了报 SDK location not found
 
 # 前端构建（报 “esbuild ... Access is denied” 时必读）

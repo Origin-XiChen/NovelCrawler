@@ -5034,7 +5034,7 @@ a {
   padding: 0 6px;
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 8px;
-  background: var(--surface, #fff);
+  background: var(--surface-1);
   color: var(--text-2, #475569);
   font-size: 13px;
   cursor: pointer;
@@ -5047,7 +5047,7 @@ a {
 .pager__num.is-on {
   background: var(--primary, #2563eb);
   border-color: var(--primary, #2563eb);
-  color: #fff;
+  color: var(--on-brand);
   font-weight: 600;
 }
 .pager__total {
@@ -5269,7 +5269,7 @@ a {
   padding: 8px;
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 10px;
-  background: var(--surface, #fff);
+  background: var(--surface-1);
   transition: border-color .15s ease, transform .15s ease;
 }
 .discover-card:hover {
@@ -5347,7 +5347,7 @@ a {
   padding: 0 14px;
   border: 1px solid var(--border, #e2e8f0);
   border-radius: 999px;
-  background: var(--surface, #fff);
+  background: var(--surface-1);
   color: var(--text-2, #475569);
   font-size: 13px;
   font-weight: 600;
@@ -5363,7 +5363,7 @@ a {
 .rec-tab.is-on {
   border-color: var(--primary, #2563eb);
   background: var(--primary, #2563eb);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .rec-filters {
@@ -5395,7 +5395,7 @@ a {
 
 .rec-filter.is-on {
   background: var(--primary, #2563eb);
-  color: #fff;
+  color: var(--on-brand);
 }
 
 .rec-filter__count {
@@ -5409,7 +5409,7 @@ a {
 }
 
 .rec-filter.is-on .rec-filter__count {
-  background: rgba(255, 255, 255, .25);
+  background: color-mix(in srgb, var(--on-brand) 24%, transparent);
 }
 
 .rec-grid {

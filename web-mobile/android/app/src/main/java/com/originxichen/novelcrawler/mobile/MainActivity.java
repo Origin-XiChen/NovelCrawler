@@ -12,6 +12,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(PinnedHttpsPlugin.class);
         registerPlugin(SshTunnelPlugin.class);
         registerPlugin(BackgroundDownloadPlugin.class);
+        registerPlugin(ApkInstallerPlugin.class);
         registerPlugin(VolumeKeysPlugin.class);
         registerPlugin(SystemBarsPlugin.class);
         super.onCreate(savedInstanceState);

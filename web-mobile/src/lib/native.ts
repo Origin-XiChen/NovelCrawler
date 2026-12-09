@@ -1,6 +1,6 @@
 import { App } from '@capacitor/app';
 import { Browser } from '@capacitor/browser';
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 
 export const IS_NATIVE = Capacitor.isNativePlatform();
 
@@ -134,6 +134,27 @@ export async function fetchLatestApk(includePrerelease = false): Promise<ApkUpda
 
 export async function openApkDownload(url: string): Promise<void> {
   await Browser.open({ url });
+}
+
+/* ------------------------------ 安装 APK ------------------------------ */
+
+interface NativeApkInstaller {
+  install(options: { path: string }): Promise<{ ok: boolean; needPermission?: boolean }>;
+}
+
+const ApkInstaller = registerPlugin<NativeApkInstaller>('ApkInstaller');
+
+/** 原生安装器可用时，下载完可以直接拉起系统安装界面（否则退回浏览器下载）。 */
+export const APK_INSTALL_AVAILABLE = (() => {
+  try {
+    return Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('ApkInstaller');
+  } catch {
+    return false;
+  }
+})();
+
+export function installApk(path: string): Promise<{ ok: boolean; needPermission?: boolean }> {
+  return ApkInstaller.install({ path });
 }
 
 /* ------------------------------ 下载通道(镜像) ------------------------------ */

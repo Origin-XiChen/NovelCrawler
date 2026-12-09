@@ -19,6 +19,7 @@ import ConnectPage from './pages/ConnectPage';
 import HomePage from './pages/HomePage';
 import LibraryPage from './pages/LibraryPage';
 import NovelReaderPage from './pages/NovelReaderPage';
+import RecommendPage from './pages/RecommendPage';
 import SettingsPage from './pages/SettingsPage';
 import ShelfPage from './pages/ShelfPage';
 import SourcePage from './pages/SourcePage';
@@ -171,6 +172,7 @@ export default function App() {
         <Route path="/" element={<RootRedirect />} />
         <Route path="/connect" element={<ConnectPage />} />
         <Route path="/home" element={<Shell><HomePage /></Shell>} />
+        <Route path="/recommend" element={<Shell><RecommendPage /></Shell>} />
         <Route path="/shelf" element={<Shell><ShelfPage /></Shell>} />
         {/* 电脑/我的在离线时也能进:页面自己给出"未连接"状态,不能把人踢到全屏连接页 */}
         <Route path="/library" element={<Shell><LibraryPage /></Shell>} />

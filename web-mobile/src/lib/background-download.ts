@@ -138,8 +138,54 @@ export function downloadInBackground(
   });
 }
 
-export async function listBackgroundDownloads(): Promise<BackgroundDownloadState[]> {
-  if (!BACKGROUND_DOWNLOAD_AVAILABLE) return [];
+/**
+ * 下载到本地但不读回内存，返回落盘路径（应用更新 APK 用）。
+ * 与 downloadInBackground 共用同一队列和原生服务。
+ */
+export async function downloadToPath(
+  options: {
+    url: string;
+    fileName: string;
+    title: string;
+    headers?: Record<string, string>;
+    pinned?: boolean;
+  },
+  onProgress?: (progress: BackgroundDownloadProgress) => void,
+): Promise<{ id: string; path: string }> {
+  return enqueue(async () => {
+    active += 1;
+    try {
+      const ticket = await Native.download(options);
+      for (;;) {
+        let state: BackgroundDownloadState;
+        try {
+          state = await Native.status({ id: ticket.id });
+        } catch (cause) {
+          throw new Error(cause instanceof Error ? cause.message : '下载状态丢失');
+        }
+        onProgress?.({
+          received: Number(state.received) || 0,
+          total: Number(state.total) || 0,
+          state: state.state,
+        });
+        if (state.state === 'done') {
+          if (!state.path) throw new Error('下载完成但文件路径为空');
+          return { id: ticket.id, path: state.path };
+        }
+        if (state.state === 'error' || state.state === 'cancelled') {
+          throw new Error(
+            state.error || (state.state === 'cancelled' ? '下载已取消' : '下载失败'),
+          );
+        }
+        await sleep(1000);
+      }
+    } finally {
+      active = Math.max(0, active - 1);
+    }
+  });
+}
+
+export async function listBackgroundDownloads(): Promise<BackgroundDownloadState[]> {  if (!BACKGROUND_DOWNLOAD_AVAILABLE) return [];
   try {
     const { items } = await Native.list();
     return items;
