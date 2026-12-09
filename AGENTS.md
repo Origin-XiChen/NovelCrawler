@@ -189,6 +189,42 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.23 — 2026-12-09
+- 状态：已发布（正式版，用户拍板跳过 Dev 直发）。CI success（windows 10m10s + android 2m1s 双 job），四产物齐全（`latest.yml` 356B + Setup 130,165,248B + blockmap 135,905B + Mobile APK 6,643,441B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.23，作者 `Origin-XiChen`
+- 新增：本地 TXT 导入三级分章（`【章节】`标记 → 通用标题（第N章/回/卷、Chapter N、序章/番外等，带误判过滤）→ 无标题按 9000 字在段落边界分段），单章超 14000 字二次切开并标（1/n）；TXT 详情页新增「重新分章」（用保留的原文件重跑解析，旧进度按章节标题映射到新目录）；阅读设置新增「翻页动画」三档（平移 / 翻书 3D / 无）
+- 修复：翻页右边缘漏出下一页文字（分页宽度改用 `getBoundingClientRect` 小数并用实测列距 `scrollWidth/pages` 作平移步长，消除列宽取整的累积错位）；章节加载无超时导致断网/电脑睡眠时一直转圈（加 15s 超时与重试，翻页动画中忽略连点）；去掉翻页轨道 `will-change`、窗口加 `contain: paint`，避免几十屏宽多栏轨道合成超大纹理导致低端机卡死；重排时禁用过渡并跳过无变化的 transform
+- 风险遗留：按用户要求直接发正式版、未逐项真机验证（翻书动画、重新分章、15s 超时、低端机渲染）；分章规则对特殊排版的 TXT 仍可能误判，可用「重新分章」重跑
+
+### 1.7.22 — 2026-12-09
+- 状态：已发布（正式版）。CI success（windows+android 双 job），四产物齐全（`latest.yml` 356B + Setup 130,150,912B + blockmap 135,190B + Mobile APK 6,641,623B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.22，作者 `Origin-XiChen`
+- 新增：手机端「推荐」页与底栏入口（网文按书源题材筛选、轻小说接 OPDS 十种榜单，可加入电脑书架或导入本地阅读）；手机端应用更新改为原生下载后调系统安装器（新增 `ApkInstallerPlugin`、`REQUEST_INSTALL_PACKAGES` 与 `FileProvider` 路径，缺安装授权时跳设置页）；桌面推荐/分页样式改用 `--surface-1` / `--on-brand`，修复暗色模式白卡片与选中态对比度
+- 修复：OPDS 下载失败按源站 5xx / 404 / 断网给不同提示（`opds.wol.moe` 的 epub 接口当前 500 属站点故障）
+- 风险遗留：推荐数据依赖书源首页栏目与 OPDS 源站结构，源站改版会失效；应用内安装需系统「安装未知应用」授权，真机授权流程未在本文件留下验证记录
+
+### 1.7.21 — 2026-12-08
+- 状态：已发布（正式版）。CI success（windows+android 双 job），四产物齐全（`latest.yml` 356B + Setup 130,183,168B + blockmap 137,049B + Mobile APK 6,638,379B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.21，作者 `Origin-XiChen`
+- 新增：推荐页（网文分类 / 轻小说 OPDS 榜单）、阅读器滚动翻页双模式、书架搜索分页、书签百分比与改名删除，由 dev.1 转正；后端接口由 C# 实现（`/api/recommend_web`、`/api/recommend_light`、`/api/discover`、`/api/bookmarks_all`），运行期不依赖 Python
+- 修复：无（手机端连接状态与更新通道测速沿用 1.7.20 修复）
+- 风险遗留：转正以用户确认为准，未逐项收集真机验证结论
+
+### 1.7.21-dev.1 — 2026-12-07
+- 状态：Dev 预发布（CI success，windows+android 双 job 通过，四产物齐全：`latest.yml` 374B + Setup 130,170,880B + blockmap 136,583B + Mobile APK 6,638,422B，APK 文件名版本与 tag 一致）；`--prerelease` 已置，latest 仍指向 1.7.20
+- 新增：合并 PR #4——推荐页（网文按书源首页栏目/题材标签分类、轻小说接 OPDS 十种榜单）、阅读器滚动/翻页双模式与按视口自适应分页、书架与搜索结果分页、书签记录章节+百分比并支持改名/删除、首页最近书签与新书发现；C# 后端补齐 `/api/recommend_web`、`/api/recommend_light`、`/api/discover`、`/api/bookmarks_all`，`/api/notes` 扩展 `bookmark_rename`、`bookmark_del` 与 scroll/name/chapter/book/mode 字段
+- 修复：旧整数书签读取时自动升级；合并冲突把 PR 新增的 Python 文件归档到 `archive/python-legacy/`（仅参考实现，不参与构建），HomePage 保留 1.7.20 的真实连接状态（心跳三态）
+- 风险遗留：推荐/书签均需真机验证，先发 Dev 预发布
+
+### 1.7.20 — 2026-12-06
+- 状态：已发布（正式版）。CI success（windows+android 双 job），四产物齐全（`latest.yml` 356B + Setup 130,180,608B + blockmap 136,373B + Mobile APK 6,635,244B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.20，作者 `Origin-XiChen`
+- 新增：首页与设置页连接状态跟随 15s 心跳，电脑离线显示「电脑未响应」并可一键重连；离线时不再发起进度同步与设备列表请求；`checkServer` 主地址失败后探测候选地址并自动切换；手机端通道测速改为「限 3 条并发 + 至少 400ms/512KB 观察窗口」并过滤镜像 200 返回的 HTML 错误页
+- 修复：「有配对记录就算已连接」的假在线状态；单次超时 10s→4s、心跳重试 3 次→2 次，电脑关机场景更快落到离线；旧版 128KB 一次采样被建连抖动主导导致快慢通道分不清
+- 风险遗留：心跳与测速表现依赖真机网络环境，未逐项记录验证结论
+
+### 1.7.19 — 2026-12-06
+- 状态：已发布（正式版）。CI success（windows+android 双 job），四产物齐全（`latest.yml` 356B + Setup 130,165,760B + blockmap 135,868B + Mobile APK 6,634,848B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.19，作者 `Origin-XiChen`
+- 新增：拼音反查改由 C# 内置索引实现（78 条 `EmbeddedResource`，运行期不再依赖 pypinyin），`ha li bo te` / `santi` 等输入恢复命中中文书名；摄像头扫码组件缺失的报错改为 OpenCvSharp 语义；开发入口改为 C# ApiDev，CI 版本门禁改为只读四个 `package.json`
+- 修复：拼音搜索失效；报错仍提示 `pip install` 的旧文案；仓库误入库的临时测试产物与过期构建缓存（补全 `.gitignore`）
+- 风险遗留：拼音反查索引是生成物，给 `Fuzzy.cs` 新增含全新书名的汉字时需重跑 `archive/python-legacy/tools/gen_pinyin_index.py`；Python 旧后端已整体归档到 `archive/python-legacy/`，不再参与构建
+
 ### 1.7.18 — 2026-12-05
 - 状态：已发布（正式版，用户拍板跳过 Dev 直发）。CI success（windows+android 双 job），四产物齐全（`latest.yml` + Setup 130,181,632B + blockmap + Mobile APK 6,634,824B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.18，作者 `Origin-XiChen`
 - 新增：电脑「手机连接」页拆成 7 个独立页签（局域网扫码 / 热点接力 / 公网穿透 / 任意网络直连 / 手机同步 / 安全通道 / 离线手机包），同步状态与本地书、内建 SSH/自签 HTTPS/连接体检/OpenSSH 转发各自成区；热点页内嵌局域网开关并按 HTTPS scheme 生成地址；穿透页临时与自定义隧道共用一张扫码配对卡；手机返回键改为回历史上一页（无历史回落首页，首页才最小化）；手机导入/内容源下载的书新增「传到电脑」，电脑「手机同步」收进书库；OPDS 轻小说源转正（去 Dev 门禁，设置页新增「内容源」入口，默认源 `opds.wol.moe/zh_CN` 预置）；更新下载测速改 128KB×6 并行分块采样（剔除建连/302 耗时），更新弹窗新增「重新测速」按钮（C# `updater:probe` IPC + 手机端读数窗口修正）
