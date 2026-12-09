@@ -51,6 +51,7 @@ import {
 import {
   loadReaderPrefs,
   saveReaderPrefs,
+  type PageAnim,
   type ReaderPrefs,
   type ReaderTheme,
 } from '../lib/progress';
@@ -164,6 +165,8 @@ export default function NovelReaderPage() {
   const bgInputRef = useRef<HTMLInputElement>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
   const suppressClickRef = useRef(0);
+  const flipBusyRef = useRef(false);
+  const flipTimerRef = useRef(0);
 
   chapterRef.current = chapter;
   metaRef.current = meta;
@@ -367,10 +370,19 @@ export default function NovelReaderPage() {
     setError('');
     setChapterData(null);
     chapterDataRef.current = null;
+    // 断网/电脑睡眠时 fetch 可能永远不返回，翻页会被 loadingChapter 一直挡住、像卡死。
+    // 超时先放开交互并给重试入口；请求晚到仍会把正文补上。
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoadingChapter(false);
+      setError('加载超时：电脑没有响应，检查网络后重试');
+    }, 15000);
     source
       .loadChapter(chapter)
       .then((data) => {
         if (cancelled) return;
+        window.clearTimeout(timer);
+        setError('');
         setChapterData(data);
         chapterDataRef.current = data;
         chapterTitleRef.current = data.title || '';
@@ -391,10 +403,12 @@ export default function NovelReaderPage() {
         if (!cancelled) setError(errorMessage(cause));
       })
       .finally(() => {
+        window.clearTimeout(timer);
         if (!cancelled) setLoadingChapter(false);
       });
     return () => {
       cancelled = true;
+      window.clearTimeout(timer);
     };
   }, [chapter, meta, persist, reloadToken, rememberChapter, source]);
 
@@ -442,15 +456,25 @@ export default function NovelReaderPage() {
       const win = pagerWindowRef.current;
       const track = pagerTrackRef.current;
       if (!win || !track) return;
-      const width = win.clientWidth;
-      const height = win.clientHeight;
+      if (!flipBusyRef.current && win.style.transform) win.style.transform = '';
+      // 用带小数的实测宽度：clientWidth 会取整，列宽却按小数排，
+      // 每页差零点几像素，翻到后面就会在屏幕边上漏出下一页的字。
+      const rect = win.getBoundingClientRect();
+      const width = rect.width;
+      const height = rect.height;
       if (width < 40 || height < 40) return;
       track.style.height = `${height}px`;
       track.style.columnWidth = `${width}px`;
       track.style.columnGap = '0px';
       // 读 scrollWidth 会强制布局:必须先把列宽写进去,否则量到的是上一次的列数
       const totalWidth = track.scrollWidth;
-      const pages = Math.max(1, Math.ceil((totalWidth - 2) / width));
+      let pages = Math.max(1, Math.round(totalWidth / width));
+      let step = pages > 1 ? totalWidth / pages : width;
+      // 列宽被浏览器取整时，用「实际列距」当步长；偏离太多说明量到的不是整列，退回按屏宽算
+      if (!Number.isFinite(step) || step < width * 0.98 || step > width * 1.02) {
+        pages = Math.max(1, Math.ceil((totalWidth - 1) / width));
+        step = width;
+      }
       let fraction: number;
       if (target !== undefined) fraction = target;
       else if (pagedChapterRef.current !== chapterRef.current) {
@@ -459,16 +483,28 @@ export default function NovelReaderPage() {
         // 刚从滚动模式切过来:沿用当前滚动位置,而不是旧的分页页码
         fraction = normalizeFraction(scrollFractionRef.current);
       } else fraction = pageFraction();
+      const switched = pagedChapterRef.current !== chapterRef.current || lastLayoutModeRef.current !== 'page';
       pagedChapterRef.current = chapterRef.current;
       lastLayoutModeRef.current = 'page';
       const index =
         pages <= 1 ? 0 : Math.min(pages - 1, Math.max(0, Math.round(fraction * (pages - 1))));
-      pageWidthRef.current = width;
+      // 字号/图片晚到会触发多次重排：尺寸和页码都没变就别再动 transform，
+      // 否则每次都会播一遍 0.16s 过渡，看着像下一页的字滑进来。
+      const unchanged =
+        !switched &&
+        index === pageIndexRef.current &&
+        Math.abs(step - pageWidthRef.current) < 0.01 &&
+        pages === pageCountRef.current;
+      pageWidthRef.current = step;
       pageCountRef.current = pages;
       pageIndexRef.current = index;
+      if (unchanged) return;
       setPageCount(pages);
       setPageIndex(index);
-      track.style.transform = `translateX(${-index * width}px)`;
+      track.style.transition = 'none';
+      track.style.transform = `translate3d(${-index * step}px, 0, 0)`;
+      void track.offsetWidth; // 立刻落盘这次位移，避免把重排当成翻页动画
+      track.style.transition = '';
       setScrollFraction(pages <= 1 ? 1 : clampRatio(index / (pages - 1)));
     },
     [pageFraction],
@@ -614,10 +650,56 @@ export default function NovelReaderPage() {
     return () => cancelAnimationFrame(frame);
   }, [prefs.mode]);
 
+  /**
+   * 翻书动画：整屏当作一张纸，绕左侧书脊转出去/转回来。
+   * 纯 CSS 3D、只动一个元素，不复制正文 DOM —— 大章节也不会因为做快照而卡顿。
+   * 向后翻时书页本就是平铺在下面的，所以「转走 → 换页 → 直接出现」比让新页再荡进来更像真书。
+   */
+  const runFlipAnimation = useCallback(
+    (win: HTMLDivElement, track: HTMLDivElement, next: number, step: number, delta: 1 | -1) => {
+      flipBusyRef.current = true;
+      window.clearTimeout(flipTimerRef.current);
+      const settle = () => {
+        win.style.transition = '';
+        win.style.transform = '';
+        flipBusyRef.current = false;
+      };
+      const swap = () => {
+        track.style.transition = 'none';
+        track.style.transform = `translate3d(${-next * step}px, 0, 0)`;
+        void track.offsetWidth;
+        track.style.transition = '';
+      };
+      if (delta === 1) {
+        win.style.transition = 'transform 170ms ease-in';
+        win.style.transform = 'rotateY(-86deg)';
+        flipTimerRef.current = window.setTimeout(() => {
+          swap();
+          win.style.transition = 'none';
+          win.style.transform = 'rotateY(0deg)';
+          void win.offsetWidth;
+          flipTimerRef.current = window.setTimeout(settle, 40);
+        }, 175);
+        return;
+      }
+      // 往回翻：新页先贴到书脊，再展开盖回来
+      swap();
+      win.style.transition = 'none';
+      win.style.transform = 'rotateY(-86deg)';
+      void win.offsetWidth;
+      win.style.transition = 'transform 190ms ease-out';
+      win.style.transform = 'rotateY(0deg)';
+      flipTimerRef.current = window.setTimeout(settle, 200);
+    },
+    [],
+  );
+
   const flipPage = useCallback(
     (delta: 1 | -1) => {
       if (prefsRef.current.mode !== 'page') return;
       if (loadingChapterRef.current || !chapterDataRef.current) return;
+      // 动画没放完就再来一次会把页码和画面翻乱，连点直接忽略
+      if (flipBusyRef.current) return;
       const pages = pageCountRef.current;
       const next = pageIndexRef.current + delta;
       if (next >= pages) {
@@ -631,14 +713,26 @@ export default function NovelReaderPage() {
       pageIndexRef.current = next;
       setPageIndex(next);
       const track = pagerTrackRef.current;
-      if (track && pageWidthRef.current) {
-        track.style.transform = `translateX(${-next * pageWidthRef.current}px)`;
+      const win = pagerWindowRef.current;
+      const step = pageWidthRef.current;
+      const anim = prefsRef.current.pageAnim;
+      if (track && step) {
+        if (anim === 'flip' && win) {
+          runFlipAnimation(win, track, next, step, delta);
+        } else if (anim === 'none') {
+          track.style.transition = 'none';
+          track.style.transform = `translate3d(${-next * step}px, 0, 0)`;
+          void track.offsetWidth;
+          track.style.transition = '';
+        } else {
+          track.style.transform = `translate3d(${-next * step}px, 0, 0)`;
+        }
       }
       const fraction = pages <= 1 ? 1 : clampRatio(next / (pages - 1));
       setScrollFraction(fraction);
       persist(fraction);
     },
-    [goChapter, persist],
+    [goChapter, persist, runFlipAnimation],
   );
   const flipPageRef = useRef(flipPage);
   flipPageRef.current = flipPage;
@@ -1226,6 +1320,30 @@ export default function NovelReaderPage() {
                 >
                   翻页
                 </button>
+              </div>
+            </div>
+
+            <div className={`setting-row${paged ? '' : ' is-muted'}`}>
+              <span className="setting-label">
+                翻页动画
+                <small>{paged ? '翻书=整页绕书脊翻过去' : '仅翻页模式可用'}</small>
+              </span>
+              <div className="segmented segmented--small">
+                {([
+                  { id: 'slide', label: '平移' },
+                  { id: 'flip', label: '翻书' },
+                  { id: 'none', label: '无' },
+                ] as { id: PageAnim; label: string }[]).map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    disabled={!paged}
+                    className={prefs.pageAnim === item.id ? 'is-active' : ''}
+                    onClick={() => updatePrefs({ pageAnim: item.id })}
+                  >
+                    {item.label}
+                  </button>
+                ))}
               </div>
             </div>
 

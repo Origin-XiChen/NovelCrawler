@@ -84,12 +84,17 @@ export type ReaderTheme = 'paper' | 'eye' | 'sepia' | 'night';
 /** 翻页方式:整页翻(点击/滑动/音量键)或连续滚动 */
 export type ReaderMode = 'scroll' | 'page';
 
+/** 翻页模式下的过场动画:平移 / 翻书(3D 门轴) / 无 */
+export type PageAnim = 'slide' | 'flip' | 'none';
+
 export interface ReaderPrefs {
   fontSize: number;
   lineHeight: number;
   theme: ReaderTheme;
   family: 'serif' | 'sans';
   mode: ReaderMode;
+  /** 翻页模式下的过场动画;老配置没有这个字段时按平移处理 */
+  pageAnim: PageAnim;
   /** 翻页模式下用音量键翻页(仅 Android 原生壳可用) */
   volumeTurn: boolean;
   /** 自定义阅读背景,压缩后的 data URL;空串表示跟随主题 */
@@ -104,6 +109,7 @@ const DEFAULT_PREFS: ReaderPrefs = {
   theme: 'paper',
   family: 'serif',
   mode: 'scroll',
+  pageAnim: 'slide',
   volumeTurn: true,
   background: '',
   themePinned: false,
@@ -139,6 +145,7 @@ export function loadReaderPrefs(): ReaderPrefs {
       theme: pinned && stored ? stored : systemPrefersDark() ? 'night' : 'paper',
       family: data.family === 'sans' ? 'sans' : 'serif',
       mode: data.mode === 'page' ? 'page' : 'scroll',
+      pageAnim: data.pageAnim === 'flip' || data.pageAnim === 'none' ? data.pageAnim : 'slide',
       volumeTurn: data.volumeTurn !== false,
       background,
       themePinned: pinned,
