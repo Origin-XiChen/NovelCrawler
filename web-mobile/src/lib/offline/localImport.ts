@@ -4,7 +4,19 @@
  * 读章节/图片仍然只走 db.ts + reading.ts,不另开一套阅读逻辑。
  */
 import JSZip from 'jszip';
-import { putBook, releaseZip, saveChunk, saveSource, type ChapterRef, type LocalBook } from './db';
+import {
+  getBook,
+  getProgress,
+  loadSource,
+  putBook,
+  putProgress,
+  releaseZip,
+  saveChunk,
+  saveSource,
+  type ChapterRef,
+  type LocalBook,
+} from './db';
+import { announceLibraryChange } from './useLibrary';
 
 export const BUNDLE_VERSION = 2;
 
@@ -541,7 +553,8 @@ function epubCoverPath(
 
 // ---------------- TXT:识别电脑端章节标记,没有标记就整本当一章 ----------------
 
-async function importTxt(file: File): Promise<LocalBook> {
+/** UTF-8 优先，出现替换符再按 GB18030 试一次（中文 TXT 两种编码都常见）。 */
+async function decodeTxt(file: Blob): Promise<string> {
   const bytes = await file.arrayBuffer();
   let text = new TextDecoder('utf-8').decode(bytes);
   if (text.includes('\uFFFD') || looksGarbled(text)) {
@@ -551,7 +564,11 @@ async function importTxt(file: File): Promise<LocalBook> {
       // UTF-8 结果已经是最好的一版
     }
   }
-  text = text.replace(/^\uFEFF/, '');
+  return text.replace(/^\uFEFF/, '');
+}
+
+async function importTxt(file: File): Promise<LocalBook> {
+  const text = await decodeTxt(file);
   const title = fileTitle(file.name);
   const chapters = parseTxtChapters(text, title);
   if (!chapters.length) throw new Error('TXT 里没有找到正文');
@@ -629,27 +646,206 @@ function looksGarbled(text: string): boolean {
   return bad / sample.length > 0.005;
 }
 
-function parseTxtChapters(text: string, fallbackTitle: string): { title: string; text: string }[] {
-  const chapters: { title: string; text: string }[] = [];
-  let current: { title: string; lines: string[] } | null = null;
-  for (const raw of text.split(/\r?\n/)) {
-    const line = raw.trim();
-    if (/^【章节】第(?:\d+|[一二三四五六七八九十百千零两]+)章$/.test(line)) {
-      if (current) chapters.push({ title: current.title, text: current.lines.join('\n').trim() });
-      current = { title: '', lines: [] };
+/**
+ * 手机端分章必须比电脑端激进：一章塞进多栏 DOM 后，浏览器要为整章算换行，
+ * 几十万字会让 WebView 主线程卡死。所以除了识别常见章节标题，还会把超长章
+ * 按段落二次切开——宁可目录多几段，也不能有一章大到滑不动。
+ */
+const CHAPTER_TARGET_CHARS = 9000;
+const CHAPTER_MAX_CHARS = 14000;
+
+const CN_NUM = '[零〇一二三四五六七八九十百千两0-9]+';
+const LATIN_NUM = '[0-9IVXLC]+';
+const HEADING_RE = new RegExp(
+  '^[【\\[（(]?\\s*(?:' +
+    `第\\s*${CN_NUM}\\s*[章节回卷部篇集折幕出]\\s*(?:[：:、.．\\-—]?\\s*.{0,22})?` +
+    `|(?:chapter|volume|vol\\.?|part|section|book)\\s+${LATIN_NUM}\\s*(?:[：:、.．\\-—]?\\s*.{0,22})?` +
+    '|(?:序章|序言|自序|楔子|引子|序|尾声|终章|结局|大结局|后记|后序|后传|番外(?:篇)?|外传|结语|附录)' +
+    '(?:\\s*[：:、.．\\-—]\\s*.{0,22})?' +
+  ')\\s*[】\\])）]?\\s*$',
+  'i',
+);
+
+/** 返回这一行作为章节标题时的文字，否则 null。 */
+function headingOf(raw: string): string | null {
+  const line = raw.trim();
+  if (!line || line.length > 40) return null;
+  // 目录里的点线、正文里的句号/问号都不是标题
+  if (/[…]{2,}|\.{3,}/.test(line)) return null;
+  if (/[。！？!?；;]/.test(line)) return null;
+  return HEADING_RE.test(line) ? line : null;
+}
+
+/** 把超长正文按段落边界切成若干段，单段实在太长再按字数硬切。 */
+function chunkText(text: string, target: number): string[] {
+  const parts: string[] = [];
+  let buf = '';
+  const flush = () => {
+    if (buf.trim()) parts.push(buf.trim());
+    buf = '';
+  };
+  for (const para of text.split(/\r?\n/)) {
+    if (buf && buf.length >= target && !para.trim()) {
+      flush(); // 空行是天然分段点
       continue;
     }
-    if (!current) continue;
-    const head = /^==\s*(.+?)\s*==$/.exec(line);
-    if (head && !current.title) {
-      current.title = head[1].trim();
-      continue;
+    if (buf && buf.length + para.length + 1 > target) flush();
+    buf += (buf ? '\n' : '') + para;
+    while (buf.length > target * 1.5) {
+      const cut = buf.lastIndexOf('\n', target);
+      const pos = cut > target / 2 ? cut : target;
+      parts.push(buf.slice(0, pos).trim());
+      buf = buf.slice(pos).replace(/^\r?\n/, '');
     }
-    current.lines.push(raw);
   }
-  if (current) chapters.push({ title: current.title, text: current.lines.join('\n').trim() });
-  if (!chapters.length) return [{ title: fallbackTitle, text: text.trim() }];
-  return chapters.filter((chapter) => chapter.text);
+  flush();
+  return parts;
+}
+
+function splitOversized(
+  chapters: { title: string; text: string }[],
+  fallbackTitle: string,
+): { title: string; text: string }[] {
+  const out: { title: string; text: string }[] = [];
+  for (const chapter of chapters) {
+    const text = chapter.text.trim();
+    if (!text) continue;
+    const title = chapter.title.trim() || fallbackTitle;
+    if (text.length <= CHAPTER_MAX_CHARS) {
+      out.push({ title, text });
+      continue;
+    }
+    const parts = chunkText(text, CHAPTER_TARGET_CHARS);
+    parts.forEach((part, index) => {
+      out.push({
+        title: parts.length > 1 ? `${title}（${index + 1}/${parts.length}）` : title,
+        text: part,
+      });
+    });
+  }
+  return out;
+}
+
+export function parseTxtChapters(text: string, fallbackTitle: string): { title: string; text: string }[] {
+  const lines = text.split(/\r?\n/);
+
+  // 1) 本项目导出的 TXT 有自己的分章标记，优先按它切，标题沿用 == 标题 ==
+  const nativeMark = /^【章节】第(?:\d+|[一二三四五六七八九十百千零两]+)章$/;
+  if (lines.some((raw) => nativeMark.test(raw.trim()))) {
+    const chapters: { title: string; text: string }[] = [];
+    let current: { title: string; lines: string[] } | null = null;
+    const close = () => {
+      if (current) chapters.push({ title: current.title, text: current.lines.join('\n').trim() });
+    };
+    for (const raw of lines) {
+      const line = raw.trim();
+      if (nativeMark.test(line)) {
+        close();
+        current = { title: '', lines: [] };
+        continue;
+      }
+      if (!current) continue;
+      const head = /^==\s*(.+?)\s*==$/.exec(line);
+      if (head && !current.title) {
+        current.title = head[1].trim();
+        continue;
+      }
+      current.lines.push(raw);
+    }
+    close();
+    const result = splitOversized(chapters, fallbackTitle);
+    if (result.length) return result;
+  }
+
+  // 2) 普通 TXT：认「第 N 章 / Chapter N / 序章」这类独占一行的标题。
+  //    只有一个候选多半是正文里的巧合，不拿它当分章依据。
+  const candidates: { index: number; title: string }[] = [];
+  lines.forEach((raw, index) => {
+    const title = headingOf(raw);
+    if (title) candidates.push({ index, title });
+  });
+  if (candidates.length >= 2) {
+    const chapters: { title: string; text: string }[] = [];
+    candidates.forEach((candidate, i) => {
+      const end = i + 1 < candidates.length ? candidates[i + 1].index : lines.length;
+      const body = lines.slice(candidate.index + 1, end).join('\n').trim();
+      if (body) chapters.push({ title: candidate.title, text: body });
+    });
+    // 标题前面的正文（比如开篇引言）单独成章，别丢掉
+    const preamble = lines.slice(0, candidates[0].index).join('\n').trim();
+    if (preamble.length > 120) chapters.unshift({ title: fallbackTitle, text: preamble });
+    const result = splitOversized(chapters, fallbackTitle);
+    if (result.length >= 2) return result;
+  }
+
+  // 3) 找不到章节标题（或标题太稀疏）：按字数主动分段，保证永远不会有单章卡死。
+  return splitOversized([{ title: fallbackTitle, text: text.trim() }], fallbackTitle);
+}
+
+/**
+ * 给已经导入的大 TXT 重新分章：用保留的原文件重跑解析，并尽量把阅读进度
+ * 按章节标题映射到新目录（标题对不上就回到第 1 章，但书不会丢）。
+ */
+export async function rechapterLocalBook(id: string): Promise<{ chapters: number }> {
+  const [book, source] = await Promise.all([getBook(id), loadSource(id)]);
+  if (!book || book.kind !== 'novel' || book.format !== 'txt') {
+    throw new Error('只有本地 TXT 可以重新分章');
+  }
+  if (!source) throw new Error('这本书的原文件已不在手机里，请从书架删除后重新导入');
+
+  const title = book.title || fileTitle(book.file);
+  const chapters = parseTxtChapters(await decodeTxt(source), title);
+  if (!chapters.length) throw new Error('没能从原文件里解析出正文');
+
+  // 按标题把旧进度搬到新章号
+  const old = await getProgress(id);
+  if (old && old.ch > 0) {
+    const oldTitle = (book.chapters?.[old.ch - 1]?.title || '').trim();
+    const match = oldTitle
+      ? chapters.findIndex((chapter) => chapter.title.trim() === oldTitle)
+      : -1;
+    const newCh = match >= 0 ? match + 1 : 1;
+    await putProgress({
+      ...old,
+      ch: newCh,
+      total: chapters.length,
+      chapter: chapters[newCh - 1]?.title || '',
+      chapters: match >= 0 ? old.chapters : undefined,
+      dirty: true,
+    });
+  }
+
+  const output = new JSZip();
+  const toc: ChapterRef[] = [];
+  chapters.forEach((chapter, index) => {
+    const idx = index + 1;
+    output.file(chapterName(idx), JSON.stringify({ idx, title: chapter.title, text: chapter.text }));
+    toc.push({ idx, title: chapter.title });
+  });
+  output.file(
+    'manifest.json',
+    JSON.stringify({
+      bundle_version: BUNDLE_VERSION,
+      kind: 'txt',
+      id: book.id,
+      title: book.title,
+      file: book.file,
+      chapters: toc,
+      total: toc.length,
+      assets: {},
+      cover: '',
+      src_size: book.srcSize || source.size,
+      src_mtime: book.srcMtime || Math.round(Date.now() / 1000),
+      generated: Math.floor(Date.now() / 1000),
+      description: book.description,
+    }),
+  );
+  const blob = await output.generateAsync({ type: 'blob', compression: 'DEFLATE' });
+  releaseZip(id);
+  await saveChunk(id, blob);
+  await putBook({ ...book, total: toc.length, chapters: toc });
+  announceLibraryChange();
+  return { chapters: toc.length };
 }
 
 function fileTitle(name: string): string {

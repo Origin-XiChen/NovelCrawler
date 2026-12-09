@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, BookOpen, FileText, Images, Loader2, Play, Search } from 'lucide-react';
+import { ArrowLeft, BookOpen, FileText, Images, Loader2, Play, Scissors, Search } from 'lucide-react';
 import { apiGet, mediaUrl } from '../lib/api';
 import { errorMessage, gradientFor, initialOf } from '../lib/format';
 import {
@@ -19,6 +19,7 @@ import {
   type ComicSource,
   type NovelSource,
 } from '../lib/content';
+import { rechapterLocalBook } from '../lib/offline/localImport';
 import { useLocalLibrary } from '../lib/offline/useLibrary';
 import type { LocalBook } from '../lib/offline/db';
 import type { ImportTarget } from '../lib/offline/transfer';
@@ -140,6 +141,24 @@ function NovelDetail({
   const [reloadToken, setReloadToken] = useState(0);
   const [query, setQuery] = useState('');
   const [limit, setLimit] = useState(200);
+  const [rechaptering, setRechaptering] = useState(false);
+  const [notice, setNotice] = useState('');
+
+  const handleRechapter = async () => {
+    if (!local) return;
+    if (!window.confirm('重新分章会重排目录，阅读进度会按章节标题尽量保留。继续吗？')) return;
+    setRechaptering(true);
+    setNotice('');
+    try {
+      const result = await rechapterLocalBook(local.id);
+      setNotice(`已重新分成 ${result.chapters} 章`);
+      setReloadToken((value) => value + 1);
+    } catch (cause) {
+      setNotice(errorMessage(cause));
+    } finally {
+      setRechaptering(false);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -211,9 +230,25 @@ function NovelDetail({
             <Play size={17} />
             {current > 1 ? `继续阅读 第 ${current} 章` : '开始阅读'}
           </button>
-          {target && <DownloadButton compact target={target} local={local} />}
+          <div className="detail-extra-actions">
+            {target && <DownloadButton compact target={target} local={local} />}
+            {local?.kind === 'novel' && local.format === 'txt' && local.origin === 'import' && (
+              <button
+                type="button"
+                className="btn btn--ghost btn--sm"
+                disabled={rechaptering}
+                title="长 TXT 没识别出章节时，按标题或字数重新切开，避免阅读器卡死"
+                onClick={() => void handleRechapter()}
+              >
+                {rechaptering ? <Loader2 size={14} className="spin" /> : <Scissors size={14} />}
+                {rechaptering ? '正在分章…' : '重新分章'}
+              </button>
+            )}
+          </div>
         </div>
       </section>
+
+      {notice && <div className="banner banner--info">{notice}</div>}
 
       {local?.description && (
         <section className="detail-desc-block">

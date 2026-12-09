@@ -1568,6 +1568,13 @@ img {
   font-size: 13px;
 }
 
+.detail-extra-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .detail-section-heading {
   display: flex;
   align-items: baseline;
