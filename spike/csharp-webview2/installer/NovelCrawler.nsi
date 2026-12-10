@@ -55,7 +55,10 @@ OutFile "${OUTDIR}\${OUT_BASE}-${VERSION}.exe"
 InstallDir "$LOCALAPPDATA\Programs\${PRODUCT_ID}"
 InstallDirRegKey HKCU "${UNINST_ROOT}\${UNINST_GUID}" "InstallLocation"
 RequestExecutionLevel user
-SetCompressor /SOLID lzma
+; 不要用 /SOLID：solid LZMA 下改一个字节，后面整个压缩流位移，
+; 内容定义分块（blockmap）复用率实测只有 0.2%，增量更新等于失效；
+; 非 solid 时每个文件独立压缩，未变化文件可被完整复用（实测 82.5%），体积仅 +0.6%。
+SetCompressor lzma
 SetCompressorDictSize 64
 ShowInstDetails show
 ShowUninstDetails show

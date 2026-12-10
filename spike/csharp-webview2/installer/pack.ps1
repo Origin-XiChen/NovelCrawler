@@ -87,7 +87,10 @@ if (Test-Path $payload) {
     if (Test-Path $driverSrc) {
         $driverZip = Join-Path $outDir 'playwright-driver.zip'
         if (Test-Path $driverZip) { Remove-Item $driverZip -Force }
-        Compress-Archive -Path (Join-Path $driverSrc '*') -DestinationPath $driverZip -CompressionLevel Optimal
+        # Compress-Archive 对 95MB 的 node.exe 很慢，用 .NET 的 ZipFile 直接打包
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::CreateFromDirectory(
+            $driverSrc, $driverZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
         Remove-Item $driverSrc -Recurse -Force
         Write-Host ("Playwright 驱动已拆出：{0}（{1:N1} MB）" -f $driverZip, ((Get-Item $driverZip).Length / 1MB))
     }

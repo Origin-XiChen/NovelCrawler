@@ -633,6 +633,12 @@ internal sealed class UpdateService : IDisposable
             }
         }
 
+        // 有上一版安装包时先试 blockmap 差分：只下变化的块，失败自动回退全量
+        if (await TryDeltaAsync(target, dest, part, statePath))
+        {
+            return dest;
+        }
+
         // 每次尝试轮换一个通道（.part 跨通道续传安全，完整性由体积 + sha256 兜底）
         var channels = RankChannels(preferredChannel);
         Exception? lastError = null;
@@ -741,6 +747,158 @@ internal sealed class UpdateService : IDisposable
         }
 
         throw new InvalidOperationException($"下载安装包失败：{lastError?.Message}");
+    }
+
+    /// <summary>
+    /// 用本地保留的上一版安装包做 blockmap 差分：只下载变化的块。
+    /// 任何环节不成立（没有旧包/通道不支持 Range/复用率太低/校验失败）都静默回退全量，
+    /// 绝不因为它让更新失败。
+    /// </summary>
+    private async Task<bool> TryDeltaAsync(
+        ReleaseTarget target, string dest, string part, string statePath)
+    {
+        if (target.Size < ParallelMinSize) return false;
+        var baseline = FindBaseline(dest);
+        if (baseline is null) return false;
+        var oldMatch = AssetVersionPattern.Match(Path.GetFileName(baseline));
+        if (!oldMatch.Success) return false;
+        var oldVersion = oldMatch.Groups[1].Value;
+        if (string.Equals(oldVersion, target.Version, StringComparison.OrdinalIgnoreCase)) return false;
+
+        var safeOld = Regex.Replace(oldVersion, @"[^\w.-]", "_");
+        var safeNew = Regex.Replace(target.Version, @"[^\w.-]", "_");
+        var oldMapPath = Path.Combine(_updatesDir, $"blockmap-{safeOld}.json");
+        var newMapPath = Path.Combine(_updatesDir, $"blockmap-{safeNew}.json");
+
+        var webBase = _apiBase.Replace(
+            "://api.github.com/repos/", "://github.com/", StringComparison.Ordinal);
+        var oldUrl =
+            $"{webBase}/releases/download/v{oldVersion}/NovelCrawler-Setup-{oldVersion}.exe.blockmap";
+        var newUrl = target.Url + ".blockmap";
+
+        foreach (var channel in RankChannels("").Take(3))
+        {
+            try
+            {
+                await FetchSmallAsync(ChannelUrl(channel, oldUrl), oldMapPath);
+                await FetchSmallAsync(ChannelUrl(channel, newUrl), newMapPath);
+                var oldMap = BlockmapDelta.Parse(oldMapPath);
+                var newMap = BlockmapDelta.Parse(newMapPath);
+                if (newMap.Total != target.Size) continue;
+
+                var index = BlockmapDelta.Index(baseline, oldMap);
+                if (index.Count == 0) continue;
+                var (ranges, reuse) = BlockmapDelta.Plan(newMap, index);
+                // 复用不到一成，省不下多少，直接走全量更省事
+                if (reuse < target.Size / 10) continue;
+
+                EmitProgress(-1, reuse, target.Size, 0);
+                BlockmapDelta.CopyReused(baseline, part, newMap, index);
+                long received = reuse;
+                foreach (var range in ranges)
+                {
+                    await DownloadRangeAsync(channel, target.Url, part, range);
+                    received += range.Size;
+                    EmitProgress(-1, received, target.Size, 0);
+                }
+
+                await VerifyInstallerAsync(part, target.Size, target.Digest);
+                var size = SafeLength(part);
+                File.Delete(dest);
+                File.Move(part, dest);
+                SafeDelete(statePath);
+                SafeDelete(statePath + ".tmp");
+                PruneOldInstallers(Path.GetFileName(dest));
+                EmitProgress(100, size, size, 0);
+                return true;
+            }
+            catch (OperationCanceledException)
+            {
+                SafeDelete(part);
+                SafeDelete(statePath);
+                throw;
+            }
+            catch (Exception)
+            {
+                SafeDelete(part);
+                SafeDelete(statePath);
+                // 换下一个通道再试；都不行就让上层走全量
+            }
+            finally
+            {
+                SafeDelete(oldMapPath);
+                SafeDelete(newMapPath);
+            }
+        }
+        return false;
+    }
+
+    /// <summary>本地保留的其它版本安装包（用于差分基线）。</summary>
+    private string? FindBaseline(string dest)
+    {
+        try
+        {
+            var targetName = Path.GetFileName(dest);
+            return Directory.EnumerateFiles(_updatesDir, "NovelCrawler-Setup-*.exe")
+                .Where(path =>
+                {
+                    var name = Path.GetFileName(path);
+                    return !name.EndsWith(".part", StringComparison.OrdinalIgnoreCase) &&
+                           !string.Equals(name, targetName, StringComparison.OrdinalIgnoreCase) &&
+                           SafeLength(path) > ParallelMinSize;
+                })
+                .OrderByDescending(File.GetLastWriteTimeUtc)
+                .FirstOrDefault();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private async Task FetchSmallAsync(string url, string path)
+    {
+        using var response = await SendAsync(url, null);
+        if (!response.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"下载 blockmap 失败：HTTP {(int)response.StatusCode}");
+        }
+        await using var input = await response.Content.ReadAsStreamAsync();
+        await using var output = File.Create(path);
+        await input.CopyToAsync(output);
+        if (output.Length < 1024) throw new InvalidDataException("blockmap 内容过小");
+    }
+
+    /// <summary>按缺失块区间下载并写入 .part 对应偏移；通道不支持 206 时抛异常回退全量。</summary>
+    private async Task DownloadRangeAsync(
+        DownloadChannel channel, string assetUrl, string part, BlockmapDelta.Missing range)
+    {
+        var headers = new[]
+        {
+            new KeyValuePair<string, string>(
+                "Range", $"bytes={range.Offset}-{range.Offset + range.Size - 1}"),
+        };
+        using var response = await SendAsync(ChannelUrl(channel, assetUrl), headers);
+        if ((int)response.StatusCode != 206)
+        {
+            throw new RangeNotSupportedException();
+        }
+        await using var input = await response.Content.ReadAsStreamAsync();
+        await using var output = new FileStream(
+            part, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+        output.Position = range.Offset;
+        var buffer = new byte[128 * 1024];
+        long written = 0;
+        int read;
+        while ((read = await input.ReadAsync(buffer)) > 0)
+        {
+            await output.WriteAsync(buffer.AsMemory(0, read));
+            written += read;
+        }
+        if (written != range.Size)
+        {
+            throw new IOException($"分块数据不完整（{written}/{range.Size}）");
+        }
     }
 
     /// <summary>
@@ -1446,14 +1604,27 @@ internal sealed class UpdateService : IDisposable
         return Convert.ToHexString(await sha.ComputeHashAsync(stream)).ToLowerInvariant();
     }
 
+    /// <summary>
+    /// 只留两份完整安装包：刚下好的这版 + 最近一版旧包（下次更新做差分基线）。
+    /// .part 与状态文件一律清掉。
+    /// </summary>
     private void PruneOldInstallers(string keepName)
     {
         try
         {
+            var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { keepName };
+            var previous = Directory.EnumerateFiles(_updatesDir, "NovelCrawler-Setup-*.exe")
+                .Select(path => new FileInfo(path))
+                .Where(info => !info.Name.EndsWith(".part", StringComparison.OrdinalIgnoreCase))
+                .Where(info => !keep.Contains(info.Name))
+                .OrderByDescending(info => info.LastWriteTimeUtc)
+                .FirstOrDefault();
+            if (previous is not null) keep.Add(previous.Name);
+
             foreach (var path in Directory.EnumerateFiles(_updatesDir))
             {
                 var name = Path.GetFileName(path);
-                if (string.Equals(name, keepName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (keep.Contains(name)) continue;
                 if (!PartialFilePattern.IsMatch(name)) continue;
                 try
                 {
