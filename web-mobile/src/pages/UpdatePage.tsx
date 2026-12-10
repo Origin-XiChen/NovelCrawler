@@ -26,6 +26,32 @@ function devChannelEnabled(): boolean {
   }
 }
 
+interface PendingApk {
+  path: string;
+  version: string;
+}
+
+/** 已下载待安装的包存在 sessionStorage：授权页回来时 WebView 可能被系统重建，内存状态会丢。 */
+function readPending(): PendingApk | null {
+  try {
+    const raw = sessionStorage.getItem('nc.update.pending');
+    if (!raw) return null;
+    const data = JSON.parse(raw) as PendingApk;
+    return data?.path ? data : null;
+  } catch {
+    return null;
+  }
+}
+
+function savePending(value: PendingApk | null): void {
+  try {
+    if (value) sessionStorage.setItem('nc.update.pending', JSON.stringify(value));
+    else sessionStorage.removeItem('nc.update.pending');
+  } catch {
+    // 无痕/隐私模式写不了，退化成仅本次会话内存态
+  }
+}
+
 /**
  * 应用更新页：检查新版 → 渲染发布公告 → 通道抽屉点选后才出现「下载安装」。
  * 通道列表从底部上提展开，页面本体不会因为测速结果到达而跳动。
@@ -42,8 +68,12 @@ export default function UpdatePage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [opening, setOpening] = useState(false);
   const [hint, setHint] = useState('');
-  /** 已下载好的安装包路径：授权后直接复用，不再重下一遍 6MB */
-  const [pendingPath, setPendingPath] = useState('');
+  /** 已下载好的安装包：授权后直接复用，不再重下一遍 6MB */
+  const [pending, setPending] = useState<PendingApk | null>(readPending);
+  const rememberPending = (value: PendingApk | null) => {
+    setPending(value);
+    savePending(value);
+  };
   const alive = useRef(true);
 
   const check = useCallback(async () => {
@@ -58,11 +88,16 @@ export default function UpdatePage() {
     setProbing(false);
     setSelected('');
     setPickerOpen(false);
-    setPendingPath('');
     try {
       const found = await fetchLatestApk(devChannelEnabled());
       if (!alive.current) return;
       setUpdate(found);
+      // 期间发了新版本就丢掉旧安装包，否则「继续安装」会装回旧版
+      const stored = readPending();
+      if (stored && found && stored.version !== found.version) {
+        setPending(null);
+        savePending(null);
+      }
       if (found) {
         setProbing(true);
         void probeApkChannels(found.url)
@@ -105,29 +140,29 @@ export default function UpdatePage() {
   const picked = list.find((probe) => probe.id === selected) || null;
 
   /** 把已经下载好的 APK 交给系统安装器；缺授权时保留路径，等用户回来再试。 */
-  const launchInstaller = async (path: string) => {
+  const launchInstaller = async (path: string, version: string) => {
     setHint('正在打开系统安装器…');
     const result = await installApk(path);
     if (result.ok) {
-      setPendingPath('');
+      rememberPending(null);
       setHint('已交给系统安装器，按提示完成安装；若提示签名不一致，需先卸载旧版');
       return;
     }
     if (result.needPermission) {
-      setPendingPath(path);
+      rememberPending({ path, version });
       setHint('安装包已下载好。请在设置里允许本应用「安装未知应用」，返回后点「继续安装」');
       return;
     }
-    setPendingPath('');
+    rememberPending(null);
     setHint('没能打开安装器，请到文件管理器手动安装（应用更新目录）');
   };
 
   const continueInstall = async () => {
-    if (!pendingPath) return;
+    if (!pending) return;
     setOpening(true);
     setError('');
     try {
-      await launchInstaller(pendingPath);
+      await launchInstaller(pending.path, pending.version);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '打开安装器失败');
     } finally {
@@ -163,7 +198,7 @@ export default function UpdatePage() {
             }
           },
         );
-        await launchInstaller(path);
+        await launchInstaller(path, update?.version || appVersion);
       } else {
         await openApkDownload(picked.url);
       }
@@ -263,28 +298,37 @@ export default function UpdatePage() {
             {picked && (
               <button
                 type="button"
-                className={pendingPath ? 'btn btn--ghost update-download' : 'btn btn--primary update-download'}
+                className={pending ? 'btn btn--ghost update-download' : 'btn btn--primary update-download'}
                 disabled={opening}
                 onClick={() => void startDownload()}
               >
                 {opening ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
-                {pendingPath ? `重新下载 v${update.version}` : `下载安装 v${update.version}`}
-              </button>
-            )}
-            {pendingPath && (
-              <button
-                type="button"
-                className="btn btn--primary update-download"
-                disabled={opening}
-                onClick={() => void continueInstall()}
-              >
-                {opening ? <Loader2 size={16} className="spin" /> : <ShieldCheck size={16} />}
-                继续安装（已下载）
+                {pending ? `重新下载 v${update.version}` : `下载安装 v${update.version}`}
               </button>
             )}
             {hint && <div className="update-hint">{hint}</div>}
           </section>
         </>
+      )}
+
+      {/* 独立成块：从「安装未知应用」设置页回来时页面可能已被系统重建，
+          只要 sessionStorage 里还有已下载的包，就仍能一键继续安装 */}
+      {pending && (
+        <section className="update-section">
+          <h2>继续安装</h2>
+          <div className="update-hint">
+            安装包 v{pending.version} 已下载好。若刚才跳到了「安装未知应用」设置页，允许后回到这里继续。
+          </div>
+          <button
+            type="button"
+            className="btn btn--primary update-download"
+            disabled={opening}
+            onClick={() => void continueInstall()}
+          >
+            {opening ? <Loader2 size={16} className="spin" /> : <ShieldCheck size={16} />}
+            继续安装（已下载）
+          </button>
+        </section>
       )}
 
       {pickerOpen && list.length > 0 && (
