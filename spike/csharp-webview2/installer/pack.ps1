@@ -87,9 +87,10 @@ if (Test-Path $payload) {
     $driverSrc = Join-Path $payload '.playwright'
     if (Test-Path $driverSrc) {
         $driverZip = Join-Path $outDir 'playwright-driver.zip'
+        # out 目录此时可能还没建（-Inner 模式只建 out\inner）
+        New-Item -ItemType Directory -Path $outDir -Force | Out-Null
         if (Test-Path $driverZip) { [System.IO.File]::Delete($driverZip) }
         # Compress-Archive 对 95MB 的 node.exe 很慢，用 .NET 的 ZipFile 直接打包
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory(
             $driverSrc, $driverZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
         [System.IO.Directory]::Delete($driverSrc, $true)
