@@ -80,6 +80,17 @@ if (-not $ReuseStage) {
 if (Test-Path $payload) {
     Get-ChildItem $payload -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue |
         Remove-Item -Force -ErrorAction SilentlyContinue
+
+    # Playwright 的 node 驱动（含 95MB node.exe）不进安装包：
+    # 压成独立 playwright-driver.zip 随 release 上传，首次用「验证中心」时按需下载。
+    $driverSrc = Join-Path $payload '.playwright'
+    if (Test-Path $driverSrc) {
+        $driverZip = Join-Path $outDir 'playwright-driver.zip'
+        if (Test-Path $driverZip) { Remove-Item $driverZip -Force }
+        Compress-Archive -Path (Join-Path $driverSrc '*') -DestinationPath $driverZip -CompressionLevel Optimal
+        Remove-Item $driverSrc -Recurse -Force
+        Write-Host ("Playwright 驱动已拆出：{0}（{1:N1} MB）" -f $driverZip, ((Get-Item $driverZip).Length / 1MB))
+    }
 }
 
 $makensisCandidates = @(

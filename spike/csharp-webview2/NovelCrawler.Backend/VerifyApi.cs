@@ -51,6 +51,25 @@ public sealed partial class ApiRouter
         return true;
     }
 
+    /// <summary>自动验证组件（Playwright node 驱动）状态；前端轮询进度。</summary>
+    private async Task<bool> VerifyDriverAsync(HttpContext context)
+    {
+        var status = _playwrightDriver.Status();
+        status["ok"] = true;
+        await WriteJsonAsync(context, 200, status);
+        return true;
+    }
+
+    private async Task<bool> VerifyDriverInstallAsync(HttpContext context)
+    {
+        var started = _playwrightDriver.Start();
+        var status = _playwrightDriver.Status();
+        status["ok"] = true;
+        status["started"] = started;
+        await WriteJsonAsync(context, 200, status);
+        return true;
+    }
+
     private async Task<bool> VerifyOpenAsync(HttpContext context)
     {
         JsonObject data;

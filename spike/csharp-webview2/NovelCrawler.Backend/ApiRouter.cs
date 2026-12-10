@@ -79,6 +79,7 @@ public sealed partial class ApiRouter
     private readonly ComicTasks _comicTasks;
     private readonly ComicSearchTasks _comicSearchTasks;
     private readonly VerifyStore _verify;
+    private readonly PlaywrightDriver _playwrightDriver;
     private readonly BrowserService _browser;
     private readonly OpdsTasks _opdsTasks;
     private readonly SourceHealth _health;
@@ -123,7 +124,8 @@ public sealed partial class ApiRouter
             paths, _config, _taskLog);
         _comicSearchTasks = new ComicSearchTasks(_comic);
         _verify = new VerifyStore(paths.VerifyPath, paths.VerifyPendingPath);
-        _browser = new BrowserService(paths);
+        _playwrightDriver = new PlaywrightDriver(paths, _info.AppVersion);
+        _browser = new BrowserService(paths, _playwrightDriver);
         _opdsTasks = new OpdsTasks(_downloadTasks, _shelf, _covers, _taskLog, paths, _verify);
         _health = new SourceHealth(_config);
         _registry = new SourceRegistry(paths, _config);
@@ -270,6 +272,8 @@ public sealed partial class ApiRouter
                 "/api/verify_pending" when method == "GET" => await VerifyPendingAsync(context),
                 "/api/verify_pending" when method == "DELETE" => await VerifyPendingDeleteAsync(context),
                 "/api/verify_capability" when method == "GET" => await VerifyCapabilityAsync(context),
+                "/api/verify_driver" when method == "GET" => await VerifyDriverAsync(context),
+                "/api/verify_driver" when method == "POST" => await VerifyDriverInstallAsync(context),
                 "/api/verify" when method == "POST" => await VerifyAsync(context),
                 "/api/verify" when method == "DELETE" => await VerifyDeleteAsync(context),
                 "/api/verify_open" when method == "POST" => await VerifyOpenAsync(context),

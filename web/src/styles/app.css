@@ -3544,6 +3544,19 @@ a {
   color: var(--text);
 }
 
+.verify-driver {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.verify-driver span {
+  color: var(--text-3);
+  font-size: var(--fs-aux);
+}
+
 .verify-form {
   display: flex;
   align-items: flex-end;

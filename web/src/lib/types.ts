@@ -196,6 +196,20 @@ export interface VerifyCapability {
   channels?: string[];
   driver?: boolean;
   driver_src?: string;
+  driver_dir?: string;
+}
+
+/** 自动验证组件（Playwright node 驱动）的按需下载状态。 */
+export interface VerifyDriverState {
+  ok?: boolean;
+  ready: boolean;
+  dir?: string;
+  version?: string;
+  downloading?: boolean;
+  received?: number;
+  total?: number;
+  error?: string;
+  started?: boolean;
 }
 
 export interface OpdsItem {

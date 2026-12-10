@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
+  Download,
   ExternalLink,
+  Loader2,
   RefreshCw,
   ShieldCheck,
   ShieldQuestion,
@@ -10,7 +12,12 @@ import {
 import { apiDelete, apiGet, apiPost } from '../lib/api';
 import { Modal } from '../components/Modal';
 import { useToast } from '../lib/toast';
-import type { PendingVerify, VerifiedSite, VerifyCapability } from '../lib/types';
+import type {
+  PendingVerify,
+  VerifiedSite,
+  VerifyCapability,
+  VerifyDriverState,
+} from '../lib/types';
 
 function targetOf(item: PendingVerify) {
   return item.url && item.url.startsWith('http') ? item.url : `https://${item.host}/`;
@@ -31,6 +38,7 @@ export function VerifyPage() {
   const [url, setUrl] = useState('');
   const [cookie, setCookie] = useState('');
   const [busy, setBusy] = useState('');
+  const [driver, setDriver] = useState<VerifyDriverState | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<VerifiedSite | null>(null);
   const manualRef = useRef<HTMLDetailsElement>(null);
   const manualTouched = useRef(false);
@@ -62,6 +70,39 @@ export function VerifyPage() {
   }, [load]);
 
   const autoAvailable = Boolean(capability?.playwright && capability.driver !== false);
+  const driverReady = Boolean(capability?.driver) || Boolean(driver?.ready);
+  const driverPercent =
+    driver?.total && driver.total > 0
+      ? Math.min(99, Math.round(((driver.received || 0) / driver.total) * 100))
+      : 0;
+
+  /** 按需下载 Playwright node 驱动（约 40MB），下载中每秒轮询进度。 */
+  const installDriver = async () => {
+    setBusy('driver');
+    try {
+      const started = await apiPost<VerifyDriverState>('/api/verify_driver', {});
+      setDriver(started);
+      for (let i = 0; i < 900; i += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 1000));
+        const state = await apiGet<VerifyDriverState>('/api/verify_driver');
+        setDriver(state);
+        if (state.ready) {
+          toast('自动验证组件已安装；若仍提示不可用，重启应用后再试', 'success');
+          await load();
+          return;
+        }
+        if (!state.downloading) {
+          toast(state.error ? `下载失败：${state.error}` : '下载已停止，请重试', 'error');
+          return;
+        }
+      }
+      toast('下载超时，请稍后在验证中心重试', 'error');
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : String(cause), 'error');
+    } finally {
+      setBusy('');
+    }
+  };
 
   useEffect(() => {
     if (!manualRef.current || capability === null || manualTouched.current) return;
@@ -224,6 +265,26 @@ export function VerifyPage() {
             <>
               <b>自动验证不可用</b>
               {capability?.error ? `：${capability.error}` : ''}。请使用下方手动方式（免依赖）。
+              {capability?.playwright && !driverReady && (
+                <div className="verify-driver">
+                  <button
+                    type="button"
+                    className="btn btn--ghost btn--sm"
+                    disabled={busy === 'driver'}
+                    onClick={() => void installDriver()}
+                  >
+                    {busy === 'driver' ? (
+                      <Loader2 size={14} className="spin" />
+                    ) : (
+                      <Download size={14} />
+                    )}
+                    {busy === 'driver'
+                      ? `正在下载组件${driverPercent > 0 ? ` ${driverPercent}%` : '…'}`
+                      : '下载自动验证组件（约 40MB）'}
+                  </button>
+                  <span>装好后能自动完成人机验证；不装也能用下面的手动粘贴 Cookie。</span>
+                </div>
+              )}
             </>
           )}
         </div>

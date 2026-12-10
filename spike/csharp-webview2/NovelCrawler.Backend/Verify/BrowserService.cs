@@ -45,10 +45,12 @@ public sealed class BrowserService
     };
 
     private readonly BackendPaths _paths;
+    private readonly PlaywrightDriver _driver;
 
-    public BrowserService(BackendPaths paths)
+    public BrowserService(BackendPaths paths, PlaywrightDriver driver)
     {
         _paths = paths;
+        _driver = driver;
     }
 
     public static bool DirWritable(string? path)
@@ -103,8 +105,9 @@ public sealed class BrowserService
         return current;
     }
 
-    private static (bool Ok, string Source) DriverAvailable()
+    private (bool Ok, string Source) DriverAvailable()
     {
+        if (_driver.Ready) return (true, _driver.Dir);
         var envPath = (Environment.GetEnvironmentVariable("PLAYWRIGHT_NODEJS_PATH") ?? "").Trim();
         if (envPath.Length > 0 && File.Exists(envPath)) return (true, "环境变量指定");
         var bundled = Path.Combine(AppContext.BaseDirectory, ".playwright");
@@ -185,10 +188,11 @@ public sealed class BrowserService
         var (driverOk, driverSrc) = DriverAvailable();
         info["driver"] = driverOk;
         info["driver_src"] = driverSrc;
+        info["driver_dir"] = _driver.ActiveDir ?? _driver.Dir;
         if (!driverOk)
         {
             info["error"] = JsonUtil.Str(info["error"]) +
-                            " 未找到 Playwright 的 node 驱动(重装完整版 exe,或用「粘贴 Cookie」手动验证)";
+                            " 自动验证组件未安装（可在验证中心下载，或改用「粘贴 Cookie」手动验证）";
         }
         info["temp_writable"] = DirWritable((Environment.GetEnvironmentVariable("TEMP") ??
                                              Environment.GetEnvironmentVariable("TMP") ?? "").Trim());

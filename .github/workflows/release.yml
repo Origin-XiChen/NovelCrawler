@@ -138,11 +138,16 @@ jobs:
             gh release create "$TAG" --title "$VERSION" \
               --notes-file release-notes.md --verify-tag --latest
           fi
-          gh release upload "$TAG" \
-            "$OUT/latest.yml" \
-            "$OUT/NovelCrawler-Setup-${VERSION}.exe" \
-            "$OUT/NovelCrawler-Setup-${VERSION}.exe.blockmap" \
-            --clobber
+          ASSETS=(
+            "$OUT/latest.yml"
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe"
+            "$OUT/NovelCrawler-Setup-${VERSION}.exe.blockmap"
+          )
+          # Playwright node 驱动已从安装包拆出，随 release 提供按需下载
+          if [ -f "$OUT/playwright-driver.zip" ]; then
+            ASSETS+=("$OUT/playwright-driver.zip")
+          fi
+          gh release upload "$TAG" "${ASSETS[@]}" --clobber
 
       - name: Sign release notes
         if: startsWith(github.ref, 'refs/tags/v')
