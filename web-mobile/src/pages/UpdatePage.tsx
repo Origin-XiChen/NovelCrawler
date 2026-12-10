@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Check, ChevronUp, Download, Loader2, RefreshCw, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronUp, Download, Loader2, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { Markdown } from '../lib/markdown';
 import { downloadToPath } from '../lib/background-download';
 import {
@@ -42,6 +42,8 @@ export default function UpdatePage() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [opening, setOpening] = useState(false);
   const [hint, setHint] = useState('');
+  /** 已下载好的安装包路径：授权后直接复用，不再重下一遍 6MB */
+  const [pendingPath, setPendingPath] = useState('');
   const alive = useRef(true);
 
   const check = useCallback(async () => {
@@ -56,6 +58,7 @@ export default function UpdatePage() {
     setProbing(false);
     setSelected('');
     setPickerOpen(false);
+    setPendingPath('');
     try {
       const found = await fetchLatestApk(devChannelEnabled());
       if (!alive.current) return;
@@ -101,6 +104,37 @@ export default function UpdatePage() {
         : [];
   const picked = list.find((probe) => probe.id === selected) || null;
 
+  /** 把已经下载好的 APK 交给系统安装器；缺授权时保留路径，等用户回来再试。 */
+  const launchInstaller = async (path: string) => {
+    setHint('正在打开系统安装器…');
+    const result = await installApk(path);
+    if (result.ok) {
+      setPendingPath('');
+      setHint('已交给系统安装器，按提示完成安装；若提示签名不一致，需先卸载旧版');
+      return;
+    }
+    if (result.needPermission) {
+      setPendingPath(path);
+      setHint('安装包已下载好。请在设置里允许本应用「安装未知应用」，返回后点「继续安装」');
+      return;
+    }
+    setPendingPath('');
+    setHint('没能打开安装器，请到文件管理器手动安装（应用更新目录）');
+  };
+
+  const continueInstall = async () => {
+    if (!pendingPath) return;
+    setOpening(true);
+    setError('');
+    try {
+      await launchInstaller(pendingPath);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : '打开安装器失败');
+    } finally {
+      setOpening(false);
+    }
+  };
+
   const startDownload = async () => {
     if (!picked) return;
     setOpening(true);
@@ -117,6 +151,8 @@ export default function UpdatePage() {
             url: picked.url,
             fileName: `NovelCrawler-${version}.apk`,
             title: '应用更新',
+            expectApk: true,
+            minBytes: 2 * 1024 * 1024,
           },
           (progress) => {
             if (progress.total > 0) {
@@ -127,15 +163,7 @@ export default function UpdatePage() {
             }
           },
         );
-        setHint('正在打开系统安装器…');
-        const result = await installApk(path);
-        if (result.ok) {
-          setHint('已交给系统安装器，按提示完成安装');
-        } else if (result.needPermission) {
-          setHint('请在设置里允许本应用「安装未知应用」，返回后再点一次下载');
-        } else {
-          setHint('没能打开安装器，请到文件管理器手动安装');
-        }
+        await launchInstaller(path);
       } else {
         await openApkDownload(picked.url);
       }
@@ -235,12 +263,23 @@ export default function UpdatePage() {
             {picked && (
               <button
                 type="button"
-                className="btn btn--primary update-download"
+                className={pendingPath ? 'btn btn--ghost update-download' : 'btn btn--primary update-download'}
                 disabled={opening}
                 onClick={() => void startDownload()}
               >
                 {opening ? <Loader2 size={16} className="spin" /> : <Download size={16} />}
-                下载安装 v{update.version}
+                {pendingPath ? `重新下载 v${update.version}` : `下载安装 v${update.version}`}
+              </button>
+            )}
+            {pendingPath && (
+              <button
+                type="button"
+                className="btn btn--primary update-download"
+                disabled={opening}
+                onClick={() => void continueInstall()}
+              >
+                {opening ? <Loader2 size={16} className="spin" /> : <ShieldCheck size={16} />}
+                继续安装（已下载）
               </button>
             )}
             {hint && <div className="update-hint">{hint}</div>}

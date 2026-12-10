@@ -139,6 +139,23 @@ export function downloadInBackground(
 }
 
 /**
+ * 校验落盘文件确实是 APK（ZIP 头）。
+ * 镜像不稳定时经常返回 200 + HTML 错误页，只看 HTTP 状态会把错误页当安装包，
+ * 用户点安装才看到「解析包错误」——这里提前拦掉，并提示换通道。
+ */
+async function assertApkFile(path: string, minBytes: number): Promise<void> {
+  const blob = await readFileBlob(path);
+  if (blob.size < minBytes) {
+    throw new Error(`安装包不完整（只有 ${(blob.size / 1024).toFixed(0)} KB），请换个通道重试`);
+  }
+  const head = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+  const isZip = head[0] === 0x50 && head[1] === 0x4b && head[2] === 0x03 && head[3] === 0x04;
+  if (!isZip) {
+    throw new Error('下载到的不是安装包（通道可能返回了错误页），请换个通道重试');
+  }
+}
+
+/**
  * 下载到本地但不读回内存，返回落盘路径（应用更新 APK 用）。
  * 与 downloadInBackground 共用同一队列和原生服务。
  */
@@ -149,6 +166,10 @@ export async function downloadToPath(
     title: string;
     headers?: Record<string, string>;
     pinned?: boolean;
+    /** 下载完按 APK/ZIP 校验文件头，防止把镜像错误页当安装包 */
+    expectApk?: boolean;
+    /** 最小字节数（默认 1MB），比这还小基本不可能是安装包 */
+    minBytes?: number;
   },
   onProgress?: (progress: BackgroundDownloadProgress) => void,
 ): Promise<{ id: string; path: string }> {
@@ -170,6 +191,14 @@ export async function downloadToPath(
         });
         if (state.state === 'done') {
           if (!state.path) throw new Error('下载完成但文件路径为空');
+          if (options.expectApk) {
+            try {
+              await assertApkFile(state.path, options.minBytes ?? 1024 * 1024);
+            } catch (cause) {
+              await Native.remove({ id: ticket.id }).catch(() => undefined);
+              throw cause;
+            }
+          }
           return { id: ticket.id, path: state.path };
         }
         if (state.state === 'error' || state.state === 'cancelled') {

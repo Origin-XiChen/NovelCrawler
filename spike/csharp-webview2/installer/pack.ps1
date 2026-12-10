@@ -75,6 +75,13 @@ if (-not $ReuseStage) {
     }
 }
 
+# 调试符号不进安装包：SkiaSharp 的 libSkiaSharp.pdb 单个就有 95MB，
+# 压缩后仍占二十多兆，而运行期完全用不到（DebugType=None 管不到 NuGet 自带的 pdb）。
+if (Test-Path $payload) {
+    Get-ChildItem $payload -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue |
+        Remove-Item -Force -ErrorAction SilentlyContinue
+}
+
 $makensisCandidates = @(
     (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\Bin\makensis.exe'),
     (Join-Path $env:LOCALAPPDATA 'tauri\NSIS\makensis.exe')
