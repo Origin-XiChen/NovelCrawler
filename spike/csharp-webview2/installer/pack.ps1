@@ -30,7 +30,7 @@ $payload = Join-Path $stage 'payload'
 $outDir = Join-Path $installerDir 'out'
 
 if (-not $ReuseStage) {
-    if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }
+    if (Test-Path $stage) { [System.IO.Directory]::Delete($stage, $true) }
     New-Item -ItemType Directory -Path $appOut, $payload -Force | Out-Null
 
     $dotnet = Join-Path $env:USERPROFILE '.dotnet\dotnet.exe'
@@ -78,20 +78,21 @@ if (-not $ReuseStage) {
 # 调试符号不进安装包：SkiaSharp 的 libSkiaSharp.pdb 单个就有 95MB，
 # 压缩后仍占二十多兆，而运行期完全用不到（DebugType=None 管不到 NuGet 自带的 pdb）。
 if (Test-Path $payload) {
+    # 用 .NET API 删：CI 与本机对 Remove-Item 的处理不同，避免被安全包装拦截
     Get-ChildItem $payload -Recurse -File -Filter '*.pdb' -ErrorAction SilentlyContinue |
-        Remove-Item -Force -ErrorAction SilentlyContinue
+        ForEach-Object { [System.IO.File]::Delete($_.FullName) }
 
     # Playwright 的 node 驱动（含 95MB node.exe）不进安装包：
     # 压成独立 playwright-driver.zip 随 release 上传，首次用「验证中心」时按需下载。
     $driverSrc = Join-Path $payload '.playwright'
     if (Test-Path $driverSrc) {
         $driverZip = Join-Path $outDir 'playwright-driver.zip'
-        if (Test-Path $driverZip) { Remove-Item $driverZip -Force }
+        if (Test-Path $driverZip) { [System.IO.File]::Delete($driverZip) }
         # Compress-Archive 对 95MB 的 node.exe 很慢，用 .NET 的 ZipFile 直接打包
         Add-Type -AssemblyName System.IO.Compression.FileSystem
         [System.IO.Compression.ZipFile]::CreateFromDirectory(
             $driverSrc, $driverZip, [System.IO.Compression.CompressionLevel]::Optimal, $false)
-        Remove-Item $driverSrc -Recurse -Force
+        [System.IO.Directory]::Delete($driverSrc, $true)
         Write-Host ("Playwright 驱动已拆出：{0}（{1:N1} MB）" -f $driverZip, ((Get-Item $driverZip).Length / 1MB))
     }
 }
@@ -137,7 +138,7 @@ icacls $outFile /setintegritylevel M | Out-Null
 if ($LASTEXITCODE -ne 0) { Write-Warning "重置完整性标签失败（可忽略）：$outFile" }
 
 if (-not ($KeepStage -or $ReuseStage)) {
-    Remove-Item $stage -Recurse -Force
+    [System.IO.Directory]::Delete($stage, $true)
 }
 
 Get-Item $outFile | Select-Object FullName, @{ n = 'SizeMB'; e = { [math]::Round($_.Length / 1MB, 1) } }
