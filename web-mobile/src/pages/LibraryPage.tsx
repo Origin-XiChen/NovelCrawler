@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiGet, mediaUrl } from '../lib/api';
 import { getActiveServer, touchServer } from '../lib/connection';
+import { useServerStatus } from '../lib/serverStatus';
 import {
   displayName,
   errorMessage,
@@ -92,6 +93,8 @@ function ComicCover({ group }: { group: ComicFileGroup }) {
 export default function LibraryPage() {
   const navigate = useNavigate();
   const [server] = useState(() => getActiveServer());
+  // 有配对记录不等于连得上：状态跟随 15s 心跳，电脑关机时不再一直显示「已连接」
+  const link = useServerStatus();
   const [tab, setTab] = useState<ShelfTab>('novel');
   const [novels, setNovels] = useState<FileEntry[]>([]);
   const [comics, setComics] = useState<ComicFileGroup[]>([]);
@@ -177,17 +180,27 @@ export default function LibraryPage() {
     [comics, keyword],
   );
 
-  const disconnected = !server || (Boolean(error) && !loading);
+  const checking = Boolean(server) && (link === 'unknown' || link === 'checking');
+  const disconnected = !server || link === 'offline';
   // 首次加载就没连上:别再显示"电脑上还没有小说"误导人
   const offline = disconnected && novels.length === 0 && comics.length === 0;
+  const linkLabel = !server
+    ? '未连接电脑'
+    : link === 'offline'
+      ? '电脑未响应'
+      : checking
+        ? '连接中'
+        : '已连接';
 
   return (
     <div className="library-page">
       <header className="library-header">
         <div>
           <div className="library-header__eyebrow">
-            <span className={`status-dot${disconnected ? ' is-offline' : ''}`} />
-            {!server ? '未连接电脑' : disconnected ? '连接断开' : '已连接'}
+            <span
+              className={`status-dot${disconnected ? ' is-offline' : checking ? ' is-pending' : ''}`}
+            />
+            {linkLabel}
           </div>
           <h1>{server?.name || '电脑书库'}</h1>
           <p>{server ? server.baseUrl.replace(/^https?:\/\//, '') : '连接电脑后可下载新书'}</p>

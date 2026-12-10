@@ -3145,6 +3145,11 @@ img {
   box-shadow: 0 0 0 3px var(--surface-2);
 }
 
+.status-dot.is-pending {
+  background: var(--warn);
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+
 .home-header h1 {
   margin: 7px 0 3px;
   font-size: 25px;
