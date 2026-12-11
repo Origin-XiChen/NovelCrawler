@@ -11,6 +11,33 @@ export const OPDS_UA =
 
 const DEFAULT_BASE = 'https://opds.wol.moe/zh_CN';
 const BASE_KEY = 'nc.opds.base';
+const LOCAL_BASES_KEY = 'nc.opds.local.bases';
+
+/**
+ * 手机本地缓存的站点队列：电脑在线时同步它的「主源 + 子源」，
+ * 电脑离线时按这份顺序直连，手机也能自己刷目录。
+ */
+function localBases(): string[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_BASES_KEY);
+    if (raw) {
+      const list = JSON.parse(raw) as string[];
+      if (Array.isArray(list) && list.length > 0) return list;
+    }
+  } catch {
+    /* 隐私模式 */
+  }
+  return [DEFAULT_BASE];
+}
+
+function saveLocalBases(bases: string[]): void {
+  try {
+    const clean = bases.filter((item) => /^https?:\/\//i.test(item));
+    if (clean.length > 0) localStorage.setItem(LOCAL_BASES_KEY, JSON.stringify(clean));
+  } catch {
+    /* 隐私模式 */
+  }
+}
 
 /**
  * 封面统一走电脑代理：手机常常连不上 opds.wol.moe（海外镜像），
@@ -90,12 +117,19 @@ export interface OpdsSources {
   default?: string;
 }
 
-export function fetchOpdsSources(): Promise<OpdsSources> {
-  return apiGet<OpdsSources>('/api/opds_sources');
+export async function fetchOpdsSources(): Promise<OpdsSources> {
+  const data = await apiGet<OpdsSources>('/api/opds_sources');
+  saveLocalBases(data.bases);
+  return data;
 }
 
-export function saveOpdsSources(bases: string[], active?: string): Promise<OpdsSources> {
-  return apiPost<OpdsSources>('/api/opds_sources', { bases, active: active || '' });
+export async function saveOpdsSources(bases: string[], active?: string): Promise<OpdsSources> {
+  const data = await apiPost<OpdsSources>('/api/opds_sources', {
+    bases,
+    active: active || '',
+  });
+  saveLocalBases(data.bases);
+  return data;
 }
 
 export function testOpdsSource(
@@ -111,6 +145,7 @@ export interface OpdsEntry {
   summary: string;
   cover: string;
   epub: string;
+  href: string;
   updated: string;
 }
 
@@ -175,6 +210,7 @@ export function parseCatalog(xml: string, baseUrl: string): OpdsCatalog {
       summary: nodeText(el, 'summary'),
       cover: resolveHref(baseUrl, cover),
       epub: resolveHref(baseUrl, epub),
+      href: resolveHref(baseUrl, epub),
       updated: nodeText(el, 'updated'),
     });
   }
@@ -185,28 +221,21 @@ export function parseCatalog(xml: string, baseUrl: string): OpdsCatalog {
   return { entries, next };
 }
 
-/**
- * 目录统一由电脑抓：手机常连不上 OPDS 源（海外镜像），
- * 电脑上还有「主源 + 子源」队列会在站点故障时自动切换。
- */
-export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
-  const data = await apiGet<{
-    ok?: boolean;
-    error?: string;
-    items?: {
-      id?: string;
-      title?: string;
-      author?: string;
-      summary?: string;
-      cover?: string;
-      epub?: string;
-      updated?: string;
-      is_nav?: boolean;
-    }[];
-  }>('/api/opds', { url });
-  if (data.error) throw new Error(data.error);
+interface RawOpdsItem {
+  id?: string;
+  href?: string;
+  title?: string;
+  author?: string;
+  summary?: string;
+  cover?: string;
+  epub?: string;
+  updated?: string;
+  is_nav?: boolean;
+}
+
+function mapCatalogItems(items: RawOpdsItem[]): OpdsEntry[] {
   const entries: OpdsEntry[] = [];
-  for (const item of data.items || []) {
+  for (const item of items) {
     if (!item.epub) continue;
     entries.push({
       id: item.id || item.epub,
@@ -215,10 +244,63 @@ export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
       summary: item.summary || '',
       cover: item.cover || '',
       epub: item.epub,
+      href: item.href || item.epub,
       updated: item.updated || '',
     });
   }
-  return { entries, next: '' };
+  return entries;
+}
+
+async function httpGetText(url: string): Promise<string> {
+  if (IS_NATIVE) {
+    const res = await CapacitorHttp.get({
+      url,
+      headers: {
+        'User-Agent': OPDS_UA,
+        Accept: 'application/atom+xml,application/xml;q=0.9,*/*;q=0.8',
+      },
+      responseType: 'text',
+      connectTimeout: 15000,
+      readTimeout: 30000,
+    });
+    if (res.status >= 400) throw new Error(`目录请求失败（HTTP ${res.status}）`);
+    return typeof res.data === 'string' ? res.data : '';
+  }
+  const res = await fetch(url, { headers: { Accept: 'application/atom+xml' } });
+  if (!res.ok) throw new Error(`目录请求失败（HTTP ${res.status}）`);
+  return res.text();
+}
+
+/** 电脑离线时的兜底：按手机本地队列逐个直连。 */
+async function fetchCatalogDirect(path: string, serverError: unknown): Promise<OpdsCatalog> {
+  let last: unknown = serverError;
+  for (const base of localBases()) {
+    const url = path.startsWith('http') ? path : `${base}${path}`;
+    try {
+      const xml = await httpGetText(url);
+      return parseCatalog(xml, url);
+    } catch (cause) {
+      last = cause;
+    }
+  }
+  throw last instanceof Error ? last : new Error('目录加载失败');
+}
+
+/**
+ * 目录优先由电脑抓（电脑有站点队列、能过部分网络限制）；
+ * 电脑不在线时退回手机本地队列直连，保证手机能独立刷目录。
+ */
+export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
+  try {
+    const data = await apiGet<{ ok?: boolean; error?: string; items?: RawOpdsItem[] }>(
+      '/api/opds',
+      { url },
+    );
+    if (data.error) throw new Error(data.error);
+    return { entries: mapCatalogItems(data.items || []), next: '' };
+  } catch (serverError) {
+    return fetchCatalogDirect(url, serverError);
+  }
 }
 
 function base64ToBytes(base64: string): Uint8Array {

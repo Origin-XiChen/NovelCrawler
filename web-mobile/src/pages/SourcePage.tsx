@@ -20,6 +20,8 @@ import { IS_NATIVE } from '../lib/native';
 import SkeletonList from '../components/SkeletonList';
 import { importLocalFile } from '../lib/offline/localImport';
 import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrary';
+import { startWenku8Job, useWenku8Jobs } from '../lib/wenku8Jobs';
+import { wenku8BookId } from '../lib/wenku8';
 import {
   describeOpdsError,
   fetchCatalog,
@@ -64,6 +66,7 @@ function shelfIdOf(entry: OpdsEntry): string {
 export default function SourcePage() {
   const navigate = useNavigate();
   const library = useLocalLibrary();
+  const jobs = useWenku8Jobs();
   const [feedKey, setFeedKey] = useState(() => opdsFeeds()[0].key);
   const feeds = useMemo(() => opdsFeeds(), []);
   const sourceHost = useMemo(() => opdsBaseHost(), []);
@@ -277,15 +280,29 @@ export default function SourcePage() {
         [key]: { phase: 'done', received: blob.size, total: blob.size },
       }));
     } catch (cause) {
-      setStatus((prev) => ({
-        ...prev,
-        [key]: {
-          phase: 'error',
-          received: 0,
-          total: 0,
-          error: describeOpdsError(cause),
-        },
-      }));
+      // 源站不可用：手机直接从文库镜像抓，抓完自动进书架
+      try {
+        startWenku8Job({
+          title: entry.title,
+          epub: entry.epub,
+          url: entry.href,
+          summary: entry.summary,
+        });
+        setStatus((prev) => ({
+          ...prev,
+          [key]: { phase: 'downloading', received: 0, total: 0 },
+        }));
+      } catch (fallback) {
+        setStatus((prev) => ({
+          ...prev,
+          [key]: {
+            phase: 'error',
+            received: 0,
+            total: 0,
+            error: describeOpdsError(fallback),
+          },
+        }));
+      }
     }
   };
 
@@ -305,17 +322,37 @@ export default function SourcePage() {
       announceLibraryChange();
       navigate(`/local/read/${encodeURIComponent(book.id)}`);
     } catch (cause) {
-      setReadError(describeOpdsError(cause));
+      // 源站不可用：手机直接从文库镜像抓，任务在全局跑，切页不中断
+      try {
+        startWenku8Job({
+          title: entry.title,
+          epub: entry.epub,
+          url: entry.href,
+          summary: entry.summary,
+        });
+        setReadError('');
+      } catch (fallback) {
+        setReadError(describeOpdsError(fallback));
+      }
       setReadingKey('');
     }
   };
 
+
+  const grabBookId = active ? wenku8BookId(active.epub || active.href) : null;
+  const grabJob = grabBookId ? jobs.find((job) => job.bookId === grabBookId) : undefined;
   const activeKey = active ? entryKey(active) : '';
   const activeState = active ? status[activeKey] : undefined;
   const activeBook = active
     ? library.books.find((book) => book.id === shelfIdOf(active))
     : undefined;
   const activeDone = activeState?.phase === 'done' || Boolean(activeBook);
+
+  // 手机直抓完成且详情还开着：直接进阅读器
+  useEffect(() => {
+    if (grabJob?.state !== 'done' || !grabJob.localId || !active) return;
+    navigate(`/local/read/${encodeURIComponent(grabJob.localId)}`);
+  }, [grabJob?.state, grabJob?.localId, active, navigate]);
 
   return (
     <div className="opds-page">
@@ -428,7 +465,14 @@ export default function SourcePage() {
                     alt=""
                     loading="lazy"
                     onError={(event) => {
-                      event.currentTarget.style.display = 'none';
+                      const img = event.currentTarget;
+                      // 电脑离线时代理会失败，退回源站原图再试一次
+                      if (img.dataset.direct !== '1') {
+                        img.dataset.direct = '1';
+                        img.src = entry.cover;
+                        return;
+                      }
+                      img.style.display = 'none';
                     }}
                   />
                 )}
@@ -493,7 +537,13 @@ export default function SourcePage() {
                     src={opdsCoverUrl(active.cover)}
                     alt=""
                     onError={(event) => {
-                      event.currentTarget.style.display = 'none';
+                      const img = event.currentTarget;
+                      if (img.dataset.direct !== '1') {
+                        img.dataset.direct = '1';
+                        img.src = active.cover;
+                        return;
+                      }
+                      img.style.display = 'none';
                     }}
                   />
                 ) : (
@@ -517,6 +567,16 @@ export default function SourcePage() {
 
             {active.summary && <p className="opds-sheet__desc">{active.summary}</p>}
             {readError && <p className="opds-sheet__error">{readError}</p>}
+            {grabJob?.state === 'running' && (
+              <p className="opds-sheet__progress">
+                <Loader2 size={14} className="spin" />
+                手机直抓中
+                {grabJob.total > 0 ? ` ${grabJob.done}/${grabJob.total} 章` : '，正在解析目录'}…
+              </p>
+            )}
+            {grabJob?.state === 'error' && (
+              <p className="opds-sheet__error">手机直抓失败：{grabJob.error}</p>
+            )}
 
             <div className="opds-sheet__actions">
               {activeDone ? (

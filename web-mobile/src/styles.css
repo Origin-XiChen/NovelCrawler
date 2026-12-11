@@ -4497,6 +4497,15 @@ img {
   white-space: pre-line;
 }
 
+.opds-sheet__progress {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 10px 0 0;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
 .opds-sheet__error {
   margin: 12px 0 0;
   color: var(--danger);

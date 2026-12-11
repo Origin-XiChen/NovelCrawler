@@ -14,6 +14,7 @@ import { errorMessage, gradientFor, initialOf } from '../lib/format';
 import { fetchEpubFile, opdsCoverUrl } from '../lib/opds';
 import { importLocalFile } from '../lib/offline/localImport';
 import { importBook } from '../lib/offline/transfer';
+import { startWenku8Job } from '../lib/wenku8Jobs';
 import { announceLibraryChange } from '../lib/offline/useLibrary';
 import { useServerStatus } from '../lib/serverStatus';
 import type { RecommendItem, RecommendLightState, RecommendWebState } from '../lib/types';
@@ -27,7 +28,10 @@ function safeFileName(title: string): string {
 
 function Cover({ item }: { item: RecommendItem }) {
   const [broken, setBroken] = useState(false);
-  const cover = opdsCoverUrl(item.cover || '');
+  const [direct, setDirect] = useState(false);
+  const raw = item.cover || '';
+  // 电脑在线时走代理；代理失败说明电脑离线，退回源站原图
+  const cover = direct || !raw ? raw : opdsCoverUrl(raw);
   if (!cover || broken) {
     return (
       <span className="rec-cover rec-cover--fallback" style={{ background: gradientFor(item.title) }}>
@@ -37,7 +41,15 @@ function Cover({ item }: { item: RecommendItem }) {
   }
   return (
     <span className="rec-cover">
-      <img src={cover} alt="" loading="lazy" onError={() => setBroken(true)} />
+      <img
+        src={cover}
+        alt=""
+        loading="lazy"
+        onError={() => {
+          if (!direct && raw) setDirect(true);
+          else setBroken(true);
+        }}
+      />
     </span>
   );
 }
@@ -210,7 +222,18 @@ export default function RecommendPage() {
       }
       throw new Error('电脑抓取超时，请稍后在电脑书架查看');
     } catch (cause) {
-      setNotice(`打开失败：${errorMessage(cause)}`);
+      // 电脑也不可用：手机自己从文库镜像抓，抓完整本后进书架
+      try {
+        startWenku8Job({
+          title: item.title,
+          epub: item.epub,
+          url: item.url,
+          summary: item.desc,
+        });
+        setNotice('电脑连不上，已改为手机直抓，完成后会出现在本地书架');
+      } catch {
+        setNotice(`打开失败：${errorMessage(cause)}`);
+      }
     } finally {
       setReadingKey('');
     }
