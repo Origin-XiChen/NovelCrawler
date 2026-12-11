@@ -20,7 +20,7 @@ import { IS_NATIVE } from '../lib/native';
 import SkeletonList from '../components/SkeletonList';
 import { importLocalFile } from '../lib/offline/localImport';
 import { announceLibraryChange, useLocalLibrary } from '../lib/offline/useLibrary';
-import { startWenku8Job, useWenku8Jobs } from '../lib/wenku8Jobs';
+import { ensureWenku8Job, useWenku8Jobs } from '../lib/wenku8Jobs';
 import { wenku8BookId } from '../lib/wenku8';
 import {
   describeOpdsError,
@@ -282,16 +282,15 @@ export default function SourcePage() {
     } catch (cause) {
       // 源站不可用：手机直接从文库镜像抓，抓完自动进书架
       try {
-        startWenku8Job({
+        const job = ensureWenku8Job({
           title: entry.title,
           epub: entry.epub,
           url: entry.href,
           summary: entry.summary,
         });
-        setStatus((prev) => ({
-          ...prev,
-          [key]: { phase: 'downloading', received: 0, total: 0 },
-        }));
+        navigate(
+          `/grab/${job.bookId}?mode=download&title=${encodeURIComponent(entry.title)}&epub=${encodeURIComponent(entry.epub)}&url=${encodeURIComponent(entry.href)}`,
+        );
       } catch (fallback) {
         setStatus((prev) => ({
           ...prev,
@@ -324,13 +323,15 @@ export default function SourcePage() {
     } catch (cause) {
       // 源站不可用：手机直接从文库镜像抓，任务在全局跑，切页不中断
       try {
-        startWenku8Job({
+        const job = ensureWenku8Job({
           title: entry.title,
           epub: entry.epub,
           url: entry.href,
           summary: entry.summary,
         });
-        setReadError('');
+        navigate(
+          `/grab/${job.bookId}?mode=read&title=${encodeURIComponent(entry.title)}&epub=${encodeURIComponent(entry.epub)}&url=${encodeURIComponent(entry.href)}`,
+        );
       } catch (fallback) {
         setReadError(describeOpdsError(fallback));
       }

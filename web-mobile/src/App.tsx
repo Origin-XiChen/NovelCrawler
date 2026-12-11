@@ -23,6 +23,7 @@ import RecommendPage from './pages/RecommendPage';
 import SettingsPage from './pages/SettingsPage';
 import ShelfPage from './pages/ShelfPage';
 import SourcePage from './pages/SourcePage';
+import GrabPage from './pages/GrabPage';
 import UpdatePage from './pages/UpdatePage';
 import { apiGet } from './lib/api';
 import { loadedBuildId } from './lib/build';
@@ -208,6 +209,7 @@ export default function App() {
         <Route path="/sync" element={<SyncPage />} />
         <Route path="/update" element={<UpdatePage />} />
         <Route path="/source" element={<Shell><SourcePage /></Shell>} />
+        <Route path="/grab/:bookId" element={<GrabPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </ConfirmProvider>

@@ -14,7 +14,7 @@ import { errorMessage, gradientFor, initialOf } from '../lib/format';
 import { fetchEpubFile, opdsCoverUrl } from '../lib/opds';
 import { importLocalFile } from '../lib/offline/localImport';
 import { importBook } from '../lib/offline/transfer';
-import { startWenku8Job } from '../lib/wenku8Jobs';
+import { ensureWenku8Job } from '../lib/wenku8Jobs';
 import { announceLibraryChange } from '../lib/offline/useLibrary';
 import { useServerStatus } from '../lib/serverStatus';
 import type { RecommendItem, RecommendLightState, RecommendWebState } from '../lib/types';
@@ -224,13 +224,15 @@ export default function RecommendPage() {
     } catch (cause) {
       // 电脑也不可用：手机自己从文库镜像抓，抓完整本后进书架
       try {
-        startWenku8Job({
+        const job = ensureWenku8Job({
           title: item.title,
           epub: item.epub,
           url: item.url,
           summary: item.desc,
         });
-        setNotice('电脑连不上，已改为手机直抓，完成后会出现在本地书架');
+        navigate(
+          `/grab/${job.bookId}?mode=read&title=${encodeURIComponent(item.title)}&epub=${encodeURIComponent(item.epub || item.url)}&url=${encodeURIComponent(item.url)}`,
+        );
       } catch {
         setNotice(`打开失败：${errorMessage(cause)}`);
       }
