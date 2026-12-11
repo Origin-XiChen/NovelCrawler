@@ -38,6 +38,10 @@ internal static class Wenku8
     };
 
     private static readonly Regex EpubIdRe = new("/epub/(\\d+)\\.epub", RegexOptions.Compiled);
+
+    private static readonly Regex SiteRe = new(
+        @"https?://(?:www\.)?wenku8\.(?:net|cc)",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ChapterLinkRe = new("href=\"([^\"]*?(?:\\d{4,}|/\\d+/)\\.htm)\"[^>]*>([^<]{2,60})<",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TocLinkRe = new("href=\"(/novel/\\d+/\\d+/index\\.htm)\"", RegexOptions.Compiled);
@@ -75,9 +79,57 @@ internal static class Wenku8
         return match.Success ? match.Groups[1].Value : null;
     }
 
+    /// <summary>
+    /// 主站被 Cloudflare 挑战（403 Cf-Mitigated: challenge）时自动改用镜像站。
+    /// 2026-12 实测 www.wenku8.net 全站 403，www.wenku8.cc 正常返回同一份内容。
+    /// </summary>
+    private static readonly string[] Sites =
+    {
+        "https://www.wenku8.net",
+        "https://www.wenku8.cc",
+    };
+
+    private static int _siteIndex;
+
+    private static string RewriteSite(string url, string site)
+    {
+        if (url.Contains("wenku8.net", StringComparison.OrdinalIgnoreCase) ||
+            url.Contains("wenku8.cc", StringComparison.OrdinalIgnoreCase))
+        {
+            return SiteRe.Replace(url, site);
+        }
+        return url;
+    }
+
     private static string Fetch(string url, int timeout = 30, int retries = 3)
     {
         Exception? last = null;
+        var start = Volatile.Read(ref _siteIndex);
+        for (var step = 0; step < Sites.Length; step++)
+        {
+            var index = (start + step) % Sites.Length;
+            var target = RewriteSite(url, Sites[index]);
+            try
+            {
+                var text = FetchFrom(target, timeout, retries);
+                Volatile.Write(ref _siteIndex, index);
+                return text;
+            }
+            catch (HttpRequestException ex)
+            {
+                // 403/解析失败都换下一个站点再试
+                last = ex;
+            }
+        }
+        throw last ?? new HttpRequestException($"请求失败: {url}");
+    }
+
+    private static string FetchFrom(string url, int timeout, int retries)
+    {
+        Exception? last = null;
+        var origin = Uri.TryCreate(url, UriKind.Absolute, out var parsed)
+            ? parsed.GetLeftPart(UriPartial.Authority) + "/"
+            : "https://www.wenku8.net/";
         for (var i = 0; i < retries; i++)
         {
             try
@@ -86,7 +138,7 @@ internal static class Wenku8
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
                 request.Headers.TryAddWithoutValidation("User-Agent",
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
-                request.Headers.TryAddWithoutValidation("Referer", "https://www.wenku8.net/");
+                request.Headers.TryAddWithoutValidation("Referer", origin);
                 using var response = Client.Send(request, cts.Token);
                 var status = (int)response.StatusCode;
                 if (status >= 500)
@@ -259,15 +311,18 @@ internal static class Wenku8
     private static byte[] DownloadImage(string url, int timeout = 30, int retries = 2)
     {
         Exception? last = null;
+        var site = Sites[Volatile.Read(ref _siteIndex)];
+        var target = RewriteSite(url, site);
+        var referer = site + "/";
         for (var i = 0; i <= retries; i++)
         {
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeout));
-                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                using var request = new HttpRequestMessage(HttpMethod.Get, target);
                 request.Headers.TryAddWithoutValidation("User-Agent",
                     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36");
-                request.Headers.TryAddWithoutValidation("Referer", "https://www.wenku8.net/");
+                request.Headers.TryAddWithoutValidation("Referer", referer);
                 using var response = Client.Send(request, cts.Token);
                 var status = (int)response.StatusCode;
                 if (status >= 400) throw new HttpRequestException($"HTTP {status}: {url}");

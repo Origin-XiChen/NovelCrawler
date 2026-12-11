@@ -266,6 +266,7 @@ public sealed partial class ApiRouter
                 "/api/comic_subscriptions" when method == "DELETE" => await ComicSubsDeleteAsync(context),
                 "/api/comic_source" when method == "DELETE" => await ComicSourceDeleteAsync(context),
                 "/api/opds" when method == "GET" => await OpdsAsync(context),
+                "/api/opds_cover" when method == "GET" => await OpdsCoverAsync(context),
                 "/api/opds_download" when method == "POST" => await OpdsDownloadAsync(context),
                 "/api/opds_challenge" when method == "POST" => await OpdsChallengeAsync(context),
                 "/api/verify_status" when method == "GET" => await VerifyStatusAsync(context),

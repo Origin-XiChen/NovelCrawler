@@ -8,6 +8,68 @@ public sealed partial class ApiRouter
 {
     private const string DefaultOpdsUrl = "https://opds.wol.moe/zh_CN";
 
+    private static readonly HttpClient OpdsCoverClient = new(new HttpClientHandler
+    {
+        AllowAutoRedirect = true,
+        AutomaticDecompression = System.Net.DecompressionMethods.GZip |
+                                 System.Net.DecompressionMethods.Deflate,
+    })
+    {
+        Timeout = TimeSpan.FromSeconds(20),
+    };
+
+    /// <summary>
+    /// 代理 OPDS / 文库封面：手机常常连不上 opds.wol.moe（海外镜像），
+    /// 但电脑能连，封面统一由电脑取回再转给手机。
+    /// 只允许固定几个域名，避免变成通用 SSRF 代理。
+    /// </summary>
+    private async Task<bool> OpdsCoverAsync(HttpContext context)
+    {
+        var raw = FirstQuery(context, "url").Trim();
+        if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) || uri.Scheme != "https")
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "无效的封面地址" });
+            return true;
+        }
+        var host = uri.Host.ToLowerInvariant();
+        if (host != "opds.wol.moe" && !host.EndsWith(".wol.moe", StringComparison.Ordinal) &&
+            !host.EndsWith("wenku8.net", StringComparison.Ordinal))
+        {
+            await WriteJsonAsync(context, 403, new JsonObject { ["error"] = "不支持的封面来源" });
+            return true;
+        }
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            request.Headers.UserAgent.ParseAdd(
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
+            request.Headers.Referrer = new Uri("https://opds.wol.moe/");
+            using var response = await OpdsCoverClient.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, context.RequestAborted);
+            var type = response.Content.Headers.ContentType?.MediaType ?? "";
+            if (!response.IsSuccessStatusCode || !type.StartsWith("image/", StringComparison.Ordinal))
+            {
+                await WriteJsonAsync(context, 502, new JsonObject
+                {
+                    ["error"] = $"封面获取失败 ({(int)response.StatusCode})",
+                });
+                return true;
+            }
+            var bytes = await response.Content.ReadAsByteArrayAsync(context.RequestAborted);
+            context.Response.StatusCode = 200;
+            context.Response.ContentType = type;
+            context.Response.Headers.CacheControl = "public, max-age=86400";
+            await context.Response.Body.WriteAsync(bytes, context.RequestAborted);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 502, new JsonObject { ["error"] = $"封面获取失败: {ex.Message}" });
+            return true;
+        }
+    }
+
     private async Task<bool> OpdsAsync(HttpContext context)
     {
         var url = FirstQuery(context, "url").Trim();

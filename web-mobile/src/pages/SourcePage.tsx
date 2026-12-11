@@ -24,6 +24,7 @@ import {
   fetchCatalog,
   fetchEpubFile,
   opdsBaseHost,
+  opdsCoverUrl,
   opdsFeeds,
   opdsSearchUrl,
   OPDS_UA,
@@ -336,7 +337,7 @@ export default function SourcePage() {
                 <BookOpen size={22} />
                 {entry.cover && (
                   <img
-                    src={entry.cover}
+                    src={opdsCoverUrl(entry.cover)}
                     alt=""
                     loading="lazy"
                     onError={(event) => {
@@ -402,7 +403,7 @@ export default function SourcePage() {
               <div className="opds-sheet__cover">
                 {active.cover ? (
                   <img
-                    src={active.cover}
+                    src={opdsCoverUrl(active.cover)}
                     alt=""
                     onError={(event) => {
                       event.currentTarget.style.display = 'none';

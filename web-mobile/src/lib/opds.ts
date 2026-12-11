@@ -3,6 +3,7 @@
  * WebView 直接 fetch 外部域名会被 CORS 拦截，原生环境统一走 CapacitorHttp。
  */
 import { CapacitorHttp } from '@capacitor/core';
+import { mediaUrl } from './api';
 import { IS_NATIVE } from './native';
 
 export const OPDS_UA =
@@ -10,6 +11,16 @@ export const OPDS_UA =
 
 const DEFAULT_BASE = 'https://opds.wol.moe/zh_CN';
 const BASE_KEY = 'nc.opds.base';
+
+/**
+ * 封面统一走电脑代理：手机常常连不上 opds.wol.moe（海外镜像），
+ * 电脑能连，由 `/api/opds_cover` 取回再转给手机。
+ */
+export function opdsCoverUrl(url: string): string {
+  const raw = (url || '').trim();
+  if (!raw) return '';
+  return mediaUrl(`/api/opds_cover?url=${encodeURIComponent(raw)}`);
+}
 
 export interface OpdsFeed {
   key: string;

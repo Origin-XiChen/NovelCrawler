@@ -11,8 +11,9 @@ import {
 import { apiGet, apiPost } from '../lib/api';
 import { getActiveServer } from '../lib/connection';
 import { errorMessage, gradientFor, initialOf } from '../lib/format';
-import { fetchEpubFile } from '../lib/opds';
+import { fetchEpubFile, opdsCoverUrl } from '../lib/opds';
 import { importLocalFile } from '../lib/offline/localImport';
+import { importBook } from '../lib/offline/transfer';
 import { announceLibraryChange } from '../lib/offline/useLibrary';
 import { useServerStatus } from '../lib/serverStatus';
 import type { RecommendItem, RecommendLightState, RecommendWebState } from '../lib/types';
@@ -26,7 +27,7 @@ function safeFileName(title: string): string {
 
 function Cover({ item }: { item: RecommendItem }) {
   const [broken, setBroken] = useState(false);
-  const cover = item.cover || '';
+  const cover = opdsCoverUrl(item.cover || '');
   if (!cover || broken) {
     return (
       <span className="rec-cover rec-cover--fallback" style={{ background: gradientFor(item.title) }}>
@@ -154,14 +155,53 @@ export default function RecommendPage() {
     setNotice('');
     setReadingKey(item.title);
     try {
-      const file = await fetchEpubFile(url, safeFileName(item.title));
-      const book = await importLocalFile(file, {
-        online: true,
+      // 源站 epub 接口经常 5xx，先试手机直连（源站恢复时最快）
+      try {
+        const file = await fetchEpubFile(url, safeFileName(item.title));
+        const book = await importLocalFile(file, {
+          online: true,
+          title: item.title,
+          description: item.desc,
+        });
+        announceLibraryChange();
+        navigate(`/local/read/${encodeURIComponent(book.id)}`);
+        return;
+      } catch {
+        // 直连失败：交给电脑从 Wenku8 主站抓，抓完再传回手机
+      }
+
+      setNotice('文库直连失败，正在让电脑抓取（约 1-2 分钟）…');
+      const task = await apiPost<{ task_id?: string; id?: string }>('/api/opds_download', {
+        url,
         title: item.title,
-        description: item.desc,
+        cover: item.cover || '',
+        mode: 'local',
       });
-      announceLibraryChange();
-      navigate(`/local/read/${encodeURIComponent(book.id)}`);
+      const tid = task.task_id || task.id;
+      if (!tid) throw new Error('电脑没有返回任务号');
+
+      for (let attempt = 0; attempt < 100; attempt += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, 3000));
+        const state = await apiGet<{
+          state?: string;
+          error?: string;
+          out_path?: string;
+          current?: string;
+        }>('/api/status', { id: tid });
+        if (state.state === 'error') throw new Error(state.error || '电脑抓取失败');
+        if (state.state === 'cancelled') throw new Error('电脑上的抓取任务已停止');
+        if (state.state === 'done') {
+          const name = (state.out_path || '').split(/[\\/]/).pop() || '';
+          if (!name) throw new Error('电脑抓取完成但没有文件名');
+          setNotice('电脑抓取完成，正在传到手机…');
+          const book = await importBook({ kind: 'novel', file: name });
+          announceLibraryChange();
+          navigate(`/local/read/${encodeURIComponent(book.id)}`);
+          return;
+        }
+        if (state.current) setNotice(`电脑抓取中：${state.current}`);
+      }
+      throw new Error('电脑抓取超时，请稍后在电脑书架查看');
     } catch (cause) {
       setNotice(`打开失败：${errorMessage(cause)}`);
     } finally {
