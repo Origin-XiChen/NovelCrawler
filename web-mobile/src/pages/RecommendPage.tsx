@@ -112,6 +112,13 @@ export default function RecommendPage() {
     return () => window.clearInterval(timer);
   }, [light?.running, listKey, loadLight, tab]);
 
+  // 网文源全挂时别让推荐页空着：自动落到有书的轻小说榜单
+  useEffect(() => {
+    if (tab !== 'web' || !web || web.running) return;
+    if ((web.items?.length ?? 0) > 0) return;
+    if ((light?.items?.length ?? 0) > 0) setTab('light');
+  }, [tab, web, light]);
+
   const genres = web?.genres ?? [];
   const items = useMemo(() => {
     const all = web?.items ?? [];
