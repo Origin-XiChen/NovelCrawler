@@ -58,7 +58,68 @@ public static class OpdsClient
         return Client.Send(request, cts.Token);
     }
 
+    /// <summary>站点队列；由 ApiRouter 构造时注入，测试或工具场景可为 null。</summary>
+    public static OpdsSourcesStore? Sources { get; set; }
+
+    /// <summary>
+    /// 按「主源 + 子源」队列依次尝试，成功的站点记为 active。
+    /// url 可以是绝对地址，也可以是相对 OPDS 根的路径（如 /lastUpdate.xml）。
+    /// </summary>
     public static string Fetch(string url, int timeoutSeconds = 25, string? cookiePath = null)
+    {
+        var sources = Sources;
+        var ordered = sources?.Ordered() ?? new List<string> { OpdsSourcesStore.DefaultBase };
+        var known = sources?.Bases ?? new List<string> { OpdsSourcesStore.DefaultBase };
+        var absolute = url.StartsWith("/", StringComparison.Ordinal)
+            ? (sources?.Active ?? OpdsSourcesStore.DefaultBase) + url
+            : url;
+
+        Exception? last = null;
+        foreach (var baseUrl in ordered)
+        {
+            var target = Rebase(absolute, baseUrl, known);
+            try
+            {
+                var text = FetchOnce(target, timeoutSeconds, cookiePath);
+                sources?.SetActive(baseUrl);
+                return text;
+            }
+            catch (Exception ex) when (ex is OpdsFetchException)
+            {
+                last = ex;
+            }
+        }
+        throw last ?? new OpdsFetchException("没有可用的 OPDS 站点");
+    }
+
+    /// <summary>直接请求指定完整地址，不走站点队列（用于「测试这个源」）。</summary>
+    public static string FetchAbsolute(string url, int timeoutSeconds = 20, string? cookiePath = null)
+        => FetchOnce(url, timeoutSeconds, cookiePath);
+
+    /// <summary>把 URL 改写到指定站点：先按已知源前缀替换，退而按域名替换。</summary>
+    private static string Rebase(string url, string baseUrl, IReadOnlyList<string> known)
+    {
+        foreach (var from in known)
+        {
+            if (from.Length > 0 && url.StartsWith(from, StringComparison.OrdinalIgnoreCase))
+            {
+                return baseUrl + url[from.Length..];
+            }
+        }
+        if (Uri.TryCreate(url, UriKind.Absolute, out var target) &&
+            Uri.TryCreate(baseUrl, UriKind.Absolute, out var root))
+        {
+            return new UriBuilder(target)
+            {
+                Scheme = root.Scheme,
+                Host = root.Host,
+                Port = root.Port,
+            }.Uri.ToString();
+        }
+        return url;
+    }
+
+    private static string FetchOnce(string url, int timeoutSeconds, string? cookiePath)
     {
         HttpResponseMessage response;
         try

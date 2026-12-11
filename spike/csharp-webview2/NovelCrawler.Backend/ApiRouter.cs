@@ -79,6 +79,7 @@ public sealed partial class ApiRouter
     private readonly ComicTasks _comicTasks;
     private readonly ComicSearchTasks _comicSearchTasks;
     private readonly VerifyStore _verify;
+    private readonly OpdsSourcesStore _opdsSources;
     private readonly PlaywrightDriver _playwrightDriver;
     private readonly BrowserService _browser;
     private readonly OpdsTasks _opdsTasks;
@@ -124,6 +125,8 @@ public sealed partial class ApiRouter
             paths, _config, _taskLog);
         _comicSearchTasks = new ComicSearchTasks(_comic);
         _verify = new VerifyStore(paths.VerifyPath, paths.VerifyPendingPath);
+        _opdsSources = new OpdsSourcesStore(paths);
+        OpdsClient.Sources = _opdsSources;
         _playwrightDriver = new PlaywrightDriver(paths, _info.AppVersion);
         _browser = new BrowserService(paths, _playwrightDriver);
         _opdsTasks = new OpdsTasks(_downloadTasks, _shelf, _covers, _taskLog, paths, _verify);
@@ -267,6 +270,9 @@ public sealed partial class ApiRouter
                 "/api/comic_source" when method == "DELETE" => await ComicSourceDeleteAsync(context),
                 "/api/opds" when method == "GET" => await OpdsAsync(context),
                 "/api/opds_cover" when method == "GET" => await OpdsCoverAsync(context),
+                "/api/opds_sources" when method == "GET" => await OpdsSourcesAsync(context),
+                "/api/opds_sources" when method == "POST" => await OpdsSourcesSaveAsync(context),
+                "/api/opds_sources_test" when method == "POST" => await OpdsSourcesTestAsync(context),
                 "/api/opds_download" when method == "POST" => await OpdsDownloadAsync(context),
                 "/api/opds_challenge" when method == "POST" => await OpdsChallengeAsync(context),
                 "/api/verify_status" when method == "GET" => await VerifyStatusAsync(context),

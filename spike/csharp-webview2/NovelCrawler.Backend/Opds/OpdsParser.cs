@@ -13,6 +13,9 @@ public sealed class OpdsItem
     public string Epub = "";
     public string Cover = "";
     public string Desc = "";
+    public string Id = "";
+    public string Author = "";
+    public string Updated = "";
     public bool IsNav;
     public List<string> Types = new();
 }
@@ -28,6 +31,9 @@ public static class OpdsParser
     private static readonly Regex CoverHrefFirstRe = new("<link[^>]*href=[\"']([^\"']+)[\"'][^>]*rel=[\"']([^\"']+)[\"']", RegexOptions.Compiled);
     private static readonly Regex SummaryRe = new("<summary[^>]*>([\\s\\S]*?)</summary>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex ContentRe = new("<content[^>]*>([\\s\\S]*?)</content>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex EntryIdRe = new("<id>([^<]*)</id>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex EntryAuthorRe = new("<author>[\\s\\S]*?<name>([^<]*)</name>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+    private static readonly Regex EntryUpdatedRe = new("<updated>([^<]*)</updated>", RegexOptions.Compiled | RegexOptions.IgnoreCase);
     private static readonly Regex TagRe = new("<[^>]+>", RegexOptions.Compiled);
 
     private static readonly HashSet<string> SkipRels = new(StringComparer.Ordinal)
@@ -118,6 +124,15 @@ public static class OpdsParser
                 Epub = epub,
                 Cover = cover,
                 Desc = desc,
+                Id = EntryIdRe.Match(text) is { Success: true } idMatch
+                    ? Unescape(idMatch.Groups[1].Value)
+                    : "",
+                Author = EntryAuthorRe.Match(text) is { Success: true } authorMatch
+                    ? Unescape(authorMatch.Groups[1].Value)
+                    : "",
+                Updated = EntryUpdatedRe.Match(text) is { Success: true } updatedMatch
+                    ? updatedMatch.Groups[1].Value
+                    : "",
                 IsNav = nav.Length > 0 && epub.Length == 0,
                 Types = links.Take(2).Select(link => link.Type).ToList(),
             };

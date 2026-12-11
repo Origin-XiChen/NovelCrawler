@@ -6,6 +6,7 @@ import {
   ChevronRight,
   CircleAlert,
   Download,
+  Globe,
   Loader2,
   Search,
   X,
@@ -28,6 +29,9 @@ import {
   opdsFeeds,
   opdsSearchUrl,
   OPDS_UA,
+  fetchOpdsSources,
+  saveOpdsSources,
+  testOpdsSource,
   type OpdsEntry,
 } from '../lib/opds';
 
@@ -75,8 +79,82 @@ export default function SourcePage() {
   const [closing, setClosing] = useState(false);
   const [readingKey, setReadingKey] = useState('');
   const [readError, setReadError] = useState('');
+  const [sourceOpen, setSourceOpen] = useState(false);
+  const [sourceActive, setSourceActive] = useState('');
+  const [draftSources, setDraftSources] = useState<string[]>([]);
+  const [newSource, setNewSource] = useState('');
+  const [sourceBusy, setSourceBusy] = useState('');
+  const [sourceTest, setSourceTest] = useState<Record<string, string>>({});
+  const [sourceError, setSourceError] = useState('');
   const requestSeq = useRef(0);
   const closeTimer = useRef(0);
+
+  const openSources = async () => {
+    setSourceOpen(true);
+    setSourceError('');
+    setSourceTest({});
+    setNewSource('');
+    try {
+      const data = await fetchOpdsSources();
+      setSourceActive(data.active);
+      setDraftSources(data.bases);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : '读取站点失败');
+    }
+  };
+
+  const saveSources = async () => {
+    setSourceBusy('save');
+    setSourceError('');
+    try {
+      const data = await saveOpdsSources(draftSources, sourceActive);
+      setSourceActive(data.active);
+      setDraftSources(data.bases);
+      setSourceOpen(false);
+      await load(currentUrl);
+    } catch (cause) {
+      setSourceError(cause instanceof Error ? cause.message : '保存失败');
+    } finally {
+      setSourceBusy('');
+    }
+  };
+
+  const testSource = async (base: string) => {
+    setSourceBusy(base);
+    setSourceTest((prev) => ({ ...prev, [base]: '测试中…' }));
+    try {
+      const result = await testOpdsSource(base);
+      setSourceTest((prev) => ({
+        ...prev,
+        [base]: result.ok
+          ? `可用 · ${result.items ?? 0} 条 · ${result.ms ?? 0}ms`
+          : `不可用：${result.error || '请求失败'}`,
+      }));
+    } catch (cause) {
+      setSourceTest((prev) => ({
+        ...prev,
+        [base]: cause instanceof Error ? cause.message : '测试失败',
+      }));
+    } finally {
+      setSourceBusy('');
+    }
+  };
+
+  const addSource = () => {
+    const value = newSource.trim().replace(/\/+$/, '');
+    if (!value) return;
+    if (!/^https?:\/\//i.test(value)) {
+      setSourceError('地址要带 http:// 或 https://');
+      return;
+    }
+    if (draftSources.includes(value)) {
+      setSourceError('这个站点已经在列表里了');
+      return;
+    }
+    setDraftSources((prev) => [...prev, value]);
+    setNewSource('');
+    setSourceError('');
+  };
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
 
@@ -253,6 +331,14 @@ export default function SourcePage() {
           <h1>轻小说源</h1>
           <p>{sourceHost} · 在线阅读或下载后离线看</p>
         </div>
+        <button
+          type="button"
+          className="icon-btn opds-head__action"
+          aria-label="站点设置"
+          onClick={() => void openSources()}
+        >
+          <Globe size={20} />
+        </button>
       </header>
 
       {!IS_NATIVE && (
@@ -486,6 +572,96 @@ export default function SourcePage() {
             <p className="opds-sheet__note">
               内容与封面来自第三方 OPDS 源（wol.moe），仅供个人学习与技术研究
             </p>
+          </div>
+        </div>
+      )}
+
+      {sourceOpen && (
+        <div
+          className="opds-sheet-backdrop"
+          role="presentation"
+          onClick={() => setSourceOpen(false)}
+        >
+          <div
+            className="opds-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label="OPDS 站点队列"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <header className="opds-sheet__head">
+              <div className="opds-sheet__meta">
+                <h2>站点队列</h2>
+                <p className="opds-author">按顺序尝试，第一个是主源；连不上会自动换下一个。</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn"
+                aria-label="关闭"
+                onClick={() => setSourceOpen(false)}
+              >
+                <X size={20} />
+              </button>
+            </header>
+
+            <div className="opds-sources">
+              {draftSources.map((base, index) => (
+                <div className="opds-source" key={base}>
+                  <div className="opds-source__main">
+                    <b>{index === 0 ? '主源' : `子源 ${index}`}</b>
+                    <span>{base}</span>
+                    {sourceTest[base] && <em>{sourceTest[base]}</em>}
+                  </div>
+                  <div className="opds-source__actions">
+                    <button
+                      type="button"
+                      className="text-btn"
+                      disabled={sourceBusy === base}
+                      onClick={() => void testSource(base)}
+                    >
+                      {sourceBusy === base ? '测试中…' : '测试'}
+                    </button>
+                    {index > 0 && (
+                      <button
+                        type="button"
+                        className="text-btn"
+                        onClick={() =>
+                          setDraftSources((prev) => prev.filter((item) => item !== base))
+                        }
+                      >
+                        删除
+                      </button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="opds-source-add">
+              <input
+                className="input"
+                value={newSource}
+                onChange={(event) => setNewSource(event.target.value)}
+                placeholder="https://镜像站/opds 根地址"
+                inputMode="url"
+              />
+              <button type="button" className="btn btn--ghost" onClick={addSource}>
+                添加
+              </button>
+            </div>
+
+            {sourceError && <p className="opds-sheet__error">{sourceError}</p>}
+
+            <div className="opds-sheet__actions">
+              <button
+                type="button"
+                className="btn btn--primary"
+                disabled={sourceBusy === 'save' || draftSources.length === 0}
+                onClick={() => void saveSources()}
+              >
+                {sourceBusy === 'save' ? '保存中…' : '保存并生效'}
+              </button>
+            </div>
           </div>
         </div>
       )}

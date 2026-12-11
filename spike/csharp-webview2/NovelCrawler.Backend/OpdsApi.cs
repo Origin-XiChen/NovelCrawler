@@ -18,6 +18,78 @@ public sealed partial class ApiRouter
         Timeout = TimeSpan.FromSeconds(20),
     };
 
+    /// <summary>OPDS 站点队列（主源 + 子源）。</summary>
+    private async Task<bool> OpdsSourcesAsync(HttpContext context)
+    {
+        await WriteJsonAsync(context, 200, _opdsSources.Snapshot());
+        return true;
+    }
+
+    private async Task<bool> OpdsSourcesSaveAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var bases = new List<string>();
+        if (data["bases"] is JsonArray array)
+        {
+            foreach (var node in array) bases.Add(JsonUtil.Trimmed(node));
+        }
+        _opdsSources.Save(bases, JsonUtil.Trimmed(data["active"]));
+        await WriteJsonAsync(context, 200, _opdsSources.Snapshot());
+        return true;
+    }
+
+    /// <summary>测试单个站点：拉一次最近更新目录，返回耗时与条目数。</summary>
+    private async Task<bool> OpdsSourcesTestAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var baseUrl = JsonUtil.Trimmed(data["base"]).TrimEnd('/');
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out _))
+        {
+            await WriteJsonAsync(context, 200, new JsonObject { ["ok"] = false, ["error"] = "地址不合法" });
+            return true;
+        }
+        var started = DateTime.UtcNow;
+        try
+        {
+            var text = OpdsClient.FetchAbsolute(baseUrl + "/lastUpdate.xml", 20, _paths.OpdsCookiesPath);
+            var count = OpdsParser.ParseCatalog(text).Count;
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["ok"] = true,
+                ["items"] = count,
+                ["ms"] = (int)(DateTime.UtcNow - started).TotalMilliseconds,
+            });
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = ex.Message,
+                ["ms"] = (int)(DateTime.UtcNow - started).TotalMilliseconds,
+            });
+        }
+        return true;
+    }
+
     /// <summary>
     /// 代理 OPDS / 文库封面：手机常常连不上 opds.wol.moe（海外镜像），
     /// 但电脑能连，封面统一由电脑取回再转给手机。
@@ -73,7 +145,7 @@ public sealed partial class ApiRouter
     private async Task<bool> OpdsAsync(HttpContext context)
     {
         var url = FirstQuery(context, "url").Trim();
-        if (url.Length == 0) url = DefaultOpdsUrl;
+        if (url.Length == 0) url = OpdsClient.Sources?.Active ?? DefaultOpdsUrl;
         var isSearch = url.ToLowerInvariant().Contains("search") || url.Contains("?q=");
         try
         {
@@ -85,6 +157,9 @@ public sealed partial class ApiRouter
                 items.Add(new JsonObject
                 {
                     ["title"] = item.Title,
+                    ["id"] = item.Id,
+                    ["author"] = item.Author,
+                    ["updated"] = item.Updated,
                     ["href"] = OpdsParser.ResolveAbsolute(item.Href, url),
                     ["epub"] = item.Epub.Length > 0 ? OpdsParser.ResolveAbsolute(item.Epub, url) : "",
                     ["cover"] = item.Cover.Length > 0 ? OpdsParser.ResolveAbsolute(item.Cover, url) : "",

@@ -45,18 +45,19 @@ public sealed class RecommendService
         ("文学", new[] { "文学", "名著" }),
     };
 
-    private static readonly (string Key, string Name, string Url)[] LightLists =
+    /// <summary>榜单路径相对 OPDS 根，实际地址由站点队列（主源 + 子源）拼出。</summary>
+    private static readonly (string Key, string Name, string Path)[] LightLists =
     {
-        ("recent", "最近更新", "https://opds.wol.moe/zh_CN/lastUpdate.xml"),
-        ("all_visit", "总排行", "https://opds.wol.moe/zh_CN/allVisit.xml"),
-        ("month_visit", "月排行", "https://opds.wol.moe/zh_CN/monthVisit.xml"),
-        ("week_visit", "周排行", "https://opds.wol.moe/zh_CN/weekVisit.xml"),
-        ("day_visit", "日排行", "https://opds.wol.moe/zh_CN/dayVisit.xml"),
-        ("anime", "已动画化", "https://opds.wol.moe/zh_CN/anime.xml"),
-        ("new", "最新入库", "https://opds.wol.moe/zh_CN/postDate.xml"),
-        ("full", "完本小说", "https://opds.wol.moe/zh_CN/fullFlag.xml"),
-        ("good", "收藏榜", "https://opds.wol.moe/zh_CN/goodNum.xml"),
-        ("size", "字数榜", "https://opds.wol.moe/zh_CN/size.xml"),
+        ("recent", "最近更新", "/lastUpdate.xml"),
+        ("all_visit", "总排行", "/allVisit.xml"),
+        ("month_visit", "月排行", "/monthVisit.xml"),
+        ("week_visit", "周排行", "/weekVisit.xml"),
+        ("day_visit", "日排行", "/dayVisit.xml"),
+        ("anime", "已动画化", "/anime.xml"),
+        ("new", "最新入库", "/postDate.xml"),
+        ("full", "完本小说", "/fullFlag.xml"),
+        ("good", "收藏榜", "/goodNum.xml"),
+        ("size", "字数榜", "/size.xml"),
     };
 
     private static readonly Regex BracketTag = new(@"\[([^\]]{2,12})\]", RegexOptions.Compiled);
@@ -586,15 +587,17 @@ public sealed class RecommendService
         var meta = LightLists.First(item => item.Key == key);
         try
         {
-            var text = OpdsClient.Fetch(meta.Url, 45, _paths.OpdsCookiesPath);
+            var text = OpdsClient.Fetch(meta.Path, 45, _paths.OpdsCookiesPath);
+            // Fetch 成功后 active 已指向可用站点，用它拼条目里的相对链接
+            var baseUrl = (OpdsClient.Sources?.Active ?? OpdsSourcesStore.DefaultBase) + meta.Path;
             var entries = OpdsParser.ParseCatalog(text);
             var items = new List<JsonObject>();
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var entry in entries)
             {
                 if (entry.IsNav) continue;
-                var title = (entry.Title ?? "").Trim();                var epub = OpdsParser.ResolveAbsolute(entry.Epub, meta.Url);
-                var href = OpdsParser.ResolveAbsolute(entry.Href, meta.Url);
+                var title = (entry.Title ?? "").Trim();                var epub = OpdsParser.ResolveAbsolute(entry.Epub, baseUrl);
+                var href = OpdsParser.ResolveAbsolute(entry.Href, baseUrl);
                 var url = epub.Length > 0 ? epub : href;
                 if (title.Length == 0 || url.Length == 0 || !seen.Add(url)) continue;
                 items.Add(new JsonObject
@@ -603,7 +606,7 @@ public sealed class RecommendService
                     ["url"] = url,
                     ["epub"] = epub,
                     ["href"] = href,
-                    ["cover"] = OpdsParser.ResolveAbsolute(entry.Cover, meta.Url),
+                    ["cover"] = OpdsParser.ResolveAbsolute(entry.Cover, baseUrl),
                     ["desc"] = entry.Desc ?? "",
                     ["source"] = "轻小说文库",
                     ["category"] = "轻小说",

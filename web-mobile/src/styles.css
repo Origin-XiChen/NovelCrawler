@@ -4123,6 +4123,10 @@ img {
   gap: 10px;
 }
 
+.opds-head__action {
+  margin-left: auto;
+}
+
 .opds-head h1 {
   display: flex;
   align-items: center;
@@ -4130,6 +4134,67 @@ img {
   margin: 0;
   font-size: 22px;
   letter-spacing: -0.02em;
+}
+
+.opds-sources {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 14px 0 0;
+}
+
+.opds-source {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--surface-2);
+}
+
+.opds-source__main {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.opds-source__main b {
+  color: var(--text-2);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.opds-source__main span {
+  color: var(--text);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.opds-source__main em {
+  color: var(--muted);
+  font-size: 11px;
+  font-style: normal;
+}
+
+.opds-source__actions {
+  display: flex;
+  flex: none;
+  gap: 8px;
+}
+
+.opds-source-add {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.opds-source-add .input {
+  flex: 1;
+  min-width: 0;
 }
 
 .opds-head p {

@@ -3,7 +3,7 @@
  * WebView 直接 fetch 外部域名会被 CORS 拦截，原生环境统一走 CapacitorHttp。
  */
 import { CapacitorHttp } from '@capacitor/core';
-import { mediaUrl } from './api';
+import { apiGet, apiPost, mediaUrl } from './api';
 import { IS_NATIVE } from './native';
 
 export const OPDS_UA =
@@ -66,18 +66,42 @@ export function opdsBaseHost(): string {
   }
 }
 
+/**
+ * 目录路径相对 OPDS 根：实际地址由电脑的站点队列（主源 + 子源）拼出，
+ * 手机不再保存 base，也就不会因为源站换域名而失效。
+ */
 export function opdsFeeds(): OpdsFeed[] {
-  const base = getOpdsBase();
   return [
-    { key: 'latest', label: '最新', url: `${base}/lastUpdate.xml` },
-    { key: 'month', label: '月榜', url: `${base}/monthVisit.xml` },
-    { key: 'all', label: '总榜', url: `${base}/allVisit.xml` },
-    { key: 'done', label: '完结', url: `${base}/fullFlag.xml` },
+    { key: 'latest', label: '最新', url: '/lastUpdate.xml' },
+    { key: 'month', label: '月榜', url: '/monthVisit.xml' },
+    { key: 'all', label: '总榜', url: '/allVisit.xml' },
+    { key: 'done', label: '完结', url: '/fullFlag.xml' },
   ];
 }
 
 export function opdsSearchUrl(query: string): string {
-  return `${getOpdsBase()}/search.opds?q=${encodeURIComponent(query)}`;
+  return `/search.opds?q=${encodeURIComponent(query)}`;
+}
+
+/** OPDS 站点队列：主源 + 子源，配置存在电脑上，手机与电脑共用。 */
+export interface OpdsSources {
+  active: string;
+  bases: string[];
+  default?: string;
+}
+
+export function fetchOpdsSources(): Promise<OpdsSources> {
+  return apiGet<OpdsSources>('/api/opds_sources');
+}
+
+export function saveOpdsSources(bases: string[], active?: string): Promise<OpdsSources> {
+  return apiPost<OpdsSources>('/api/opds_sources', { bases, active: active || '' });
+}
+
+export function testOpdsSource(
+  base: string,
+): Promise<{ ok: boolean; items?: number; ms?: number; error?: string }> {
+  return apiPost('/api/opds_sources_test', { base });
 }
 
 export interface OpdsEntry {
@@ -93,27 +117,6 @@ export interface OpdsEntry {
 export interface OpdsCatalog {
   entries: OpdsEntry[];
   next: string;
-}
-
-async function httpGetText(url: string): Promise<string> {
-  if (IS_NATIVE) {
-    const res = await CapacitorHttp.get({
-      url,
-      headers: {
-        'User-Agent': OPDS_UA,
-        Accept: 'application/atom+xml,application/xml;q=0.9,*/*;q=0.8',
-      },
-      responseType: 'text',
-      connectTimeout: 15000,
-      readTimeout: 30000,
-    });
-    if (res.status >= 400) throw new Error(`目录请求失败（HTTP ${res.status}）`);
-    return typeof res.data === 'string' ? res.data : '';
-  }
-  // 浏览器预览没有跨域豁免，是否成功取决于对方 CORS 头
-  const res = await fetch(url, { headers: { Accept: 'application/atom+xml' } });
-  if (!res.ok) throw new Error(`目录请求失败（HTTP ${res.status}）`);
-  return res.text();
 }
 
 function resolveHref(base: string, href: string): string {
@@ -182,9 +185,40 @@ export function parseCatalog(xml: string, baseUrl: string): OpdsCatalog {
   return { entries, next };
 }
 
+/**
+ * 目录统一由电脑抓：手机常连不上 OPDS 源（海外镜像），
+ * 电脑上还有「主源 + 子源」队列会在站点故障时自动切换。
+ */
 export async function fetchCatalog(url: string): Promise<OpdsCatalog> {
-  const xml = await httpGetText(url);
-  return parseCatalog(xml, url);
+  const data = await apiGet<{
+    ok?: boolean;
+    error?: string;
+    items?: {
+      id?: string;
+      title?: string;
+      author?: string;
+      summary?: string;
+      cover?: string;
+      epub?: string;
+      updated?: string;
+      is_nav?: boolean;
+    }[];
+  }>('/api/opds', { url });
+  if (data.error) throw new Error(data.error);
+  const entries: OpdsEntry[] = [];
+  for (const item of data.items || []) {
+    if (!item.epub) continue;
+    entries.push({
+      id: item.id || item.epub,
+      title: item.title || '未命名',
+      author: item.author || '',
+      summary: item.summary || '',
+      cover: item.cover || '',
+      epub: item.epub,
+      updated: item.updated || '',
+    });
+  }
+  return { entries, next: '' };
 }
 
 function base64ToBytes(base64: string): Uint8Array {
