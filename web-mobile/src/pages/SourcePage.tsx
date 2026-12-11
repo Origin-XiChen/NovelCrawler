@@ -80,7 +80,7 @@ export default function SourcePage() {
   const [readingKey, setReadingKey] = useState('');
   const [readError, setReadError] = useState('');
   const [sourceOpen, setSourceOpen] = useState(false);
-  const [sourceActive, setSourceActive] = useState('');
+  const [, setSourceActive] = useState('');
   const [draftSources, setDraftSources] = useState<string[]>([]);
   const [newSource, setNewSource] = useState('');
   const [sourceBusy, setSourceBusy] = useState('');
@@ -107,7 +107,8 @@ export default function SourcePage() {
     setSourceBusy('save');
     setSourceError('');
     try {
-      const data = await saveOpdsSources(draftSources, sourceActive);
+      // 列表第一项就是主源，保存后优先用它
+      const data = await saveOpdsSources(draftSources, draftSources[0]);
       setSourceActive(data.active);
       setDraftSources(data.bases);
       setSourceOpen(false);
@@ -621,7 +622,7 @@ export default function SourcePage() {
                     >
                       {sourceBusy === base ? '测试中…' : '测试'}
                     </button>
-                    {index > 0 && (
+                    {draftSources.length > 1 && (
                       <button
                         type="button"
                         className="text-btn"
