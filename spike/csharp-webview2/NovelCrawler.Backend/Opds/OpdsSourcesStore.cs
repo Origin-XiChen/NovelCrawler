@@ -12,12 +12,19 @@ namespace NovelCrawler.Backend.Opds;
 /// </summary>
 public sealed class OpdsSourcesStore
 {
-    public const string DefaultBase = "https://opds.wol.moe/zh_CN";
+    /// <summary>内置备用站点：带 /zh_CN 的是标准入口，根入口在同站故障时可兜底。</summary>
+    public static readonly string[] DefaultBases =
+    {
+        "https://opds.wol.moe/zh_CN",
+        "https://opds.wol.moe",
+    };
+
+    public static readonly string DefaultBase = DefaultBases[0];
     public const int MaxSources = 12;
 
     private readonly string _path;
     private readonly object _gate = new();
-    private List<string> _bases = new() { DefaultBase };
+    private List<string> _bases = DefaultBases.ToList();
     private string _active = DefaultBase;
 
     public OpdsSourcesStore(BackendPaths paths)
@@ -53,7 +60,7 @@ public sealed class OpdsSourcesStore
             {
                 if (item != _active) list.Add(item);
             }
-            if (list.Count == 0) list.Add(DefaultBase);
+            if (list.Count == 0) list.AddRange(DefaultBases);
             return list;
         }
     }
@@ -79,7 +86,7 @@ public sealed class OpdsSourcesStore
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .Take(MaxSources)
             .ToList();
-        if (clean.Count == 0) clean.Add(DefaultBase);
+        if (clean.Count == 0) clean.AddRange(DefaultBases);
         lock (_gate)
         {
             _bases = clean;

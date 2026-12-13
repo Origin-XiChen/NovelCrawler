@@ -88,7 +88,8 @@ function RecommendCard({
 
 export function RecommendPage() {
   const { toast } = useToast();
-  const [tab, setTab] = useState<Tab>('web');
+  // 默认落到轻小说榜单：OPDS 书库比外面的网文源稳
+  const [tab, setTab] = useState<Tab>('light');
   const [web, setWeb] = useState<RecommendWebState | null>(null);
   const [light, setLight] = useState<RecommendLightState | null>(null);
   const [genre, setGenre] = useState('全部');

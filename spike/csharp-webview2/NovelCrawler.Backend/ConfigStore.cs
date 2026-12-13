@@ -51,9 +51,16 @@ public sealed class ConfigStore
 
     public List<JsonObject> EnabledSources()
     {
-        return AllSources()
+        var enabled = AllSources()
             .OfType<JsonObject>()
             .Where(source => !source.ContainsKey("enabled") || JsonUtil.Truthy(source["enabled"]))
+            .ToList();
+        if (enabled.Count > 0) return enabled;
+        // 用户把源全关了（或配置只剩一条禁用）：用内置默认源兜底，
+        // 否则搜索/推荐/发现会直接空白，看起来像功能坏了。
+        return Defaults.Sources
+            .OfType<JsonObject>()
+            .Where(source => JsonUtil.Truthy(source["enabled"]))
             .ToList();
     }
 

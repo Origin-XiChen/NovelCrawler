@@ -10,6 +10,8 @@ export const OPDS_UA =
   'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36';
 
 const DEFAULT_BASE = 'https://opds.wol.moe/zh_CN';
+/** 手机本地默认队列：主入口 + 根入口备用 */
+const DEFAULT_BASES = ['https://opds.wol.moe/zh_CN', 'https://opds.wol.moe'];
 const BASE_KEY = 'nc.opds.base';
 const LOCAL_BASES_KEY = 'nc.opds.local.bases';
 
@@ -27,7 +29,7 @@ function localBases(): string[] {
   } catch {
     /* 隐私模式 */
   }
-  return [DEFAULT_BASE];
+  return DEFAULT_BASES;
 }
 
 function saveLocalBases(bases: string[]): void {

@@ -11,7 +11,7 @@ import {
 import { apiGet, apiPost } from '../lib/api';
 import { getActiveServer } from '../lib/connection';
 import { errorMessage, gradientFor, initialOf } from '../lib/format';
-import { fetchEpubFile, opdsCoverUrl } from '../lib/opds';
+import { fetchCatalog, fetchEpubFile, opdsCoverUrl } from '../lib/opds';
 import { importLocalFile } from '../lib/offline/localImport';
 import { importBook } from '../lib/offline/transfer';
 import { ensureWenku8Job } from '../lib/wenku8Jobs';
@@ -60,7 +60,8 @@ export default function RecommendPage() {
   const link = useServerStatus();
   const online = link === 'online';
 
-  const [tab, setTab] = useState<Tab>('web');
+  // 默认落在轻小说榜单：网文源经常整批失效，OPDS 书库更稳
+  const [tab, setTab] = useState<Tab>('light');
   const [web, setWeb] = useState<RecommendWebState | null>(null);
   const [light, setLight] = useState<RecommendLightState | null>(null);
   const [genre, setGenre] = useState('全部');
@@ -78,6 +79,15 @@ export default function RecommendPage() {
       setWeb(data);
       if (refresh && data.error) setNotice(data.error);
     } catch (cause) {
+      setWeb((prev) =>
+        prev ?? {
+          running: false,
+          items: [],
+          sources: [],
+          genres: [],
+          error: '电脑未响应，请确认电脑开着并已连接',
+        },
+      );
       if (refresh) setNotice(errorMessage(cause));
     }
   }, []);
@@ -90,8 +100,40 @@ export default function RecommendPage() {
       });
       setLight(data);
       if (refresh && data.error) setNotice(data.error);
+      return;
     } catch (cause) {
-      if (refresh) setNotice(errorMessage(cause));
+      // 电脑不在线：手机按本地站点队列直连 OPDS，推荐页不至于全空
+      try {
+        const catalog = await fetchCatalog('/lastUpdate.xml');
+        setLight({
+          key: 'recent',
+          running: false,
+          updated: 0,
+          error: '',
+          lists: [{ key: 'recent', name: '最近更新' }],
+          items: catalog.entries.map((entry) => ({
+            title: entry.title,
+            url: entry.epub,
+            epub: entry.epub,
+            cover: entry.cover,
+            desc: entry.summary,
+            source: '轻小说文库',
+            category: '轻小说',
+            list: 'recent',
+          })),
+        });
+      } catch (fallback) {
+        setLight((prev) =>
+          prev ?? {
+            key: 'recent',
+            running: false,
+            items: [],
+            lists: [{ key: 'recent', name: '最近更新' }],
+            error: '电脑未响应，手机也连不上书库',
+          },
+        );
+        if (refresh) setNotice(errorMessage(fallback));
+      }
     }
   }, []);
 
