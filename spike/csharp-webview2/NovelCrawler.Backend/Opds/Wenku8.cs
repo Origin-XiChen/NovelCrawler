@@ -83,10 +83,12 @@ internal static class Wenku8
     /// 主站被 Cloudflare 挑战（403 Cf-Mitigated: challenge）时自动改用镜像站。
     /// 2026-12 实测 www.wenku8.net 全站 403，www.wenku8.cc 正常返回同一份内容。
     /// </summary>
+    // .cc 是 2026-12 实测可用的镜像；.net 被 Cloudflare 挑战（403），
+    // 放后面只作 CF 放行时的备选，别让每次冷启动先吃一次 403。
     private static readonly string[] Sites =
     {
-        "https://www.wenku8.net",
         "https://www.wenku8.cc",
+        "https://www.wenku8.net",
     };
 
     private static int _siteIndex;
