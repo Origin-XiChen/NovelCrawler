@@ -314,6 +314,16 @@ function variantKey(variant: Variant): string {
   return `${variant.source}:${variant.id}`;
 }
 
+function comicIncomplete(entry: ComicShelfEntry): boolean {
+  if (entry.partial) return true;
+  const state = entry.dl_state ?? '';
+  if (state === 'partial' || state === 'cancelled' || state === 'error') return true;
+  if (state === 'downloading') return !entry.dl_active;
+  const done = entry.dl_done ?? 0;
+  const total = entry.dl_total ?? 0;
+  return state !== 'done' && total > 0 && done > 0 && done < total;
+}
+
 interface TocResponse {
   chapters?: ComicChapter[];
   error?: string;
@@ -1486,6 +1496,7 @@ export function ComicsPage() {
         source: detail.variant.source,
         comic_id: detail.variant.id,
         mode,
+        cover: detail.variant.cover || detail.group.cover || '',
       });
       toast(`《${detail.group.title}》已加入下载队列（${chapters.length} 话）`);
       setDetail(null);
@@ -1493,6 +1504,35 @@ export function ComicsPage() {
     } catch (error) {
       toast(error instanceof Error ? error.message : '启动下载失败', 'error');
       setDetail((prev) => (prev ? { ...prev, downloading: false } : prev));
+    }
+  };
+
+  const resumeComic = async (payload: {
+    title: string;
+    source?: string;
+    comic_id?: string;
+    mode?: string;
+    cover?: string;
+  }) => {
+    if (!payload.comic_id) {
+      toast('缺少漫画 ID，无法继续下载', 'error');
+      return;
+    }
+    try {
+      const data = await apiPost<{ ok?: boolean; task_id?: string; total?: number }>(
+        '/api/comic_resume',
+        {
+          title: payload.title,
+          source: payload.source || 'mangadex',
+          comic_id: payload.comic_id,
+          mode: payload.mode || 'per_chapter',
+          cover: payload.cover || '',
+        },
+      );
+      toast(`《${payload.title}》已继续下载（共 ${data.total ?? 0} 话，自动跳过已完成话）`);
+      navigate('/tasks');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '继续下载失败', 'error');
     }
   };
 
@@ -1576,7 +1616,10 @@ export function ComicsPage() {
 
   const shelfHint = shelfLoading
     ? '正在加载收藏…'
-    : `${shelf.length} 部收藏 · ${shelf.filter((entry) => (entry.checked_chapters ?? 0) > (entry.have ?? 0)).length} 部有更新`;
+    : `${shelf.length} 部收藏 · ${shelf.filter((entry) => (entry.checked_chapters ?? 0) > (entry.have ?? 0)).length} 部有更新` +
+      (shelf.some((entry) => comicIncomplete(entry))
+        ? ` · ${shelf.filter((entry) => comicIncomplete(entry)).length} 部待续传`
+        : '');
 
   const visiblePdfPages =
     pdfReader && !pdfReader.loading && !pdfReader.error && pdfReader.pages
@@ -1823,6 +1866,13 @@ export function ComicsPage() {
               const total = entry.checked_chapters ?? 0;
               const have = entry.have ?? 0;
               const fresh = Math.max(0, total - have);
+              const dlTotal = entry.dl_total ?? 0;
+              const dlDone = entry.dl_done ?? 0;
+              const dlState = entry.dl_state ?? '';
+              const active = Boolean(entry.dl_active);
+              const incomplete = comicIncomplete(entry);
+              const missing = entry.dl_missing ?? Math.max(0, dlTotal - dlDone);
+              const showDlProgress = dlTotal > 0 && (dlDone > 0 || incomplete || active);
               const variant: Variant = {
                 source: entry.source,
                 id: entry.comic_id,
@@ -1852,11 +1902,36 @@ export function ComicsPage() {
                       {fresh > 0 ? (
                         <span className="badge badge--warn">{fresh} 话更新</span>
                       ) : null}
-                      {!total ? (
+                      {active ? (
+                        <span className="badge badge--primary">下载中</span>
+                      ) : incomplete ? (
+                        <span
+                          className="badge badge--warn"
+                          title={entry.dl_error || (missing > 0 ? `缺 ${missing} 话` : '')}
+                        >
+                          {dlState === 'downloading' ? '下载中断' : '未下载完'}
+                          {missing > 0 ? ` · 缺 ${missing} 话` : ''}
+                        </span>
+                      ) : null}
+                      {!total && !incomplete && !active ? (
                         <span className="badge">加入于 {relativeTime(entry.added)}</span>
                       ) : null}
                     </div>
-                    {total ? (
+                    {showDlProgress ? (
+                      <div className="comic-card__progress">
+                        <div className="progress-track">
+                          <i
+                            style={{
+                              width: `${Math.min(100, Math.round((dlDone / Math.max(1, dlTotal)) * 100))}%`,
+                            }}
+                          />
+                        </div>
+                        <span>
+                          已下载 {dlDone} / 本次 {dlTotal} 话
+                          {incomplete && missing > 0 ? ` · 缺 ${missing} 话` : ''}
+                        </span>
+                      </div>
+                    ) : total ? (
                       <div className="comic-card__progress">
                         <div className="progress-track">
                           <i
@@ -1880,6 +1955,25 @@ export function ComicsPage() {
                         <BookOpen size={14} />
                         阅读
                       </button>
+                      {incomplete && !active ? (
+                        <button
+                          type="button"
+                          className="btn btn--sm"
+                          onClick={() =>
+                            void resumeComic({
+                              title: entry.title,
+                              source: entry.source,
+                              comic_id: entry.comic_id,
+                              mode: entry.dl_mode,
+                              cover: entry.cover,
+                            })
+                          }
+                          title="按断点补齐缺失的话"
+                        >
+                          <Download size={14} />
+                          继续下载
+                        </button>
+                      ) : null}
                       <button
                         type="button"
                         className="btn btn--ghost btn--sm"
@@ -1922,7 +2016,13 @@ export function ComicsPage() {
           </div>
         ) : files.length ? (
           <div className="comic-file-grid">
-            {files.map((group) => (
+            {files.map((group) => {
+              const partial = Boolean(group.partial);
+              const dlDone = group.dl_done ?? 0;
+              const dlTotal = group.dl_total ?? 0;
+              const dlMissing = Math.max(0, dlTotal - dlDone);
+              const canResume = partial && Boolean(group.comic_id);
+              return (
               <article key={group.title} className="comic-file-card">
                 <div className="comic-file-card__cover">
                   <img src={group.cover_url} alt="" loading="lazy" />
@@ -1933,7 +2033,31 @@ export function ComicsPage() {
                   </div>
                   <div className="comic-file-card__meta">
                     {group.files} 个 PDF · {formatBytes(group.size)}
+                    {partial ? (
+                      <span
+                        className="badge badge--warn"
+                        style={{ marginLeft: 6 }}
+                        title={group.meta?.mode ? `模式 ${group.meta.mode}` : ''}
+                      >
+                        未下载完{dlMissing > 0 ? ` · 缺 ${dlMissing} 话` : ''}
+                      </span>
+                    ) : null}
                   </div>
+                  {partial && dlTotal > 0 ? (
+                    <div className="comic-card__progress">
+                      <div className="progress-track">
+                        <i
+                          style={{
+                            width: `${Math.min(100, Math.round((dlDone / Math.max(1, dlTotal)) * 100))}%`,
+                          }}
+                        />
+                      </div>
+                      <span>
+                        已完成 {dlDone} / {dlTotal} 话
+                        {group.dl_updated ? ` · 更新于 ${relativeTime(group.dl_updated)}` : ''}
+                      </span>
+                    </div>
+                  ) : null}
                   <div className="comic-pdf-chips">
                     {group.pdfs.slice(0, 4).map((pdf) => (
                       <button
@@ -1957,6 +2081,24 @@ export function ComicsPage() {
                       <BookOpen size={14} />
                       阅读
                     </button>
+                    {canResume ? (
+                      <button
+                        type="button"
+                        className="btn btn--sm"
+                        onClick={() =>
+                          void resumeComic({
+                            title: group.title,
+                            source: group.source,
+                            comic_id: group.comic_id,
+                            mode: group.meta?.mode || group.dl_mode,
+                          })
+                        }
+                        title="按断点补齐缺失的话"
+                      >
+                        <Download size={14} />
+                        继续下载
+                      </button>
+                    ) : null}
                     <a
                       className="btn btn--ghost btn--sm"
                       href={`/api/comic_pack?title=${encodeURIComponent(group.title)}`}
@@ -1993,7 +2135,8 @@ export function ComicsPage() {
                   </div>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="empty">

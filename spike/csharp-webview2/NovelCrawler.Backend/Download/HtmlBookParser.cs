@@ -128,21 +128,62 @@ public static class HtmlBookParser
 
         if (pattern is not null)
         {
-            foreach (var anchor in document.QuerySelectorAll("a[href]"))
-            {
-                CollectChapter(anchor, chapters, seen, baseUrl, pattern);
-            }
+            // 整页兜底：笔趣阁类模板顶部常有「最新章节」重复块，同一 URL 只保留最后一次出现，
+            // 这样正文目录仍按第 1 章 → 最新章顺序排列。
+            CollectChaptersKeepLast(document.QuerySelectorAll("a[href]"), chapters, baseUrl, pattern);
         }
         else if (chapters.Count == 0)
         {
-            foreach (var anchor in document.QuerySelectorAll("a[href]"))
-            {
-                var href = (anchor.GetAttribute("href") ?? "").Trim();
-                if (!href.Contains(".html", StringComparison.Ordinal) || !Regex.IsMatch(href, @"\d")) continue;
-                CollectChapter(anchor, chapters, seen, baseUrl, null);
-            }
+            CollectChaptersKeepLast(document.QuerySelectorAll("a[href]"), chapters, baseUrl, null);
         }
         return chapters;
+    }
+
+    private static void CollectChaptersKeepLast(
+        IEnumerable<IElement> anchors,
+        List<Chapter> chapters,
+        string baseUrl,
+        Regex? pattern)
+    {
+        var resolved = new List<(string Href, string Title)>();
+        foreach (var anchor in anchors)
+        {
+            var href = ResolveChapterHref(anchor, baseUrl, pattern);
+            if (href is null) continue;
+            var title = LinkText(anchor);
+            if (title.Length == 0) continue;
+            if (title is "开始阅读" or "上一章" or "下一章" or "目录") continue;
+            resolved.Add((href, title));
+        }
+        var lastIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        for (var i = 0; i < resolved.Count; i++) lastIndex[resolved[i].Href] = i;
+        var existing = new HashSet<string>(chapters.Select(chapter => chapter.Url), StringComparer.Ordinal);
+        for (var i = 0; i < resolved.Count; i++)
+        {
+            var (href, title) = resolved[i];
+            if (lastIndex[href] != i || !existing.Add(href)) continue;
+            chapters.Add(new Chapter { Title = title, Url = href });
+        }
+    }
+
+    private static string? ResolveChapterHref(IElement anchor, string baseUrl, Regex? pattern)
+    {
+        var href = (anchor.GetAttribute("href") ?? "").Trim();
+        if (pattern is not null && !pattern.IsMatch(href)) return null;
+        if (href.StartsWith("//", StringComparison.Ordinal)) return "https:" + href;
+        if (href.StartsWith('/')) return baseUrl.TrimEnd('/') + href;
+        if (href.StartsWith("http", StringComparison.Ordinal)) return href;
+        if (href.Length == 0 ||
+            href.StartsWith('#') ||
+            href.StartsWith("javascript:", StringComparison.Ordinal) ||
+            href.StartsWith("mailto:", StringComparison.Ordinal) ||
+            href.StartsWith("tel:", StringComparison.Ordinal) ||
+            href.StartsWith('?'))
+        {
+            return null;
+        }
+        var baseWithSlash = baseUrl.TrimEnd('/') + "/";
+        return new Uri(new Uri(baseWithSlash), href).ToString();
     }
 
     public static string ParseContent(string html, string? selector)

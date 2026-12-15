@@ -69,6 +69,31 @@ public sealed class ComicShelf
 
     public JsonObject? UpdateEntry(string source, string comicId, int checkedChapters, int have)
     {
+        return UpdateFields(source, comicId, new JsonObject
+        {
+            ["checked_chapters"] = checkedChapters,
+            ["have"] = have,
+        });
+    }
+
+    public JsonObject? Find(string source, string comicId)
+    {
+        lock (_gate)
+        {
+            foreach (var entry in Read())
+            {
+                if (JsonUtil.Str(entry["source"]) == source &&
+                    JsonUtil.Str(entry["comic_id"]) == comicId)
+                {
+                    return entry;
+                }
+            }
+            return null;
+        }
+    }
+
+    public JsonObject? UpdateFields(string source, string comicId, JsonObject fields)
+    {
         lock (_gate)
         {
             var shelf = Read();
@@ -79,8 +104,15 @@ public sealed class ComicShelf
                 {
                     continue;
                 }
-                entry["checked_chapters"] = checkedChapters;
-                entry["have"] = have;
+                foreach (var (key, value) in fields)
+                {
+                    if (value is null)
+                    {
+                        entry.Remove(key);
+                        continue;
+                    }
+                    entry[key] = value.DeepClone();
+                }
                 Write(shelf);
                 return entry;
             }

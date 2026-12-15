@@ -385,5 +385,48 @@
         "type": "js"
       }
     }
+  },
+  "dongmanla": {
+    "key": "dongmanla",
+    "name": "动漫啦",
+    "base": "https://www.dongman.la",
+    "referer": "https://www.dongman.la/",
+    "search": {
+      "method": "GET",
+      "url": "{base}/manhua/so/{kw}/",
+      "parse": {
+        "type": "selector",
+        "selector": "ul.divide-y li",
+        "fields": {
+          "id": "regex:/manhua/detail/(\\d+)/",
+          "title": "h2 text",
+          "cover": "img attr:src"
+        }
+      }
+    },
+    "toc": {
+      "url": "{base}/manhua/detail/{cid}/",
+      "parse": {
+        "type": "selector",
+        "selector": "#chapterList a",
+        "fields": {
+          "id": "split_href:3",
+          "title": "text",
+          "chapter": "text"
+        },
+        "reverse": true
+      }
+    },
+    "pages": {
+      "url": "{base}/manhua/chapter/{cid}/{ep}/all.html",
+      "parse": {
+        "type": "url_regex",
+        "url_regex": "https://img\\.dongman\\.la/[^\"'\\s]+\\.(?:jpg|jpeg|png|webp)[^\"'\\s]*",
+        "url_exclude": [
+          "/uploads/manhua/",
+          "/static/"
+        ]
+      }
+    }
   }
 }

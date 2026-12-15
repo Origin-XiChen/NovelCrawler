@@ -38,3 +38,15 @@ public sealed class DownloadFailureException : Exception
     {
     }
 }
+
+/// <summary>一次章节下载的结果：成功/失败章节与总章数，供书架断点状态使用。</summary>
+public sealed class DownloadOutcome
+{
+    public string OutPath { get; init; } = "";
+    public int Total { get; init; }
+    public int Written { get; init; }
+    public int Start { get; init; }
+    public int End { get; init; }
+    public List<int> Failed { get; init; } = new();
+    public List<string> FailedTitles { get; init; } = new();
+}

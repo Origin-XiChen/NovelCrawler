@@ -462,12 +462,99 @@ public sealed partial class ApiRouter
         var chapters = chaptersArray.OfType<JsonObject>()
             .Select(node => (JsonObject)node.DeepClone())
             .ToList();
-        var tid = _comicTasks.StartDownload(title, chapters, total, source, comicId, mode);
+        var cover = data["cover"] is null ? "" : JsonUtil.Trimmed(data["cover"]);
+        var tid = _comicTasks.StartDownload(title, chapters, total, source, comicId, mode, cover);
         await WriteJsonAsync(context, 200, new JsonObject
         {
             ["ok"] = true,
             ["task_id"] = tid,
             ["total"] = total,
+        });
+        return true;
+    }
+
+    /// <summary>POST /api/comic_resume → 按收藏/已下载目录记录的断点信息补齐缺话（下载器按 .partial.json 跳过已完成话）。</summary>
+    private async Task<bool> ComicResumeAsync(HttpContext context)
+    {
+        JsonObject data;
+        try
+        {
+            data = await ReadBodyAsync(context);
+        }
+        catch (BodyException)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "请求体非法" });
+            return true;
+        }
+        var title = JsonUtil.Trimmed(data["title"]);
+        var comicId = JsonUtil.Trimmed(data["comic_id"]);
+        var source = JsonUtil.Trimmed(data["source"]);
+        if (source.Length == 0) source = "mangadex";
+        if (title.Length == 0 || comicId.Length == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "缺少书名或漫画 ID" });
+            return true;
+        }
+        var shelfEntry = _comicShelf.Find(source, comicId);
+        if (_comicTasks.IsActive(source, comicId))
+        {
+            await WriteJsonAsync(context, 409,
+                new JsonObject { ["error"] = "该漫画已有下载任务在进行中,可到「下载任务」查看进度" });
+            return true;
+        }
+        var mode = JsonUtil.Trimmed(data["mode"]);
+        if (mode.Length == 0 && shelfEntry is not null) mode = JsonUtil.Str(shelfEntry["dl_mode"]);
+        if (mode is not ("per_chapter" or "merged" or "zip"))
+        {
+            mode = "per_chapter";
+        }
+        var cover = data["cover"] is null ? "" : JsonUtil.Trimmed(data["cover"]);
+        if (cover.Length == 0 && shelfEntry is not null) cover = JsonUtil.Str(shelfEntry["cover"]);
+        List<ComicChapterHit> chapterHits;
+        try
+        {
+            chapterHits = _comic.Chapters(comicId, source);
+        }
+        catch (CopyBlockedException ex)
+        {
+            await WriteJsonAsync(context, 200, new JsonObject
+            {
+                ["error"] = ex.Message,
+                ["blocked"] = true,
+                ["hint"] = "换用其它源或配置代理后可继续",
+            });
+            return true;
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 502,
+                new JsonObject { ["error"] = $"话列表获取失败: {ex.Message}" });
+            return true;
+        }
+        if (chapterHits.Count == 0)
+        {
+            await WriteJsonAsync(context, 400, new JsonObject { ["error"] = "该漫画暂无可下载的话" });
+            return true;
+        }
+        var chapters = new List<JsonObject>();
+        foreach (var chapter in chapterHits)
+        {
+            chapters.Add(new JsonObject
+            {
+                ["id"] = chapter.Id,
+                ["title"] = chapter.Title,
+                ["volume"] = chapter.Volume,
+                ["chapter"] = chapter.Chapter,
+                ["lang"] = chapter.Lang,
+            });
+        }
+        var tid = _comicTasks.StartDownload(title, chapters, chapters.Count, source, comicId, mode, cover);
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["task_id"] = tid,
+            ["total"] = chapters.Count,
+            ["mode"] = mode,
         });
         return true;
     }

@@ -45,6 +45,25 @@ function localFileOf(entry: ShelfEntry): string {
   return entry.url.startsWith('file:') ? entry.url.slice(5) : '';
 }
 
+function isIncompleteEntry(entry: ShelfEntry): boolean {
+  const dlState = entry.download_state ?? entry.dl_state ?? '';
+  const dlTotal = entry.download_total ?? entry.dl_total ?? 0;
+  const local = entry.local_chapters ?? 0;
+  if (entry.download_incomplete) return true;
+  if (dlState === 'partial' || dlState === 'downloading' || dlState === 'cancelled' || dlState === 'error') {
+    return true;
+  }
+  if (dlState === 'done') return false;
+  return dlTotal > 0 && local > 0 && local < dlTotal;
+}
+
+function missingChapters(entry: ShelfEntry): number {
+  const dlTotal = entry.download_total ?? entry.dl_total ?? entry.checked_chapters ?? 0;
+  const local = entry.local_chapters ?? 0;
+  if (typeof entry.download_missing === 'number') return entry.download_missing;
+  return Math.max(0, dlTotal - local);
+}
+
 function readingOf(
   entry: ShelfEntry,
   records: Record<string, ReadingProgressRecord>,
@@ -197,10 +216,16 @@ export function ShelfPage() {
     );
   };
 
+  const openDownload = (entry: ShelfEntry) => {
+    if (entry.dl_format === 'epub' || entry.dl_format === 'txt') setFormat(entry.dl_format);
+    setDownloadTarget(entry);
+  };
+
   const startDownload = async () => {
     if (!downloadTarget) return;
     setStarting(true);
     try {
+      const wasIncomplete = isIncompleteEntry(downloadTarget);
       await apiPost<{ task_id: string }>('/api/download', {
         url: downloadTarget.url,
         start: 1,
@@ -211,7 +236,11 @@ export function ShelfPage() {
         workers,
       });
       localStorage.setItem('shelf-format', format);
-      toast(`《${downloadTarget.title}》已加入下载队列`);
+      toast(
+        wasIncomplete
+          ? `《${downloadTarget.title}》已继续下载（自动跳过已完成章节）`
+          : `《${downloadTarget.title}》已加入下载队列`,
+      );
       setDownloadTarget(null);
       navigate('/tasks');
     } catch (error) {
@@ -324,6 +353,9 @@ export function ShelfPage() {
             const localFile = localFileOf(entry);
             const fromFile = entry.url.startsWith('file:');
             const reading = readingOf(entry, progressMap);
+            const incomplete = isIncompleteEntry(entry);
+            const missing = missingChapters(entry);
+            const dlState = entry.download_state ?? entry.dl_state ?? '';
             return (
               <article key={entry.url} className="shelf-card">
                 <div className="shelf-card__top">
@@ -337,7 +369,13 @@ export function ShelfPage() {
                     <div className="shelf-card__meta">
                       {entry.source ? <span className="badge badge--primary">{entry.source}</span> : null}
                       {fresh > 0 ? <span className="badge badge--warn">{fresh} 章更新</span> : null}
-                      {!localFile ? <span className="badge">未下载</span> : null}
+                      {incomplete ? (
+                        <span className="badge badge--warn" title={entry.download_error || entry.dl_error || ''}>
+                          {dlState === 'downloading' ? '下载中断' : '未下载完'}
+                          {missing > 0 ? ` · 缺 ${missing} 章` : ''}
+                        </span>
+                      ) : null}
+                      {!localFile && !incomplete ? <span className="badge">未下载</span> : null}
                     </div>
                     {entry.tags?.length ? (
                       <div className="shelf-card__tags">
@@ -355,6 +393,7 @@ export function ShelfPage() {
                           <span>
                             读到 {reading.ch} 章 · 总进度 {reading.percent}%
                             {checked > 0 ? ` · 本地 ${local}/${checked}` : ''}
+                            {incomplete && missing > 0 ? ` · 缺 ${missing} 章` : ''}
                           </span>
                           {reading.chapterTitle ? (
                             <span className="shelf-card__chapter" title={reading.chapterTitle}>
@@ -369,6 +408,7 @@ export function ShelfPage() {
                           </div>
                           <span>
                             本地 {local} / 共 {checked} 章
+                            {incomplete && missing > 0 ? ` · 缺 ${missing} 章` : ''}
                           </span>
                         </>
                       ) : local > 0 ? (
@@ -393,9 +433,13 @@ export function ShelfPage() {
                       {reading ? '继续阅读' : '阅读'}
                     </button>
                   ) : (
-                    <button type="button" className="btn btn--sm" onClick={() => setDownloadTarget(entry)}>
+                    <button
+                      type="button"
+                      className="btn btn--sm"
+                      onClick={() => openDownload(entry)}
+                    >
                       <Download size={14} />
-                      下载
+                      {incomplete || dlState === 'error' || dlState === 'cancelled' ? '继续下载' : '下载'}
                     </button>
                   )}
                   {!localFile && !fromFile ? (
@@ -422,12 +466,12 @@ export function ShelfPage() {
                   {localFile && !fromFile ? (
                     <button
                       type="button"
-                      className="btn btn--ghost btn--sm"
-                      onClick={() => setDownloadTarget(entry)}
-                      title="重新下载或更新本地文件"
+                      className={`btn btn--sm${incomplete ? '' : ' btn--ghost'}`}
+                      onClick={() => openDownload(entry)}
+                      title={incomplete ? '从断点继续下载缺失章节' : '重新下载或更新本地文件'}
                     >
                       <Download size={14} />
-                      续传
+                      {incomplete ? '继续下载' : '续传'}
                     </button>
                   ) : null}
                   {!fromFile ? (
@@ -495,7 +539,7 @@ export function ShelfPage() {
       )}
 
       <Modal
-        title={`下载《${downloadTarget?.title ?? ''}》`}
+        title={`${downloadTarget && isIncompleteEntry(downloadTarget) ? '继续下载' : '下载'}《${downloadTarget?.title ?? ''}》`}
         open={Boolean(downloadTarget)}
         onClose={() => setDownloadTarget(null)}
         footer={
@@ -505,7 +549,11 @@ export function ShelfPage() {
             </button>
             <button type="button" className="btn" onClick={() => void startDownload()} disabled={starting}>
               <Download size={15} />
-              {starting ? '启动中…' : '开始下载'}
+              {starting
+                ? '启动中…'
+                : downloadTarget && isIncompleteEntry(downloadTarget)
+                  ? '继续下载'
+                  : '开始下载'}
             </button>
           </>
         }
@@ -551,7 +599,7 @@ export function ShelfPage() {
           </label>
         </div>
         <p className="modal__hint">
-          TXT 支持断点续传；下载过程中可以在「下载任务」里暂停、继续或停止。
+          TXT / EPUB 均支持断点续传：已完成章节会自动跳过，只补缺失章节；下载过程中可以在「下载任务」里暂停、继续或停止。
         </p>
       </Modal>
 

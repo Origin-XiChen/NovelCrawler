@@ -133,7 +133,7 @@ public sealed class DownloadTasks
         {
             var now = Now();
             var stale = _tasks
-                .Where(pair => pair.Value.State is "done" or "error" or "cancelled")
+                .Where(pair => pair.Value.State is "done" or "partial" or "error" or "cancelled")
                 .Where(pair => now - (pair.Value.LastRead ?? 0) > PruneAfterReadSeconds)
                 .Select(pair => pair.Key)
                 .ToList();
@@ -228,41 +228,126 @@ public sealed class DownloadTasks
                 Workers = JsonUtil.Int(opts["workers"], 1),
             };
 
-            var outPath = _downloader.DownloadBook(book, options, Log, Progress, CancelCheck);
-            lock (_gate)
-            {
-                state.State = "done";
-                state.OutPath = outPath;
-            }
-            Log($"任务完成 → {outPath}");
+            // 开跑前先落书架条目：下载被中断/崩溃时也能在书架里找到并继续下载
             try
             {
-                _taskLog.LogTask("章节下载", book.Title, "ok", $"共 {state.Total} 章",
-                    file: Path.GetFileName(outPath),
-                    size: File.Exists(outPath) ? new FileInfo(outPath).Length : 0,
+                _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
+                _shelf.Update(book.Url, new JsonObject
+                {
+                    ["dl_state"] = "downloading",
+                    ["dl_format"] = fmt,
+                    ["dl_updated"] = Now(),
+                    ["dl_failed"] = new JsonArray(),
+                    ["dl_failed_count"] = 0,
+                    ["dl_error"] = "",
+                });
+            }
+            catch (Exception)
+            {
+                // 书架写入失败不影响下载
+            }
+
+            var result = _downloader.DownloadBook(book, options, Log, Progress, CancelCheck);
+            var failedCount = result.Failed.Count;
+            var missing = Math.Max(0, result.Total - result.Written);
+            var partial = failedCount > 0 || result.Written < result.Total;
+            lock (_gate)
+            {
+                state.State = partial ? "partial" : "done";
+                state.OutPath = result.OutPath;
+                state.Total = result.Total;
+                state.Done = result.Written;
+                state.Current = partial
+                    ? $"完成 {result.Written}/{result.Total} 章(缺 {missing} 章)"
+                    : "下载完成";
+                state.Error = partial
+                    ? $"完成 {result.Written}/{result.Total} 章,缺失 {missing} 章,可在书架继续下载补齐"
+                    : "";
+            }
+            if (partial)
+            {
+                Log($"⚠ 任务部分完成: {result.Written}/{result.Total} 章,缺失 {missing} 章,可在书架「继续下载」补齐");
+            }
+            else
+            {
+                Log($"任务完成 → {result.OutPath}");
+            }
+            var briefError = partial
+                ? $"完成 {result.Written}/{result.Total} 章,缺失 {missing} 章"
+                : "";
+            try
+            {
+                var failedArray = new JsonArray();
+                foreach (var idx in result.Failed.Take(300)) failedArray.Add(idx);
+                var checkedBefore = 0;
+                foreach (var node in _shelf.Load())
+                {
+                    if (node is JsonObject existing && JsonUtil.Str(existing["url"]) == book.Url)
+                    {
+                        checkedBefore = JsonUtil.Int(existing["checked_chapters"], 0);
+                        break;
+                    }
+                }
+                _shelf.Update(book.Url, new JsonObject
+                {
+                    ["dl_state"] = partial ? "partial" : "done",
+                    ["dl_total"] = result.Total,
+                    ["dl_written"] = result.Written,
+                    ["dl_failed"] = failedArray,
+                    ["dl_failed_count"] = failedCount,
+                    ["dl_format"] = fmt,
+                    ["dl_updated"] = Now(),
+                    ["dl_error"] = briefError,
+                    ["have"] = result.Written,
+                    ["checked_chapters"] = Math.Max(checkedBefore, result.Total),
+                });
+            }
+            catch (Exception)
+            {
+                // 书架状态写失败不影响任务结果
+            }
+            try
+            {
+                _taskLog.LogTask("章节下载", book.Title, partial ? "warn" : "ok",
+                    partial ? briefError : $"共 {state.Total} 章",
+                    file: Path.GetFileName(result.OutPath),
+                    size: File.Exists(result.OutPath) ? new FileInfo(result.OutPath).Length : 0,
                     source: book.Source);
             }
             catch (Exception)
             {
                 // 与 Python 一致：历史记录失败不影响任务结果
             }
-            try
-            {
-                _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
-            }
-            catch (Exception)
-            {
-                // 与 Python 一致：加入书架失败不影响任务结果
-            }
         }
         catch (DownloadCancelledException exc)
         {
+            int doneNow;
+            int totalNow;
             lock (_gate)
             {
                 state.State = "cancelled";
                 state.Error = exc.Message;
+                doneNow = state.Done;
+                totalNow = state.Total;
             }
             Log($"⏹ {exc.Message}");
+            try
+            {
+                _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
+                _shelf.Update(book.Url, new JsonObject
+                {
+                    ["dl_state"] = "cancelled",
+                    ["dl_written"] = doneNow,
+                    ["dl_total"] = totalNow,
+                    ["dl_error"] = "下载已中断,可继续下载补齐",
+                    ["dl_updated"] = Now(),
+                    ["have"] = doneNow,
+                });
+            }
+            catch (Exception)
+            {
+                // 忽略书架状态写入失败
+            }
             try
             {
                 _taskLog.LogTask("章节下载", book.Title, "fail", $"已停止(下载到第 {state.Done} 章)",
@@ -275,12 +360,33 @@ public sealed class DownloadTasks
         }
         catch (Exception exc)
         {
+            int doneNow;
+            int totalNow;
             lock (_gate)
             {
                 state.State = "error";
                 state.Error = exc.Message;
+                doneNow = state.Done;
+                totalNow = state.Total;
             }
             Log($"任务失败: {exc.Message}");
+            try
+            {
+                _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
+                _shelf.Update(book.Url, new JsonObject
+                {
+                    ["dl_state"] = "error",
+                    ["dl_written"] = doneNow,
+                    ["dl_total"] = totalNow,
+                    ["dl_error"] = exc.Message.Length > 200 ? exc.Message[..200] : exc.Message,
+                    ["dl_updated"] = Now(),
+                    ["have"] = doneNow,
+                });
+            }
+            catch (Exception)
+            {
+                // 忽略书架状态写入失败
+            }
             try
             {
                 var detail = exc.Message.Length > 200 ? exc.Message[..200] : exc.Message;

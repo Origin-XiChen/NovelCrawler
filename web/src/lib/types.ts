@@ -14,6 +14,21 @@ export interface ShelfEntry {
   local_file?: string;
   local_epub?: boolean;
   last_check?: number;
+  dl_state?: string;
+  dl_total?: number;
+  dl_written?: number;
+  dl_failed?: number[];
+  dl_failed_count?: number;
+  dl_format?: string;
+  dl_updated?: number;
+  dl_error?: string;
+  download_state?: string;
+  download_total?: number;
+  download_local?: number;
+  download_missing?: number;
+  download_incomplete?: boolean;
+  download_failed_count?: number;
+  download_error?: string;
 }
 
 export interface Task {
@@ -63,6 +78,17 @@ export interface ComicShelfEntry {
   added?: number;
   checked_chapters?: number;
   have?: number;
+  dl_state?: string;
+  dl_total?: number;
+  dl_done?: number;
+  dl_failed?: number;
+  dl_failed_items?: { idx?: number; label?: string; reason?: string }[];
+  dl_mode?: string;
+  dl_updated?: number;
+  dl_error?: string;
+  dl_active?: boolean;
+  dl_missing?: number;
+  partial?: boolean;
 }
 
 export interface ComicSource {
@@ -107,7 +133,22 @@ export interface ComicFileGroup {
   size: number;
   pdfs: string[];
   cover_url: string;
-  meta?: { mode?: string; volumes?: unknown[] } | null;
+  meta?: {
+    mode?: string;
+    title?: string;
+    source?: string;
+    comic_id?: string;
+    chapters?: unknown[];
+    volumes?: unknown[];
+  } | null;
+  source?: string;
+  comic_id?: string;
+  partial?: boolean;
+  dl_done?: number;
+  dl_total?: number;
+  dl_updated?: number;
+  dl_mode?: string;
+  dl_failed_items?: { idx?: number; label?: string; reason?: string }[];
 }
 
 export interface ReaderChapterMeta {

@@ -254,6 +254,7 @@ public sealed partial class ApiRouter
                 "/api/comic_cover" when method == "GET" => await ComicCoverAsync(context),
                 "/api/comic_pack" when method == "GET" => await ComicPackAsync(context),
                 "/api/comic_download" when method == "POST" => await ComicDownloadAsync(context),
+                "/api/comic_resume" when method == "POST" => await ComicResumeAsync(context),
                 "/api/comic_compress" when method == "POST" => await ComicCompressAsync(context),
                 "/api/comic_split" when method == "POST" => await ComicSplitAsync(context),
                 "/api/comic_search" when method == "GET" => await ComicSearchAsync(context),
@@ -659,6 +660,23 @@ public sealed partial class ApiRouter
             entry["local_chapters"] = chapters;
             entry["local_file"] = file;
             entry["local_epub"] = epub;
+            // 断点/未完成下载信息：历史文件有缺章或任务中途被打断时，书架仍可发现并继续下载
+            var dlState = JsonUtil.Str(entry["dl_state"]);
+            var dlTotal = JsonUtil.Int(entry["dl_total"], 0);
+            var checkedCh = JsonUtil.Int(entry["checked_chapters"], 0);
+            var total = Math.Max(dlTotal, checkedCh);
+            var local = Math.Max(chapters, JsonUtil.Int(entry["dl_written"], 0));
+            var incomplete = dlState is "partial" or "downloading" or "cancelled" or "error" ||
+                             (dlState != "done" && dlTotal > 0 && chapters > 0 && chapters < dlTotal) ||
+                             (dlState.Length == 0 && checkedCh > 0 && chapters > 0 && chapters < checkedCh);
+            if (dlState == "done" && dlTotal > 0 && chapters >= dlTotal) incomplete = false;
+            entry["download_state"] = dlState;
+            entry["download_total"] = total;
+            entry["download_local"] = local;
+            entry["download_missing"] = incomplete ? Math.Max(0, total - chapters) : 0;
+            entry["download_incomplete"] = incomplete;
+            entry["download_failed_count"] = JsonUtil.Int(entry["dl_failed_count"], 0);
+            entry["download_error"] = JsonUtil.Str(entry["dl_error"]);
         }
         await WriteJsonAsync(context, 200, new JsonObject
         {

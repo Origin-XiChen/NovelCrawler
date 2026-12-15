@@ -232,8 +232,21 @@ public sealed class ComicService
             {
                 if (Directory.Exists(bookDir))
                 {
-                    have = Directory.EnumerateFileSystemEntries(bookDir)
-                        .Count(file => file.ToLowerInvariant().EndsWith(".pdf", StringComparison.Ordinal));
+                    var partial = ComicProgress.ReadPartial(bookDir);
+                    var meta = ComicProgress.ReadMeta(bookDir);
+                    if (meta?["chapters"] is JsonArray metaChapters && metaChapters.Count > 0)
+                    {
+                        have = metaChapters.Count;
+                    }
+                    else if (partial is not null)
+                    {
+                        have = partial.Done;
+                    }
+                    else
+                    {
+                        have = Directory.EnumerateFileSystemEntries(bookDir)
+                            .Count(file => file.ToLowerInvariant().EndsWith(".pdf", StringComparison.Ordinal));
+                    }
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)

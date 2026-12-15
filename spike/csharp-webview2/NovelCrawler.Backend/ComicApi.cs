@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http;
 using NovelCrawler.Backend.Comic;
+using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Mobile;
 using NovelCrawler.Backend.Reading;
 
@@ -178,12 +179,62 @@ public sealed partial class ApiRouter
 
     private async Task<bool> ComicShelfGetAsync(HttpContext context)
     {
+        var shelf = _comicShelf.Load();
+        foreach (var entry in shelf) EnrichComicShelfEntry(entry);
         await WriteJsonAsync(context, 200, new JsonObject
         {
             ["ok"] = true,
-            ["shelf"] = ToJsonArray(_comicShelf.Load()),
+            ["shelf"] = ToJsonArray(shelf),
         });
         return true;
+    }
+
+    /// <summary>回填断点进度：.partial.json 表示未完成下载；无活跃任务却停在 downloading 视为已中断。</summary>
+    private void EnrichComicShelfEntry(JsonObject entry)
+    {
+        var title = JsonUtil.Str(entry["title"]);
+        var source = JsonUtil.Str(entry["source"]);
+        var comicId = JsonUtil.Str(entry["comic_id"]);
+        var active = _comicTasks.IsActive(source, comicId);
+        entry["dl_active"] = active;
+        JsonObject? meta = null;
+        ComicPartialInfo? partial = null;
+        try
+        {
+            var dir = Path.Combine(_paths.ComicOutDir, Downloader.SafeFileName(title));
+            partial = ComicProgress.ReadPartial(dir);
+            meta = ComicProgress.ReadMeta(dir);
+        }
+        catch (Exception)
+        {
+            // 目录不可读时保持原字段
+        }
+        if (partial is not null)
+        {
+            var total = partial.Total;
+            if (total <= 0 && meta?["chapters"] is JsonArray metaChapters) total = metaChapters.Count;
+            entry["partial"] = true;
+            entry["dl_done"] = partial.Done;
+            entry["dl_total"] = total > 0 ? total : partial.Done;
+            if (partial.Updated > 0) entry["dl_updated"] = partial.Updated;
+            if (partial.FailedItems is { Count: > 0 }) entry["dl_failed_items"] = partial.FailedItems.DeepClone();
+            if (partial.Mode.Length > 0) entry["dl_mode"] = partial.Mode;
+            entry["dl_state"] = active ? "downloading" : "partial";
+        }
+        else
+        {
+            entry["partial"] = false;
+            var dlState = JsonUtil.Str(entry["dl_state"]);
+            var dlDone = JsonUtil.Int(entry["dl_done"], 0);
+            var dlTotal = JsonUtil.Int(entry["dl_total"], 0);
+            if (dlState == "downloading" && !active)
+            {
+                entry["dl_state"] = dlDone > 0 && dlDone < dlTotal ? "partial" : "cancelled";
+            }
+        }
+        var doneNow = JsonUtil.Int(entry["dl_done"], 0);
+        var totalNow = JsonUtil.Int(entry["dl_total"], 0);
+        entry["dl_missing"] = totalNow > 0 ? Math.Max(0, totalNow - doneNow) : 0;
     }
 
     private async Task<bool> ComicShelfBackupAsync(HttpContext context)
@@ -288,7 +339,30 @@ public sealed partial class ApiRouter
                     }
                     var pdfsOut = new JsonArray();
                     foreach (var pdf in pdfs.Take(200)) pdfsOut.Add(pdf);
-                    items.Add(new JsonObject
+                    var meta = ReadJsonAny(Path.Combine(dir, "meta.json")) as JsonObject;
+                    var partial = ComicProgress.ReadPartial(dir);
+                    var source = meta is null ? "" : JsonUtil.Str(meta["source"]);
+                    var comicId = meta is null ? "" : JsonUtil.Str(meta["comic_id"]);
+                    if (source.Length == 0) source = partial?.Source ?? "";
+                    if (comicId.Length == 0) comicId = partial?.ComicId ?? "";
+                    if (source.Length == 0 || comicId.Length == 0)
+                    {
+                        var matched = _comicShelf.Load()
+                            .FirstOrDefault(entry => JsonUtil.Str(entry["title"]) == name);
+                        if (matched is not null)
+                        {
+                            if (source.Length == 0) source = JsonUtil.Str(matched["source"]);
+                            if (comicId.Length == 0) comicId = JsonUtil.Str(matched["comic_id"]);
+                        }
+                    }
+                    var dlTotal = 0;
+                    if (partial is not null)
+                    {
+                        dlTotal = partial.Total;
+                        if (dlTotal <= 0 && meta?["chapters"] is JsonArray metaChapters) dlTotal = metaChapters.Count;
+                        if (dlTotal <= 0) dlTotal = partial.Done;
+                    }
+                    var item = new JsonObject
                     {
                         ["title"] = name,
                         ["dir"] = name,
@@ -297,8 +371,23 @@ public sealed partial class ApiRouter
                         ["pdfs"] = pdfsOut,
                         ["cover_url"] = "/api/comic_cover?title=" + PyPath.Quote(name) +
                                         "&file=" + PyPath.Quote(pdfs[0]),
-                        ["meta"] = ReadJsonAny(Path.Combine(dir, "meta.json"))?.DeepClone(),
-                    });
+                        ["meta"] = meta?.DeepClone(),
+                        ["source"] = source,
+                        ["comic_id"] = comicId,
+                        ["partial"] = partial is not null,
+                    };
+                    if (partial is not null)
+                    {
+                        item["dl_done"] = partial.Done;
+                        item["dl_total"] = dlTotal;
+                        item["dl_updated"] = partial.Updated;
+                        item["dl_mode"] = partial.Mode;
+                        if (partial.FailedItems is { Count: > 0 })
+                        {
+                            item["dl_failed_items"] = partial.FailedItems.DeepClone();
+                        }
+                    }
+                    items.Add(item);
                 }
             }
         }

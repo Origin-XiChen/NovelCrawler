@@ -187,8 +187,33 @@ public sealed class ComicDownloader
             foreach (var id in _doneIds.OrderBy(x => x, StringComparer.Ordinal)) done.Add(id);
             var counts = new JsonObject();
             foreach (var (key, value) in _doneCounts) counts[key] = value;
+            var failed = new JsonArray();
+            foreach (var spec in _specs)
+            {
+                if (_failReason.TryGetValue(spec.Key, out var reason))
+                {
+                    failed.Add(new JsonObject
+                    {
+                        ["idx"] = spec.Index,
+                        ["label"] = spec.Label,
+                        ["reason"] = reason,
+                    });
+                }
+            }
             JsonFiles.Write(_partialPath,
-                new JsonObject { ["done"] = done, ["counts"] = counts }, indented: false);
+                new JsonObject
+                {
+                    ["title"] = _title,
+                    ["source"] = _source,
+                    ["comic_id"] = _mangaId,
+                    ["mode"] = _mode,
+                    ["total"] = _total,
+                    ["done_count"] = _doneIds.Count,
+                    ["updated"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0,
+                    ["done"] = done,
+                    ["counts"] = counts,
+                    ["failed_items"] = failed,
+                }, indented: false);
         }
         catch (Exception)
         {
@@ -689,6 +714,9 @@ public sealed class ComicDownloader
                 var meta = new JsonObject
                 {
                     ["mode"] = "merged",
+                    ["title"] = _title,
+                    ["source"] = _source,
+                    ["comic_id"] = _mangaId,
                     ["pdf"] = chapters.Count > 0 ? JsonUtil.Str(((JsonObject)chapters[0]!)["pdf"]) : "",
                     ["total_pages"] = acc,
                     ["chapters"] = chapters,
@@ -728,6 +756,9 @@ public sealed class ComicDownloader
                 var meta = new JsonObject
                 {
                     ["mode"] = "per_chapter",
+                    ["title"] = _title,
+                    ["source"] = _source,
+                    ["comic_id"] = _mangaId,
                     ["chapters"] = chapters,
                     ["volumes"] = volumes,
                 };

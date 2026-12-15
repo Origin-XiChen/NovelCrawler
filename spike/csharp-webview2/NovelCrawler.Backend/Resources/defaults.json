@@ -39,7 +39,7 @@
       "toc_order": "desc",
       "toc_reverse": true,
       "verify_ssl": true,
-      "enabled": true,
+      "enabled": false,
       "custom": false
     },
     {
@@ -105,7 +105,7 @@
       "toc_order": "desc",
       "toc_reverse": true,
       "verify_ssl": true,
-      "enabled": true,
+      "enabled": false,
       "custom": false
     },
     {
@@ -119,7 +119,7 @@
       "toc_order": "desc",
       "toc_reverse": true,
       "verify_ssl": true,
-      "enabled": true,
+      "enabled": false,
       "custom": false
     },
     {
@@ -165,6 +165,93 @@
       "toc_order": "asc",
       "toc_reverse": false,
       "verify_ssl": false,
+      "enabled": false,
+      "custom": false
+    },
+    {
+      "name": "新笔趣阁BBB",
+      "base": "http://www.bbbiquge.com",
+      "charset": "utf-8",
+      "search": {
+        "method": "GET",
+        "path": "/searche2.html",
+        "param": "searchkey"
+      },
+      "search_interval": 5,
+      "book_href_pattern": "/\\d+_\\d+/",
+      "chapter_href_pattern": "/\\d+_\\d+/\\d+\\.html",
+      "toc_reverse": true,
+      "content_selector": "#chaptercontent",
+      "verify_ssl": true,
+      "enabled": true,
+      "custom": false
+    },
+    {
+      "name": "笔趣阁5200",
+      "base": "http://www.biquge5200.cc",
+      "charset": "gbk",
+      "search": {
+        "method": "GET",
+        "path": "/modules/article/search.php",
+        "param": "searchkey"
+      },
+      "search_interval": 5,
+      "book_href_pattern": "/\\d+_\\d+/",
+      "chapter_href_pattern": "/\\d+_\\d+/\\d+\\.html",
+      "toc_reverse": false,
+      "content_selector": "#content",
+      "verify_ssl": true,
+      "enabled": true,
+      "custom": false
+    },
+    {
+      "name": "笔趣阁镜像Biquche",
+      "base": "https://www.biquche.com",
+      "charset": "utf-8",
+      "search": {
+        "method": "GET",
+        "path": "/search.php",
+        "param": "q"
+      },
+      "search_interval": 5,
+      "book_href_pattern": "/book/\\d+/\\d+/",
+      "chapter_href_pattern": "/book/\\d+/\\d+/\\d+\\.html",
+      "content_selector": "article",
+      "verify_ssl": true,
+      "enabled": true,
+      "custom": false
+    },
+    {
+      "name": "八一中文网",
+      "base": "https://www.zwdu.cc",
+      "charset": "utf-8",
+      "search": {
+        "method": "GET",
+        "path": "/search.php",
+        "param": "q"
+      },
+      "search_interval": 5,
+      "book_href_pattern": "/\\d+/\\d+/",
+      "chapter_href_pattern": "/\\d+/\\d+/\\d+\\.html",
+      "content_selector": "article",
+      "verify_ssl": true,
+      "enabled": true,
+      "custom": false
+    },
+    {
+      "name": "笔趣阁镜像Biquhua",
+      "base": "https://www.biquhua.com",
+      "charset": "utf-8",
+      "search": {
+        "method": "GET",
+        "path": "/search.php",
+        "param": "q"
+      },
+      "search_interval": 5,
+      "book_href_pattern": "/book/\\d+/\\d+/",
+      "chapter_href_pattern": "/book/\\d+/\\d+/\\d+\\.html",
+      "content_selector": "article",
+      "verify_ssl": true,
       "enabled": false,
       "custom": false
     }

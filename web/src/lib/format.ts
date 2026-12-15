@@ -43,6 +43,8 @@ export function taskStateMeta(state: string): { label: string; tone: string } {
       return { label: '已暂停', tone: 'badge--warn' };
     case 'done':
       return { label: '已完成', tone: 'badge--success' };
+    case 'partial':
+      return { label: '部分完成', tone: 'badge--warn' };
     case 'error':
       return { label: '失败', tone: 'badge--danger' };
     case 'cancelled':

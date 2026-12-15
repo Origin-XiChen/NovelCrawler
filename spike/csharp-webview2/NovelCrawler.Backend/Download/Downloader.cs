@@ -117,7 +117,7 @@ public sealed class Downloader
         return best;
     }
 
-    public string DownloadBook(
+    public DownloadOutcome DownloadBook(
         DownloadBook book,
         DownloadOptions options,
         Action<string> log,
@@ -152,7 +152,7 @@ public sealed class Downloader
             : DownloadTxt(book, source, chapters, start, end, charset, options, outDir, log, progress, cancelCheck);
     }
 
-    private string DownloadTxt(
+    private DownloadOutcome DownloadTxt(
         DownloadBook book,
         JsonObject source,
         List<Chapter> chapters,
@@ -181,6 +181,7 @@ public sealed class Downloader
         if (doneIdx.Count > 0) log($"  断点续传:已下载 {doneIdx.Count} 章,按序号补齐缺失章节");
 
         var isNew = !File.Exists(outPath) || new FileInfo(outPath).Length == 0;
+        var failed = new List<(int Idx, string Title)>();
 
         try
         {
@@ -195,7 +196,7 @@ public sealed class Downloader
             }
 
             foreach (var (idx, text) in IterChapters(chapters, start, end, doneIdx, source, charset, options,
-                         log, progress, cancelCheck))
+                         log, progress, cancelCheck, (idx, title) => failed.Add((idx, title))))
             {
                 var chapter = chapters[idx - 1];
                 writer.Write($"【章节】第{idx}章\r\n");
@@ -216,6 +217,10 @@ public sealed class Downloader
         }
 
         var written = CountDone(outPath);
+        if (written == 0 && failed.Count > 0)
+        {
+            throw new DownloadFailureException($"全部 {failed.Count} 章下载失败,请检查书源或网络后重试");
+        }
         try
         {
             _covers.EnsureCover(outPath, book.Cover);
@@ -224,11 +229,27 @@ public sealed class Downloader
         {
             // 与 Python 一致：封面失败不影响下载结果
         }
-        log($"完成!已保存 {written} 章 → {Path.GetFullPath(outPath)}");
-        return outPath;
+        if (failed.Count > 0)
+        {
+            log($"⚠ 完成 {written}/{chapters.Count} 章,失败/缺失 {Math.Max(failed.Count, chapters.Count - written)} 章,可在书架「继续下载」补齐");
+        }
+        else
+        {
+            log($"完成!已保存 {written} 章 → {Path.GetFullPath(outPath)}");
+        }
+        return new DownloadOutcome
+        {
+            OutPath = outPath,
+            Total = chapters.Count,
+            Written = written,
+            Start = start,
+            End = end,
+            Failed = failed.Select(item => item.Idx).ToList(),
+            FailedTitles = failed.Select(item => item.Title).ToList(),
+        };
     }
 
-    private string DownloadEpub(
+    private DownloadOutcome DownloadEpub(
         DownloadBook book,
         JsonObject source,
         List<Chapter> chapters,
@@ -266,29 +287,49 @@ public sealed class Downloader
             doneIdx.Add(idx > 0 ? idx : i + 1);
         }
 
-        foreach (var (idx, text) in IterChapters(chapters, start, end, doneIdx, source, charset, options,
-                     log, progress, cancelCheck))
+        void SavePartial()
         {
-            if (text is null) continue;
-            var chapter = chapters[idx - 1];
-            collected.Add(new JsonObject
+            try
             {
-                ["idx"] = idx,
-                ["title"] = TitleLine(chapter, idx),
-                ["text"] = text,
-            });
-            if (collected.Count % 10 == 0)
+                File.WriteAllText(partialPath, new JsonArray(collected.Select(item => item.DeepClone()).ToArray())
+                    .ToJsonString());
+            }
+            catch (IOException)
             {
-                try
+                // 落盘失败不阻塞下载
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 落盘失败不阻塞下载
+            }
+        }
+
+        var failed = new List<(int Idx, string Title)>();
+        var lastSaved = 0;
+        try
+        {
+            foreach (var (idx, text) in IterChapters(chapters, start, end, doneIdx, source, charset, options,
+                         log, progress, cancelCheck, (idx, title) => failed.Add((idx, title))))
+            {
+                if (text is null) continue;
+                var chapter = chapters[idx - 1];
+                collected.Add(new JsonObject
                 {
-                    File.WriteAllText(partialPath, new JsonArray(collected.Select(item => item.DeepClone()).ToArray())
-                        .ToJsonString());
-                }
-                catch (IOException)
+                    ["idx"] = idx,
+                    ["title"] = TitleLine(chapter, idx),
+                    ["text"] = text,
+                });
+                if (collected.Count - lastSaved >= 5)
                 {
-                    // 落盘失败不阻塞下载
+                    lastSaved = collected.Count;
+                    SavePartial();
                 }
             }
+        }
+        finally
+        {
+            // 取消/异常也保住已抓到的章节，下次「继续下载」按 idx 只补缺章
+            if (collected.Count > lastSaved) SavePartial();
         }
 
         var outPath = Path.Combine(outDir,
@@ -304,16 +345,41 @@ public sealed class Downloader
         }
         EpubWriter.Write(book.Title.Length > 0 ? book.Title : "小说", JsonUtil.Str(source["name"]),
             collected, outPath, cover.Length > 0 ? cover : null);
-        try
+        var finalDone = new HashSet<int>(collected.Select(item => JsonUtil.Int(item["idx"], 0)));
+        var complete = chapters.Count > 0 && Enumerable.Range(1, chapters.Count).All(finalDone.Contains);
+        if (complete)
         {
-            File.Delete(partialPath);
+            try
+            {
+                File.Delete(partialPath);
+            }
+            catch (IOException)
+            {
+                // 清理失败忽略
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // 清理失败忽略
+            }
         }
-        catch (IOException)
+        if (failed.Count > 0 || !complete)
         {
-            // 清理失败忽略
+            log($"⚠ 完成 {collected.Count}/{chapters.Count} 章,缺失 {Math.Max(0, chapters.Count - collected.Count)} 章,可在书架「继续下载」补齐");
         }
-        log($"完成!已导出 {collected.Count} 章 → {Path.GetFullPath(outPath)}");
-        return outPath;
+        else
+        {
+            log($"完成!已导出 {collected.Count} 章 → {Path.GetFullPath(outPath)}");
+        }
+        return new DownloadOutcome
+        {
+            OutPath = outPath,
+            Total = chapters.Count,
+            Written = collected.Count,
+            Start = start,
+            End = end,
+            Failed = failed.Select(item => item.Idx).ToList(),
+            FailedTitles = failed.Select(item => item.Title).ToList(),
+        };
     }
 
     private IEnumerable<(int Idx, string? Text)> IterChapters(
@@ -326,7 +392,8 @@ public sealed class Downloader
         DownloadOptions options,
         Action<string> log,
         Action<int, int, string, bool> progress,
-        Action cancelCheck)
+        Action cancelCheck,
+        Action<int, string> onFail)
     {
         var total = chapters.Count;
         var delay = options.Delay;
@@ -342,6 +409,7 @@ public sealed class Downloader
                 {
                     log($"  ✗ 第 {idx} 章下载失败: {chapter.Title}");
                     progress(idx, total, chapter.Title, true);
+                    onFail(idx, chapter.Title);
                     continue;
                 }
                 log($"  ✓ {idx}/{total} {chapter.Title}");
@@ -377,6 +445,7 @@ public sealed class Downloader
             if (text is null)
             {
                 progress(idx, total, chapter.Title, true);
+                onFail(idx, chapter.Title);
                 if (pointer < remaining.Count)
                 {
                     var next = remaining[pointer++];

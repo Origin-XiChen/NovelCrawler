@@ -21,11 +21,12 @@ public sealed class ComicSources
         new("mangagg", "MangaGG", true, "英文源(中文翻译,Madara 引擎)"),
         new("mangapill", "MangaPill", true, "英文源(日漫为主)"),
         new("weebcentral", "WeebCentral", true, "英文聚合站(MangaSee 继承者),平台级稳定,2026-09 实测全链路可用"),
+        new("dongmanla", "动漫啦", true, "中文源(静态页面),2026-12 实测搜索/目录/看图全链路可用"),
     };
 
     public static readonly IReadOnlySet<string> CimocRuleKeys = new HashSet<string>(StringComparer.Ordinal)
     {
-        "dmzj", "manhuadb", "weebcentral", "ccmh", "baozimh", "mangagg", "mangapill", "dm5",
+        "dmzj", "manhuadb", "weebcentral", "ccmh", "baozimh", "mangagg", "mangapill", "dm5", "dongmanla",
     };
 
     private static readonly Regex KeyClean = new(@"[^\w\u4e00-\u9fff]+", RegexOptions.Compiled);
