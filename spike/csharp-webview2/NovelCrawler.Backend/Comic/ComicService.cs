@@ -174,6 +174,8 @@ public sealed class ComicService
     {
         CheckSource(source);
         if (source == "copymanga") return CopyMangaSearch(keyword, limit);
+        if (source == "bunmanhua") return BunManga.Search(_http, keyword, limit);
+        if (source == "haoduoman") return HaoDuoMan.Search(_http, keyword, limit);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -215,6 +217,8 @@ public sealed class ComicService
     {
         CheckSource(source);
         if (source == "copymanga") return CopyMangaChapters(mangaId);
+        if (source == "bunmanhua") return BunManga.Chapters(_http, mangaId);
+        if (source == "haoduoman") return HaoDuoMan.Chapters(_http, mangaId);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -237,6 +241,8 @@ public sealed class ComicService
     {
         CheckSource(source);
         if (source == "copymanga") return CopyMangaPages(string.IsNullOrEmpty(comicId) ? chapterId : comicId, chapterId);
+        if (source == "bunmanhua") return BunManga.Pages(_http, comicId, chapterId);
+        if (source == "haoduoman") return HaoDuoMan.Pages(_http, comicId, chapterId);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -351,6 +357,8 @@ public sealed class ComicService
         {
             "mangadex" => MdImgReferer,
             "copymanga" => CopyImgReferer,
+            "bunmanhua" => "https://m.baozimh.one/",
+            "haoduoman" => "https://www.haoduoman.com/",
             "dmzj" => DmzjImgReferer,
             "manhuadb" => MdbImgReferer,
             "ccmh" => CcmhImgReferer,
