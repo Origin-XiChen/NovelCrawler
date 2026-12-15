@@ -28,11 +28,17 @@ public sealed class ComicService
     private const string MdApi = "https://api.mangadex.org";
     private const string MdCoverCdn = "https://uploads.mangadex.org/covers";
     private const string MdImgReferer = "https://mangadex.org/";
-    private const string CopyApi = "https://api.copy2000.online";
+    private const string CopyDefaultApi = "https://api.copy2000.online";
+    private const string CopyApiAlternate = "https://api.copy-manga.com";
+    private const string CopyApiDiscoveryUrl = "https://api.copy-manga.com/api/v3/system/network2?platform=3";
     private const string CopySecret = "M2FmMDg1OTAzMTEwMzJlZmUwNjYwNTUwYTA1NjNhNTM=";
     private const string CopyQuality = "1500";
     private const string CopyImgReferer = "https://www.copymanga.fun/";
     private const string CopyGroup = "copymanga";
+    // 官方风控按访问频率/客户端特征判定(约 15 次/分)，请求间隔必须放慢，且同组并发固定为 1
+    private const double CopyApiInterval = 4.0;
+    private const double CopySearchCacheTtl = 300;
+    private const double CopyPagesCacheTtl = 900;
     private const string DmzjBase = "https://m.dmzj.com";
     private const string DmzjImgReferer = "http://images.dmzj.com/";
     private const string MdbBase = "https://www.manhuadb.com";
@@ -46,17 +52,22 @@ public sealed class ComicService
     private static readonly string[] BlockedKeywords =
         { "APP", "破解", "1小時", "1小时", "小時", "小时", "正版" };
 
-    private static readonly object CopyStateGate = new();
-    private static string? _copyDeviceInfo;
-    private static string? _copyDevice;
-    private static string? _copyPseudoId;
-
     private readonly BackendPaths _paths;
     private readonly ConfigStore _config;
     private readonly ComicSources _sources;
     private readonly ComicHttp _http;
     private readonly CopyBlockGuard _copyGuard;
     private readonly ConcurrentDictionary<string, CimocSource> _cimocCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (double At, List<ComicSearchHit> Items)> _copySearchCache = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (double At, List<string> Urls)> _copyPagesCache = new(StringComparer.Ordinal);
+    private readonly object _copyStateGate = new();
+    private readonly string _copyDevicePath;
+    private readonly string _copyApiCachePath;
+    private string? _copyDeviceInfo;
+    private string? _copyDevice;
+    private string? _copyPseudoId;
+    private string _copyApi = CopyDefaultApi;
+    private bool _copyApiDiscoveryDone;
 
     public ComicService(BackendPaths paths, ConfigStore config, ComicSources sources, VerifyStore? verify = null)
     {
@@ -65,6 +76,9 @@ public sealed class ComicService
         _sources = sources;
         _http = new ComicHttp(Proxy, verify);
         _copyGuard = new CopyBlockGuard(Path.Combine(paths.DataDir, "copymanga_guard.json"));
+        _copyDevicePath = Path.Combine(paths.DataDir, "copymanga_device.json");
+        _copyApiCachePath = Path.Combine(paths.DataDir, "copymanga_api.json");
+        LoadCopyApiCache();
     }
 
     public ComicHttp Http => _http;
@@ -93,7 +107,7 @@ public sealed class ComicService
         {
             var retried = _http.SendRaw(url, "GET", headers,
                 query: parameters is { Count: > 0 } ? parameters : null,
-                timeout: 25, group: CopyGroup, interval: 0.35, concurrency: 3);
+                timeout: 25, group: CopyGroup, interval: CopyApiInterval, concurrency: 1);
             if (retried.Status is 401 or 403)
             {
                 verify.Remove(url);
@@ -568,23 +582,194 @@ public sealed class ComicService
     }
 
     // ---------------- 拷贝漫画（HMAC 签名） ----------------
-    private Dictionary<string, string> CopyHeaders()
+    /// <summary>设备指纹持久化（与官方客户端一致，避免每次启动换设备被风控识别）。</summary>
+    private void EnsureCopyDevice()
     {
-        lock (CopyStateGate)
+        lock (_copyStateGate)
         {
-            if (_copyDeviceInfo is null)
+            if (_copyDeviceInfo is not null && _copyDevice is not null && _copyPseudoId is not null) return;
+            try
             {
-                var letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-                char Letter() => (char)('A' + Random.Shared.Next(26));
-                char Digit() => (char)('0' + Random.Shared.Next(10));
-                _copyDeviceInfo = $"{Random.Shared.Next(1000000, 10000000)}V-{Random.Shared.Next(1000, 10000)}";
-                _copyDevice =
-                    $"{Letter()}{Letter()}{Digit()}{Letter()}.{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}." +
-                    $"{Digit()}{Digit()}{Digit()}";
-                _copyPseudoId = new string(Enumerable.Range(0, 16)
-                    .Select(_ => letters[Random.Shared.Next(letters.Length)]).ToArray());
+                if (File.Exists(_copyDevicePath) &&
+                    JsonNode.Parse(File.ReadAllText(_copyDevicePath)) is JsonObject saved)
+                {
+                    var info = JsonUtil.Str(saved["deviceinfo"]);
+                    var device = JsonUtil.Str(saved["device"]);
+                    var pseudo = JsonUtil.Str(saved["pseudoid"]);
+                    if (info.Length > 0 && device.Length > 0 && pseudo.Length > 0)
+                    {
+                        _copyDeviceInfo = info;
+                        _copyDevice = device;
+                        _copyPseudoId = pseudo;
+                        return;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+            {
+            }
+            var letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+            char Letter() => (char)('A' + Random.Shared.Next(26));
+            char Digit() => (char)('0' + Random.Shared.Next(10));
+            _copyDeviceInfo = $"{Random.Shared.Next(1000000, 10000000)}V-{Random.Shared.Next(1000, 10000)}";
+            _copyDevice =
+                $"{Letter()}{Letter()}{Digit()}{Letter()}.{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}{Digit()}." +
+                $"{Digit()}{Digit()}{Digit()}";
+            _copyPseudoId = new string(Enumerable.Range(0, 16)
+                .Select(_ => letters[Random.Shared.Next(letters.Length)]).ToArray());
+            try
+            {
+                JsonFiles.Write(_copyDevicePath, new JsonObject
+                {
+                    ["deviceinfo"] = _copyDeviceInfo,
+                    ["device"] = _copyDevice,
+                    ["pseudoid"] = _copyPseudoId,
+                }, indented: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
             }
         }
+    }
+
+    private static double CopyNow() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
+
+    private void LoadCopyApiCache()
+    {
+        try
+        {
+            if (!File.Exists(_copyApiCachePath)) return;
+            if (JsonNode.Parse(File.ReadAllText(_copyApiCachePath)) is not JsonObject data) return;
+            var api = JsonUtil.Str(data["api"]).Trim().TrimEnd('/');
+            var ts = JsonUtil.Double(data["ts"]);
+            if (api.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                CopyNow() - ts < 43200)
+            {
+                _copyApi = api;
+                _copyApiDiscoveryDone = true;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        {
+        }
+    }
+
+    private void SaveCopyApiCache(string api)
+    {
+        try
+        {
+            JsonFiles.Write(_copyApiCachePath, new JsonObject
+            {
+                ["api"] = api,
+                ["ts"] = CopyNow(),
+            }, indented: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    /// <summary>后台查询官方当前 API 域名(api.copy202601.com 等)，探活后缓存供后续使用；不阻塞当前请求。</summary>
+    private void KickCopyApiDiscovery()
+    {
+        if (_copyApiDiscoveryDone) return;
+        _copyApiDiscoveryDone = true;
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                DiscoverCopyApiCore();
+            }
+            catch (Exception)
+            {
+                SaveCopyApiCache(_copyApi);
+            }
+        });
+    }
+
+    private void DiscoverCopyApiCore()
+    {
+        try
+        {
+            var headers = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["User-Agent"] = "COPY/3.0.6",
+                ["Accept"] = "application/json",
+                ["source"] = "copyApp",
+                ["version"] = "3.0.6",
+                ["platform"] = "3",
+            };
+            var response = _http.SendRaw(CopyApiDiscoveryUrl, "GET", headers, null, null,
+                timeout: 4, group: "copymanga-discovery", interval: 0.1, concurrency: 1);
+            if (response.Status != 200)
+            {
+                SaveCopyApiCache(_copyApi);
+                return;
+            }
+            var node = JsonNode.Parse(response.Text);
+            var apiList = (node?["results"] as JsonObject)?["api"] as JsonArray;
+            foreach (var item in apiList ?? new JsonArray())
+            {
+                var host = item is JsonArray pair && pair.Count > 0
+                    ? JsonUtil.Str(pair[0]).Trim()
+                    : JsonUtil.Str(item).Trim();
+                if (host.Length == 0) continue;
+                var baseUrl = host.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+                    ? host.TrimEnd('/')
+                    : "https://" + host.TrimEnd('/');
+                if (!baseUrl.StartsWith("https://", StringComparison.OrdinalIgnoreCase)) continue;
+                if (string.Equals(baseUrl, _copyApi, StringComparison.OrdinalIgnoreCase))
+                {
+                    SaveCopyApiCache(baseUrl);
+                    return;
+                }
+                try
+                {
+                    var probe = _http.SendRaw(baseUrl + "/api/v3/system/network2?platform=3", "GET",
+                        new Dictionary<string, string>(StringComparer.Ordinal)
+                        {
+                            ["User-Agent"] = "COPY/3.0.6",
+                            ["Accept"] = "application/json",
+                        }, null, null, timeout: 3, group: "copymanga-discovery", interval: 0.1, concurrency: 1);
+                    if (probe.Status == 200)
+                    {
+                        _copyApi = baseUrl;
+                        SaveCopyApiCache(baseUrl);
+                        return;
+                    }
+                }
+                catch (Exception ex) when (ex is ComicHttpException or HttpRequestException or TaskCanceledException or IOException)
+                {
+                }
+            }
+        }
+        catch (Exception ex) when (ex is ComicHttpException or HttpRequestException or TaskCanceledException or IOException or JsonException)
+        {
+        }
+        SaveCopyApiCache(_copyApi);
+    }
+
+    private List<string> CopyApiCandidates()
+    {
+        var list = new List<string>();
+        void Add(string url)
+        {
+            url = (url ?? "").Trim().TrimEnd('/');
+            if (url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) &&
+                !list.Contains(url, StringComparer.OrdinalIgnoreCase))
+            {
+                list.Add(url);
+            }
+        }
+        Add(_copyApi);
+        Add(CopyDefaultApi);
+        Add(CopyApiAlternate);
+        return list;
+    }
+
+    private Dictionary<string, string> CopyHeaders()
+    {
+        EnsureCopyDevice();
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var secret = Convert.FromBase64String(CopySecret);
         var signature = Convert.ToHexString(HMACSHA256.HashData(secret, Encoding.UTF8.GetBytes(timestamp)))
@@ -612,16 +797,20 @@ public sealed class ComicService
 
     private JsonNode? CopyGet(string path, Dictionary<string, string>? parameters = null, int retries = 4)
     {
-        var url = CopyApi + path;
+        KickCopyApiDiscovery();
+        var hosts = CopyApiCandidates();
+        var host = hosts.Count > 0 ? hosts[0] : CopyDefaultApi;
+        var url = host + path;
         Exception? last = null;
         for (var i = 0; i <= retries; i++)
         {
+            url = host + path;
             try
             {
                 _copyGuard.EnsureAvailable();
                 var response = _http.SendRaw(url, "GET", CopyHeaders(),
                     query: parameters is { Count: > 0 } ? parameters : null,
-                    timeout: 25, group: CopyGroup, interval: 0.35, concurrency: 3);
+                    timeout: 25, group: CopyGroup, interval: CopyApiInterval, concurrency: 1);
                 if (response.Status is 401 or 403)
                 {
                     var retried = CopyVerifyRetry(url, parameters);
@@ -639,40 +828,56 @@ public sealed class ComicService
                     {
                     }
                     var blob = Truncate(bodyMessage + raw, 500);
-                    if (BlockedKeywords.Any(blob.Contains))
-                    {
-                        var message = bodyMessage.Trim();
-                        if (message.Length == 0) message = blob.Trim();
-                        // 站点明确对当前 IP 封禁约 1 小时：记录持久冷却，所有拷贝漫画请求在冷却期内直接快速失败
-                        _copyGuard.MarkBlocked(CopyBlockGuard.DefaultCooldownSeconds, message);
-                        ComicHttp.Penalize(url, CopyGroup, 3, 30.0);
-                        var guardStatus = _copyGuard.Status();
-                        throw new CopyBlockedException(
-                            _copyGuard.BuildBlockedMessage(JsonUtil.Int(guardStatus["remaining_minutes"]), message));
-                    }
-                    var wait = 5;
+                    var wait = 60;
                     var waitMatch = Regex.Match(raw, @"(\d+)\s*seconds");
                     if (waitMatch.Success)
                     {
                         wait = int.Parse(waitMatch.Groups[1].Value, CultureInfo.InvariantCulture);
                     }
-                    ComicHttp.Penalize(url, CopyGroup, 3, wait);
-                    last = new ComicSourceException($"拷贝漫画访问过频(210),等待 {wait}s 后重试");
-                    if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(Math.Min(wait, 40)));
-                    continue;
+                    if (BlockedKeywords.Any(blob.Contains))
+                    {
+                        var message = bodyMessage.Trim();
+                        if (message.Length == 0) message = blob.Trim();
+                        // 站点明确风控封禁(约 1 小时)：持久冷却并立即停止重试，避免继续触网加重封禁
+                        _copyGuard.MarkBlocked(CopyBlockGuard.DefaultCooldownSeconds, message);
+                        ComicHttp.Penalize(url, CopyGroup, 1, 30.0);
+                        var guardStatus = _copyGuard.Status();
+                        throw new CopyBlockedException(
+                            _copyGuard.BuildBlockedMessage(JsonUtil.Int(guardStatus["remaining_minutes"]), message));
+                    }
+                    // 非封禁类 210(访问过频/限流)：同样进入短暂冷却，不再连续重试
+                    var throttleSeconds = Math.Clamp(wait + 5, 45, 900);
+                    var reason = bodyMessage.Trim();
+                    if (reason.Length == 0) reason = "访问过频(210)";
+                    _copyGuard.MarkBlocked(throttleSeconds, reason);
+                    ComicHttp.Penalize(url, CopyGroup, 1, throttleSeconds);
+                    var status = _copyGuard.Status();
+                    throw new CopyBlockedException(
+                        _copyGuard.BuildBlockedMessage(JsonUtil.Int(status["remaining_minutes"]), reason));
                 }
                 if (response.Status >= 500)
                 {
                     last = new ComicSourceException($"拷贝漫画 HTTP {response.Status}");
+                    host = hosts[(i + 1) % hosts.Count];
                     if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
                     continue;
                 }
                 if (response.Status >= 400)
                 {
-                    if (response.Status is 401 or 403) ComicHttp.Penalize(url, CopyGroup, 3, 2.0);
+                    if (response.Status is 401 or 403)
+                    {
+                        ComicHttp.Penalize(url, CopyGroup, 1, 5.0);
+                        last = new ComicHttpException($"HTTP {response.Status}: {url}", response.Status);
+                        break;
+                    }
                     last = new ComicHttpException($"HTTP {response.Status}: {url}", response.Status);
                     if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
                     continue;
+                }
+                if (!string.Equals(host, _copyApi, StringComparison.OrdinalIgnoreCase))
+                {
+                    _copyApi = host;
+                    SaveCopyApiCache(host);
                 }
                 return ParseJson(response.Text);
             }
@@ -684,6 +889,7 @@ public sealed class ComicService
                                            or JsonException)
             {
                 last = ex;
+                host = hosts[(i + 1) % hosts.Count];
                 if (i < retries) Thread.Sleep(TimeSpan.FromSeconds(1.5 * (i + 1)));
             }
         }
@@ -692,6 +898,12 @@ public sealed class ComicService
 
     private List<ComicSearchHit> CopyMangaSearch(string keyword, int limit)
     {
+        var cacheKey = $"{keyword}\u0001{limit}";
+        if (_copySearchCache.TryGetValue(cacheKey, out var cached) &&
+            CopyNow() - cached.At < CopySearchCacheTtl)
+        {
+            return cached.Items.ToList();
+        }
         var parameters = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["limit"] = limit.ToString(CultureInfo.InvariantCulture),
@@ -716,6 +928,11 @@ public sealed class ComicService
                 JsonUtil.Str(comic["cover"]),
                 "zh",
                 desc));
+        }
+        if (output.Count > 0)
+        {
+            if (_copySearchCache.Count > 200) _copySearchCache.Clear();
+            _copySearchCache[cacheKey] = (CopyNow(), output);
         }
         return output;
     }
@@ -763,6 +980,12 @@ public sealed class ComicService
 
     private List<string> CopyMangaPages(string comicId, string epId)
     {
+        var cacheKey = $"{comicId}\u0001{epId}";
+        if (_copyPagesCache.TryGetValue(cacheKey, out var cached) &&
+            CopyNow() - cached.At < CopyPagesCacheTtl)
+        {
+            return cached.Urls.ToList();
+        }
         var data = CopyGet($"/api/v3/comic/{comicId}/chapter2/{epId}",
             new Dictionary<string, string> { ["in_mainland"] = "true" }) as JsonObject;
         var chapter = (data?["results"] as JsonObject)?["chapter"] as JsonObject ?? new JsonObject();
@@ -804,7 +1027,13 @@ public sealed class ComicService
         }
 
         var seen = new HashSet<string>(StringComparer.Ordinal);
-        return ordered.Where(image => image.Length > 0 && seen.Add(image)).ToList();
+        var result = ordered.Where(image => image.Length > 0 && seen.Add(image)).ToList();
+        if (result.Count > 0)
+        {
+            if (_copyPagesCache.Count > 100) _copyPagesCache.Clear();
+            _copyPagesCache[cacheKey] = (CopyNow(), result);
+        }
+        return result;
     }
 
     // ---------------- 动漫之家（手写回退） ----------------

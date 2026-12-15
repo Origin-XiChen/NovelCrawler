@@ -12,7 +12,7 @@ public sealed class ComicSources
     public static readonly IReadOnlyList<ComicSourceMeta> Builtin = new ComicSourceMeta[]
     {
         new("mangadex", "MangaDex", true, "国际公开源,多语言翻译"),
-        new("copymanga", "拷贝漫画", true, "中文源,HMAC 签名已接入"),
+        new("copymanga", "拷贝漫画", true, "中文源(HMAC 签名已接入);2026-12 实测官方按频率/客户端风控(约1小时),已改为持久设备指纹+限速≤15次/分+动态API域名/失败切换+持久冷却"),
         new("dmzj", "动漫之家", false, "中文源(Cimoc 移植);2026-09 实测全域名连接重置,站点死亡"),
         new("manhuadb", "漫画牛", true, "原漫画DB已迁 manhua666.cc 并更名;2026-12 实测出现安全检查页,直连可能需验证中心过盾"),
         new("ccmh", "CC漫画", false, "中文源;2026-09 实测 ccmh6 域名已挂牌出售,地址修正表已指向 m.ccmh16.com 但 502 失效"),

@@ -135,9 +135,9 @@ public sealed class CopyBlockGuard
         var line = siteMessage.Length > 0
             ? $"  站点原话:{Shorten(siteMessage, 220)}\n"
             : "";
-        return "拷贝漫画已对该 IP 临时封禁(约 1 小时),本机已暂停拷贝漫画请求 " +
-               $"{wait} 分钟,避免继续触网加重封禁:\n{line}" +
-               "  建议:① 先换用其它源(如 MangaDex/动漫啦)继续;" +
+        return "拷贝漫画当前触发站点风控/限流,本机已暂停拷贝漫画请求 " +
+               $"{wait} 分钟,避免继续触网加重限制(到期后自动恢复):\n{line}" +
+               "  建议:① 先换用其它源(如 MangaDex/Bun漫画/好多漫)继续;" +
                "② 在设置里配置或更换代理出口 IP(保存代理后自动解除冷却);" +
                "③ 确认已换 IP 后也可在漫画页点「清除冷却」再试。";
     }

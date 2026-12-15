@@ -1700,8 +1700,8 @@ export function ComicsPage() {
       {copyCooldown?.blocked ? (
         <div className="comic-cooldown-banner" role="status">
           <div className="comic-cooldown-banner__text">
-            <b>拷贝漫画 IP 封禁冷却中</b>：剩余约 {copyCooldown.remaining_minutes ?? 1} 分钟。
-            冷却期内不会请求拷贝漫画（避免加重封禁），其它漫画源不受影响。
+            <b>拷贝漫画触发风控/限流冷却中</b>：剩余约 {copyCooldown.remaining_minutes ?? 1} 分钟。
+            冷却期内不会请求拷贝漫画（避免加重限制），其它漫画源不受影响。
             {copyCooldown.reason ? (
               <span className="comic-cooldown-banner__reason" title={copyCooldown.reason}>
                 站点原话：{copyCooldown.reason}

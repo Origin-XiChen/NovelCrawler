@@ -270,6 +270,8 @@ export function SubscriptionsPage() {
       if (matches.length) {
         openBaseModal(sub, matches);
         toast(`已拉取 ${matches.length} 个可修正的源，请勾选应用`, 'success');
+      } else if (/已同步\(\d+\s*源\)/.test(info.status ?? '')) {
+        toast(`${info.status}，自定义源已加入「漫画 → 搜索」的源下拉`, 'success');
       } else {
         toast(info.status || '同步完成', 'success');
       }
@@ -377,9 +379,11 @@ export function SubscriptionsPage() {
 
       {kind === 'comic' ? (
         <div className="source-report" style={{ marginBottom: 12 }}>
-          订阅支持三种内容：漫画源规则（JSON 数组或单条）、Cimoc sourceBaseUrl
-          地址修正表、自定义规则直链。刷新地址修正表后勾选应用，可一键复活失效源；
-          删除订阅会一并移除其导入的自定义源与地址修正。
+          订阅支持三种内容：漫画源规则（JSON 数组或单条，需含 name/base/search/toc/pages，
+          导入后会出现在「漫画 → 搜索」的源下拉里）、Cimoc sourceBaseUrl 地址修正表、
+          自定义规则直链。注意：地址修正表只是「域名修正清单」，不含解析规则，只会修正
+          本应用已内置或已导入源的地址，不会新增搜索源（未收录的源会显示为已忽略）；
+          刷新后勾选应用可一键复活失效源；删除订阅会一并移除其导入的自定义源与地址修正。
         </div>
       ) : null}
 
