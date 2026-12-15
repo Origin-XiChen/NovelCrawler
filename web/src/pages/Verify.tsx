@@ -69,7 +69,11 @@ export function VerifyPage() {
     void load();
   }, [load]);
 
-  const autoAvailable = Boolean(capability?.playwright && capability.driver !== false);
+  const hasBrowserKernel =
+    (capability?.channels?.length ?? 0) > 0 || (capability?.installed_browsers?.length ?? 0) > 0;
+  const autoAvailable = Boolean(
+    capability && capability.playwright && capability.driver !== false && hasBrowserKernel,
+  );
   const driverReady = Boolean(capability?.driver) || Boolean(driver?.ready);
 
   /** 对已验证站点逐条真实请求复检，失效的会重新进入待验证列表。 */
@@ -476,7 +480,7 @@ export function VerifyPage() {
                   )}
                 </div>
                 <div className="source-row__domain">
-                  {item.host} · 最近验证 {verifyDate(item.last_check ?? item.ts ?? item.last_ok)}
+                  {item.host} · 最近验证 {verifyDate(item.last_check || item.ts || item.last_ok)}
                   {item.last_ok ? ` · 最近生效 ${verifyDate(item.last_ok)}` : ''}
                   {item.error ? (
                     <span style={{ color: 'var(--danger)', marginLeft: 8 }}>

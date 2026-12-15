@@ -5486,3 +5486,30 @@ a {
   color: var(--text-3);
   font-size: var(--fs-caption, 12px);
 }
+
+.result-source-select {
+  height: 26px;
+  max-width: 180px;
+  padding: 0 22px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font-size: var(--fs-aux);
+  line-height: 24px;
+  cursor: pointer;
+  outline: none;
+  appearance: none;
+  background-image: linear-gradient(45deg, transparent 50%, var(--text-3) 50%),
+    linear-gradient(135deg, var(--text-3) 50%, transparent 50%);
+  background-position: calc(100% - 12px) 11px, calc(100% - 8px) 11px;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+  text-overflow: ellipsis;
+}
+
+.result-source-select:hover,
+.result-source-select:focus {
+  border-color: var(--border-strong);
+  color: var(--text);
+}

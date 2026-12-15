@@ -20,7 +20,11 @@ public sealed record ComicSearchHit(string Id, string Title, string Cover, strin
 
 public sealed record ComicChapterHit(string Id, string Title, string Volume, string Chapter, string Lang);
 
-/// <summary>内置 Cimoc 漫画源规则（由 novel/comic_cimoc.py 的 RULES 导出为嵌入资源）。</summary>
+/// <summary>
+/// 内置 Cimoc 漫画源规则（由 novel/comic_cimoc.py 的 RULES 导出为嵌入资源）。
+/// 解析逻辑移植自 Haleydu/Cimoc（GPL-3.0，与本项目同许可证）及社区维护规则；
+/// 每条规则可用 origin 字段标注来源文件与提交，规则导入/源列表会一并展示。
+/// </summary>
 public static class CimocRules
 {
     private static readonly Lazy<IReadOnlyDictionary<string, JsonObject>> Cache =

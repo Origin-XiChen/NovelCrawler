@@ -91,7 +91,9 @@ public sealed class ComicSources
                 ["name"] = rule.TryGetPropertyValue("name", out var name) ? name?.DeepClone() : key,
                 ["enabled"] = enabled,
                 ["needs_proxy"] = false,
-                ["note"] = "自定义(订阅/导入)",
+                ["note"] = JsonUtil.Str(rule["origin"]) is { Length: > 0 } origin
+                    ? "自定义(订阅/导入) · 来源：" + origin
+                    : "自定义(订阅/导入)",
                 ["custom"] = true,
                 ["sub"] = rule.TryGetPropertyValue("sub", out var sub) ? sub?.DeepClone() : "",
             });
@@ -246,7 +248,7 @@ public sealed class ComicSources
             ["toc"] = raw["toc"]!.DeepClone(),
             ["pages"] = raw["pages"]!.DeepClone(),
         };
-        foreach (var field in new[] { "referer", "headers" })
+        foreach (var field in new[] { "referer", "headers", "origin" })
         {
             if (raw.TryGetPropertyValue(field, out var value) && value is not null)
             {

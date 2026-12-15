@@ -43,7 +43,8 @@
         "json_regex": "\"page_url\":(\\[.*?\\]),",
         "list": true
       }
-    }
+    },
+    "origin": "Haleydu/Cimoc (GPL-3.0) app/src/main/java/com/haleydu/cimoc/source/Dmzjv2.java @ 891eb3f7"
   },
   "manhuadb": {
     "key": "manhuadb",
@@ -85,7 +86,8 @@
           ".cc/images/"
         ]
       }
-    }
+    },
+    "origin": "Haleydu/Cimoc (GPL-3.0) app/src/main/java/com/haleydu/cimoc/source/ManHuaDB.java @ 891eb3f7"
   },
   "weebcentral": {
     "key": "weebcentral",
@@ -192,7 +194,8 @@
       "parse": {
         "type": "lazy"
       }
-    }
+    },
+    "origin": "Haleydu/Cimoc (GPL-3.0) app/src/main/java/com/haleydu/cimoc/source/CCMH.java @ 891eb3f7"
   },
   "baozimh": {
     "key": "baozimh",
@@ -239,7 +242,8 @@
           "static-tw.bzmgcn.com"
         ]
       }
-    }
+    },
+    "origin": "Haleydu/Cimoc (GPL-3.0) app/src/main/java/com/haleydu/cimoc/source/MangaBZ.kt @ 891eb3f7"
   },
   "mangagg": {
     "key": "mangagg",
@@ -384,7 +388,8 @@
       "parse": {
         "type": "js"
       }
-    }
+    },
+    "origin": "Haleydu/Cimoc (GPL-3.0) app/src/main/java/com/haleydu/cimoc/source/DM5.java @ 891eb3f7"
   },
   "dongmanla": {
     "key": "dongmanla",

@@ -245,11 +245,14 @@ export interface PendingVerify {
 
 export interface VerifyCapability {
   playwright?: boolean;
+  version?: string;
   error?: string;
   channels?: string[];
+  installed_browsers?: string[];
   driver?: boolean;
   driver_src?: string;
   driver_dir?: string;
+  temp_writable?: boolean;
 }
 
 /** 自动验证组件（Playwright node 驱动）的按需下载状态。 */

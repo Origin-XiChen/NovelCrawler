@@ -88,6 +88,7 @@ public sealed class VerifyStore
     {
         if (cookies.Count == 0) return "";
         var host = HostOf(url);
+        if (host.Length == 0) return "";
         lock (_gate)
         {
             var data = LoadDict(_verifyPath);
@@ -105,6 +106,8 @@ public sealed class VerifyStore
                 ["error"] = "",
             };
             AtomicDump(_verifyPath, data);
+            // 保存成功即把同一站点(含父子域/子域)的待验证项清掉，避免列表里重复挂着
+            ClearPendingCore(host);
         }
         return host;
     }
@@ -298,8 +301,10 @@ public sealed class VerifyStore
                 Url = JsonUtil.Str(pair.Record!["url"]),
                 Count = pair.Record!["cookies"] is JsonArray cookies ? cookies.Count : 0,
                 Ts = JsonUtil.Double(pair.Record!["ts"]),
-                LastOk = JsonUtil.Double(pair.Record!["last_ok"]),
-                LastCheck = JsonUtil.Double(pair.Record!["last_check"]),
+                LastOk = JsonUtil.Double(pair.Record!["last_ok"]) > 0
+                    ? JsonUtil.Double(pair.Record!["last_ok"]) : JsonUtil.Double(pair.Record!["ts"]),
+                LastCheck = JsonUtil.Double(pair.Record!["last_check"]) > 0
+                    ? JsonUtil.Double(pair.Record!["last_check"]) : JsonUtil.Double(pair.Record!["ts"]),
                 Status = JsonUtil.Str(pair.Record!["status"]) is { Length: > 0 } status ? status : "valid",
                 Error = JsonUtil.Str(pair.Record!["error"]),
             })
@@ -326,10 +331,7 @@ public sealed class VerifyStore
 
     public bool Remove(string urlOrHost)
     {
-        var host = urlOrHost.Contains("://", StringComparison.Ordinal) ||
-                   urlOrHost.Contains('/', StringComparison.Ordinal)
-            ? HostOf(urlOrHost)
-            : urlOrHost.ToLowerInvariant();
+        var host = NormalizeHost(urlOrHost);
         lock (_gate)
         {
             var data = LoadDict(_verifyPath);
@@ -363,12 +365,27 @@ public sealed class VerifyStore
         var now = Now();
         var verified = LoadDict(_verifyPath)
             .Where(pair => pair.Value is JsonObject record && RecordActive(record, now))
-            .Select(pair => pair.Key)
-            .ToHashSet(StringComparer.Ordinal);
+            .Select(pair => (Host: pair.Key.ToLowerInvariant(), Record: (JsonObject)pair.Value!))
+            .ToList();
+        bool Covered(string pendingHost)
+        {
+            foreach (var (host, record) in verified)
+            {
+                if (HostMatches(host, pendingHost)) return true;
+                if (record["cookies"] is not JsonArray cookies) continue;
+                foreach (var node in cookies)
+                {
+                    if (node is not JsonObject cookie) continue;
+                    var domain = JsonUtil.Str(cookie["domain"]).Trim().TrimStart('.').ToLowerInvariant();
+                    if (domain.Length > 0 && HostMatches(pendingHost, domain)) return true;
+                }
+            }
+            return false;
+        }
         var items = new List<(string Host, string Name, string Url, double Ts)>();
         foreach (var pair in LoadDict(_pendingPath))
         {
-            if (verified.Contains(pair.Key)) continue;
+            if (Covered(pair.Key.ToLowerInvariant())) continue;
             if (pair.Value is not JsonObject record) continue;
             items.Add((
                 pair.Key,
@@ -390,15 +407,42 @@ public sealed class VerifyStore
         return output;
     }
 
-    public bool ClearPending(string host)
+    private static string NormalizeHost(string value)
+    {
+        var raw = (value ?? "").Trim();
+        if (raw.Length == 0) return "";
+        if (raw.Contains("://", StringComparison.Ordinal) || raw.Contains('/', StringComparison.Ordinal))
+        {
+            var parsed = HostOf(raw);
+            if (parsed.Length > 0) return parsed;
+        }
+        return raw.TrimStart('.').ToLowerInvariant();
+    }
+
+    /// <summary>调用方需持 _gate。</summary>
+    private bool ClearPendingCore(string hostOrUrl)
+    {
+        var host = NormalizeHost(hostOrUrl);
+        if (host.Length == 0) return false;
+        var data = LoadDict(_pendingPath);
+        var removed = false;
+        foreach (var key in data.Select(pair => pair.Key).ToList())
+        {
+            if (key.Equals(host, StringComparison.OrdinalIgnoreCase) || HostMatches(key.ToLowerInvariant(), host))
+            {
+                data.Remove(key);
+                removed = true;
+            }
+        }
+        if (removed) AtomicDump(_pendingPath, data);
+        return removed;
+    }
+
+    public bool ClearPending(string hostOrUrl)
     {
         lock (_gate)
         {
-            var data = LoadDict(_pendingPath);
-            if (!data.ContainsKey(host)) return false;
-            data.Remove(host);
-            AtomicDump(_pendingPath, data);
-            return true;
+            return ClearPendingCore(hostOrUrl);
         }
     }
 
