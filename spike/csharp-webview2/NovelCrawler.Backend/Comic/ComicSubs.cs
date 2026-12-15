@@ -20,7 +20,20 @@ public sealed class ComicSubs
     public List<JsonObject> Load()
     {
         var stored = TryLoad();
-        if (stored is not null) return stored;
+        if (stored is not null)
+        {
+            if (UpgradeDefaults(stored))
+            {
+                try
+                {
+                    Save(stored);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                }
+            }
+            return stored;
+        }
         var defaults = BuildDefaults();
         try
         {
@@ -323,8 +336,10 @@ public sealed class ComicSubs
                 ["data"] = pendingData,
                 ["matches"] = matches.DeepClone(),
             };
-            var status = matches.Count > 0 ? $"已拉取({matches.Count} 个可修正,待应用)" : "已同步(0 个地址修正)";
-            if (unmatched > 0) status += $",{unmatched} 个未收录";
+            var status = matches.Count > 0
+                ? $"已拉取({matches.Count} 个可修正,待应用)"
+                : "已同步(当前内置源地址均为最新)";
+            if (unmatched > 0) status += $",{unmatched} 个表内其它源未收录(已忽略)";
             sub["status"] = status;
             break;
         }
@@ -445,9 +460,74 @@ public sealed class ComicSubs
             "sourceBaseUrl 修正表(国内镜像)"),
         ("Cimoc 地址修正·国服3", "https://raw.gitcode.com/Haleydutest/cupdate/raw/main/sourceBaseUrl.json",
             "sourceBaseUrl 修正表(国内镜像)"),
-        ("Cimoc 地址修正·海外", "https://raw.githubusercontent.com/haleydu-test/cimocUpdate/main/sourceBaseUrl.json",
-            "sourceBaseUrl 修正表(海外备份)"),
+        ("Cimoc 地址修正·海外", OverseasMirrorUrl,
+            "sourceBaseUrl 修正表(海外上游 GitHub 镜像, raw.githubusercontent 不可直连)"),
+        ("Cimoc 地址修正·修复版", RepairedUrl,
+            "GitHub 1074655144/cimoc-source 修复版(批量替换失效域名, jsDelivr 镜像)"),
+        ("Cimoc 地址修正·社区维护", CommunityUrl,
+            "GitHub qzj1472/Venera-Cimoc-ziyong 每日刷新配置(jsDelivr 镜像)"),
+        ("Cimoc 地址修正·最新合集", LatestCollectionUrl,
+            "GitHub PFPT/CimocPlus 最新 sourceBaseUrl(157 源, jsDelivr 镜像)"),
     };
+
+    private const string LegacyOverseasUrl =
+        "https://raw.githubusercontent.com/haleydu-test/cimocUpdate/main/sourceBaseUrl.json";
+    private const string OverseasMirrorUrl =
+        "https://cdn.jsdmirror.com/gh/haleydu-test/cimocUpdate@main/sourceBaseUrl.json";
+    private const string RepairedUrl =
+        "https://cdn.jsdmirror.com/gh/1074655144/cimoc-source@main/sourceBaseUrl.full.json";
+    private const string CommunityUrl =
+        "https://cdn.jsdmirror.com/gh/qzj1472/Venera-Cimoc-ziyong@main/cimoc/sourceBaseUrl.json";
+    private const string LatestCollectionUrl =
+        "https://cdn.jsdmirror.com/gh/PFPT/CimocPlus@main/app/src/main/assets/sourceBaseUrl.json";
+
+    /// <summary>
+    /// 旧数据兼容：海外订阅原直链(raw.githubusercontent)在国内不可达，迁移到 GitHub jsDelivr 镜像；
+    /// 同时为旧默认订阅补入新增的 GitHub 修复版/社区维护/最新合集订阅（只按 URL 去重，保留用户自建订阅）。
+    /// </summary>
+    private static bool UpgradeDefaults(List<JsonObject> subs)
+    {
+        var changed = false;
+        var hasLegacy = false;
+        foreach (var sub in subs)
+        {
+            if (JsonUtil.Str(sub["url"]) != LegacyOverseasUrl) continue;
+            hasLegacy = true;
+            sub["url"] = OverseasMirrorUrl;
+            sub["resolved"] = OverseasMirrorUrl;
+            sub["remark"] = "sourceBaseUrl 修正表(海外上游 GitHub 镜像, raw.githubusercontent 不可直连)";
+            sub["last_sync"] = null;
+            sub["status"] = "未同步";
+            sub["count"] = 0;
+            sub["unmatched"] = 0;
+            sub["pending"] = null;
+            changed = true;
+        }
+        if (!hasLegacy) return changed;
+
+        var existing = new HashSet<string>(
+            subs.Select(sub => JsonUtil.Str(sub["url"])), StringComparer.Ordinal);
+        var added = NowSeconds();
+        foreach (var (name, url, remark) in DefaultDefinitions())
+        {
+            if (url is not (RepairedUrl or CommunityUrl or LatestCollectionUrl)) continue;
+            if (!existing.Add(url)) continue;
+            subs.Add(new JsonObject
+            {
+                ["name"] = name,
+                ["url"] = url,
+                ["file"] = "",
+                ["remark"] = remark,
+                ["resolved"] = url,
+                ["added"] = added,
+                ["last_sync"] = null,
+                ["status"] = "未同步",
+                ["count"] = 0,
+            });
+            changed = true;
+        }
+        return changed;
+    }
 
     private static double NowSeconds() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0;
 }

@@ -145,8 +145,8 @@
     "key": "ccmh",
     "name": "CC漫画",
     "enabled": false,
-    "base": "http://m.ccmh6.com",
-    "referer": "http://m.ccmh6.com/",
+    "base": "http://m.ccmh16.com",
+    "referer": "http://m.ccmh16.com/",
     "headers": {
       "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 12_0 like Mac OS X) AppleWebKit/604.1.38 (KHTML, like Gecko) Version/12.0 Mobile/15A372 Safari/604.1"
     },
@@ -197,12 +197,12 @@
   "baozimh": {
     "key": "baozimh",
     "name": "包子漫画",
-    "base": "https://www.baozimh.com",
+    "base": "https://cn.baozimhcn.com",
     "base_candidates": [
-      "https://cn.bzmgcn.com",
-      "https://m.baozimh.one"
+      "https://www.baozimh.com",
+      "https://cn.bzmgcn.com"
     ],
-    "referer": "https://cn.cnbzmg.com/",
+    "referer": "https://cn.baozimhcn.com/",
     "search": {
       "method": "GET",
       "url": "{base}/search?q={kw}",
