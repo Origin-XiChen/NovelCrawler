@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.30 — 2026-12-15
+- 状态：已发布（正式版）。CI success（windows 9m44s + android 2m29s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.30.exe` 94,417,920B + blockmap 98,386B + `NovelCrawler-Mobile-1.7.30.apk` 6,651,464B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.30，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：Cimoc 移植漫画源 `tencent`（腾讯动漫，`Comic/TencentComics.cs`，源自 `Tencent.java @891eb3f7`，GPL-3.0）：iPhone UA 访问 `m.ac.qq.com` 搜索/目录，章节页 `data` 混淆串先求值 `window["no"+"nce"]` 表达式（自研 JsArithmetic 支持算术/位运算/Math.*/charCodeAt/substring/parseInt/三元）再按 `\d+[a-zA-Z]+` 逆序删段后 Base64 解 JSON 取 `picture[].url`，解析失败重试 3 次；`dongmanmanhua`（咚漫漫画，`Comic/DongManManHua.cs`，源自 `WebtoonDongManManHua.java @891eb3f7`）：静态搜索/目录 + `div.paginate` 自动翻页 + 按 `episode_no` 排阅读序、章节 `div#_imageList img[data-url]`；另含搜索页同名折叠选源、验证中心修复、规则 `origin` 来源标注（见 `7fef92b`）
+- 修复：验证中心保存 Cookie 清同站点待验证项、待验证列表按有效记录覆盖过滤、删除接受 URL/裸 host、旧记录日期回退 ts、自动验证需存在浏览器内核；小说多源搜索同名结果折叠并可选来源；Cimoc 移植规则补 `origin` 元数据
+- 风险遗留：Cimoc 49 源中多数已停运/停放（dmzj1 跳转失效、qimiaomh/manganel/mh160 停放、webtoon 403），仅腾讯动漫与咚漫实测可用；腾讯章节 nonce 表达式为随机变体，极少数新构造可能解码失败（已有 3 次重试兜底）；两源依赖站点改版风险
+
 ### 1.7.29 — 2026-12-15
 - 状态：已发布（正式版）。CI success（windows 8m12s + android 2m34s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.29.exe` 94,409,728B + blockmap 98,301B + `NovelCrawler-Mobile-1.7.29.apk` 6,651,458B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.29，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：内置漫画源 `bunmanhua`（Bun漫画/包子新版/G社，覆盖 `m.baozimh.one` 与 `m.g-mh.org`；搜索 `/s?q=`、目录详情页 `data-mid` + `v2.apikk.top/api/manga/get?mode=all`、章节图 `v2.apikk.top/api/v2/chapter/getinfo`，后端解码 `J7r…nQ` 混淆串：去 `kD`/`W4s` 固定段三段重排 → 字符表替换 → 7 字符分组奇数反转 → base64url JSON，图床按 `line==2` 选 `c-nd2-1.6wm.top`/`c-nd3-1.6wm.top`）；内置漫画源 `haoduoman`（好多漫，静态搜索/目录 + 章节 `params` 做 Base64→[16B IV][AES-128-CBC/PKCS7] 解密，密钥 hex `355626526f52254a6640704a50796446`，图片来自 `s1.bzcdn.net`）
