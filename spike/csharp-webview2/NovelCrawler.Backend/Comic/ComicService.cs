@@ -190,6 +190,8 @@ public sealed class ComicService
         if (source == "copymanga") return CopyMangaSearch(keyword, limit);
         if (source == "bunmanhua") return BunManga.Search(_http, keyword, limit);
         if (source == "haoduoman") return HaoDuoMan.Search(_http, keyword, limit);
+        if (source == "tencent") return TencentComics.Search(_http, keyword, limit);
+        if (source == "dongmanmanhua") return DongManManHua.Search(_http, keyword, limit);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -233,6 +235,8 @@ public sealed class ComicService
         if (source == "copymanga") return CopyMangaChapters(mangaId);
         if (source == "bunmanhua") return BunManga.Chapters(_http, mangaId);
         if (source == "haoduoman") return HaoDuoMan.Chapters(_http, mangaId);
+        if (source == "tencent") return TencentComics.Chapters(_http, mangaId);
+        if (source == "dongmanmanhua") return DongManManHua.Chapters(_http, mangaId);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -257,6 +261,8 @@ public sealed class ComicService
         if (source == "copymanga") return CopyMangaPages(string.IsNullOrEmpty(comicId) ? chapterId : comicId, chapterId);
         if (source == "bunmanhua") return BunManga.Pages(_http, comicId, chapterId);
         if (source == "haoduoman") return HaoDuoMan.Pages(_http, comicId, chapterId);
+        if (source == "tencent") return TencentComics.Pages(_http, comicId, chapterId);
+        if (source == "dongmanmanhua") return DongManManHua.Pages(_http, comicId, chapterId);
         if (ComicSources.CimocRuleKeys.Contains(source))
         {
             try
@@ -373,6 +379,8 @@ public sealed class ComicService
             "copymanga" => CopyImgReferer,
             "bunmanhua" => "https://m.baozimh.one/",
             "haoduoman" => "https://www.haoduoman.com/",
+            "tencent" => "https://m.ac.qq.com/",
+            "dongmanmanhua" => "https://www.dongmanmanhua.cn/",
             "dmzj" => DmzjImgReferer,
             "manhuadb" => MdbImgReferer,
             "ccmh" => CcmhImgReferer,

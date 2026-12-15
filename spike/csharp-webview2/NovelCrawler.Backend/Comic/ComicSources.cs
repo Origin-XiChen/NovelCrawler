@@ -24,6 +24,8 @@ public sealed class ComicSources
         new("dongmanla", "动漫啦", true, "中文源(静态页面),2026-12 实测搜索/目录/看图全链路可用"),
         new("bunmanhua", "Bun漫画", true, "中文源(包子漫画新版,Bun/G社同模板);图片混淆串已后端解码,2026-12 实测搜索/目录/看图全链路可用"),
         new("haoduoman", "好多漫", true, "中文源(静态HTML + 章节参数AES加密已后端解密,图片走bzcdn CDN);2026-12 实测搜索/目录/看图全链路可用"),
+        new("tencent", "腾讯动漫", true, "中文源(Cimoc 移植 Tencent.java @891eb3f7，GPL-3.0);2026-12 实测移动端搜索/目录/看图全链路可用，章节 nonce 混淆串已后端解码"),
+        new("dongmanmanhua", "咚漫漫画", true, "中文源(Cimoc 移植 WebtoonDongManManHua.java @891eb3f7，GPL-3.0);2026-12 实测搜索/目录(自动翻页)/看图全链路可用"),
     };
 
     public static readonly IReadOnlySet<string> CimocRuleKeys = new HashSet<string>(StringComparer.Ordinal)
