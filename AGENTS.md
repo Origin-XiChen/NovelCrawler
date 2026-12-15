@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.29 — 2026-12-15
+- 状态：已发布（正式版）。CI success（windows 8m12s + android 2m34s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.29.exe` 94,409,728B + blockmap 98,301B + `NovelCrawler-Mobile-1.7.29.apk` 6,651,458B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.29，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：内置漫画源 `bunmanhua`（Bun漫画/包子新版/G社，覆盖 `m.baozimh.one` 与 `m.g-mh.org`；搜索 `/s?q=`、目录详情页 `data-mid` + `v2.apikk.top/api/manga/get?mode=all`、章节图 `v2.apikk.top/api/v2/chapter/getinfo`，后端解码 `J7r…nQ` 混淆串：去 `kD`/`W4s` 固定段三段重排 → 字符表替换 → 7 字符分组奇数反转 → base64url JSON，图床按 `line==2` 选 `c-nd2-1.6wm.top`/`c-nd3-1.6wm.top`）；内置漫画源 `haoduoman`（好多漫，静态搜索/目录 + 章节 `params` 做 Base64→[16B IV][AES-128-CBC/PKCS7] 解密，密钥 hex `355626526f52254a6640704a50796446`，图片来自 `s1.bzcdn.net`）
+- 修复：原包子漫画旧域名触发防护挑战不可直连，由 Bun漫画提供同源新版替代；章节图片 JS/加密混淆导致无法抓取
+- 风险遗留：大树漫画 packer 已解出但 `p3.byteimg.com` 图片 403 domain forbidden 未接入；漫画160 图床 `mangafiles.com` DNS 失效未接入；新源依赖第三方站点模板/接口/图床，结构或域名变更可能失效
+
 ### 1.7.28 — 2026-12-15
 - 状态：已发布（正式版）。CI success（windows + android 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.28.exe` 94,405,632B + blockmap 98,285B + `NovelCrawler-Mobile-1.7.28.apk` 6,651,460B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.28，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：Cimoc 地址修正默认订阅扩至 7 条（海外 raw.githubusercontent 直链改 `cdn.jsdmirror.com` 镜像；新增 GitHub 修复版 `1074655144/cimoc-source`、社区维护 `qzj1472/Venera-Cimoc-ziyong`、最新合集 `PFPT/CimocPlus` 157 源）；`ComicSubs.Load` 对旧 `comic_subs.json` 一次性迁移（替换旧海外直链、按 URL 去重补 3 条新默认订阅、保留自建订阅）；地址修正状态文案区分「当前地址均为最新」与未收录源数量；内置规则包子漫画 base 改 `cn.baozimhcn.com`、CC漫画改 `m.ccmh16.com`
