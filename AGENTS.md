@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.27 — 2026-12-15
+- 状态：已发布（正式版）。CI success（windows 9m14s + android 2m12s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.27.exe` 94,403,072B + blockmap 98,387B + `NovelCrawler-Mobile-1.7.27.apk` 6,651,463B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.27，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：验证中心 Cookie 接入全部主抓取链路（`HttpFetcher` 小说搜索/下载/书源测试、`ComicHttp`/`CopyGet`/`FetchImage` 漫画请求与图片、`CoverStore` 封面、`OpdsClient`/`OpdsTasks` OPDS），401/403 自动用已验证 Cookie + 验证时 UA 重试，成功刷新 `last_ok`，仍失败或缺失则清理并登记待验证；Cookie 匹配支持 cookie domain 与父子域回退；新增 `POST/GET /api/verify_check`（`VerifyStore.CheckAll` 逐条真实请求复检，失效标 `invalid` 并重新待验证），验证页「重新体检」按钮改为真实体检并展示有效/失效/过期与失效原因；新增 `CopyBlockGuard`（`copymanga_guard.json` 持久化 210 + 封禁关键词后的 1 小时冷却，冷却期请求快速失败不触网）、`/api/comic_sources` 返回 `copy_cooldown` 与备注提示、`POST /api/comic_clear_cooldown`、保存新代理自动解除冷却；漫画页顶部冷却横幅（剩余时间/站点原话/清除按钮），收藏更新检查失败显示原因
+- 修复：验证中心此前只在 EPUB 在线阅读生效、其余链路遇 403 直接失败且不登记待验证；`/api/verify_capability` 内置驱动来源误显示为数据目录；漫画收藏批量检查失败被提示成「没有发现新更新」
+- 风险遗留：验证中心自动浏览器通过 Cloudflare 弹窗流程未实际弹窗验证（手动粘贴 Cookie 链路已端到端验证）；拷贝漫画线上封禁冷却仅用持久化文件 + mock 验证，未真实撞拷贝接口；验证中心对新启用的其它抓取链路依赖 Cookie 实际有效性，失效后需用户重新粘贴或体检
+
 ### 1.7.26 — 2026-12-15
 - 状态：已发布（正式版，用户确认直接正式版）。CI success（windows 9m8s + android 2m17s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.26.exe` 94,397,952B + blockmap 98,333B + `NovelCrawler-Mobile-1.7.26.apk` 6,651,438B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.26，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：小说/漫画下载断点状态持久化到书架与收藏（`dl_state/dl_total/dl_written/dl_failed/dl_missing/dl_mode` 等），异常截断、取消或部分失败后可在书架与漫画收藏/「已下载」看到「未下载完 · 缺 N 章/话」并点「继续下载」；新增 `POST /api/comic_resume`（按收藏/已下载目录元数据重拉目录、跳过已完成话，活跃任务冲突返回 409）；EPUB 未完成保留 `.partial.json`；漫画 `.partial.json`/`meta.json` 增加书名/来源/漫画 ID；小说源新增并启用新笔趣阁BBB、笔趣阁5200、笔趣阁镜像Biquche、八一中文网（停用实测失效源），漫画源新增动漫啦 `dongmanla`（搜索/目录/`all.html` 全页图片）
