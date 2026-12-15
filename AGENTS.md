@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.26 — 2026-12-15
+- 状态：已发布（正式版，用户确认直接正式版）。CI success（windows 9m8s + android 2m17s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.26.exe` 94,397,952B + blockmap 98,333B + `NovelCrawler-Mobile-1.7.26.apk` 6,651,438B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.26，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：小说/漫画下载断点状态持久化到书架与收藏（`dl_state/dl_total/dl_written/dl_failed/dl_missing/dl_mode` 等），异常截断、取消或部分失败后可在书架与漫画收藏/「已下载」看到「未下载完 · 缺 N 章/话」并点「继续下载」；新增 `POST /api/comic_resume`（按收藏/已下载目录元数据重拉目录、跳过已完成话，活跃任务冲突返回 409）；EPUB 未完成保留 `.partial.json`；漫画 `.partial.json`/`meta.json` 增加书名/来源/漫画 ID；小说源新增并启用新笔趣阁BBB、笔趣阁5200、笔趣阁镜像Biquche、八一中文网（停用实测失效源），漫画源新增动漫啦 `dongmanla`（搜索/目录/`all.html` 全页图片）
+- 修复：`HtmlBookParser.ParseToc` 整页兜底同一 URL 只保留最后一次出现，解决笔趣阁5200 顶部「最新章节」重复块导致目录顺序错乱；漫画续传时全部话已完成却因未产出新 PDF 误报「全部话下载失败」；笔趣阁镜像Biquhua 响应不稳定默认停用
+- 风险遗留：按用户要求直接发正式版、未逐项真机验证（书架/漫画续传按钮、断点徽章、新源真实网络稳定性）；新源依赖第三方站点结构，改版或限流可能失效；笔趣阁镜像Biquche/八一中文网正文为模板聚合内容，质量参差
+
 ### 1.7.23 — 2026-12-09
 - 状态：已发布（正式版，用户拍板跳过 Dev 直发）。CI success（windows 10m10s + android 2m1s 双 job），四产物齐全（`latest.yml` 356B + Setup 130,165,248B + blockmap 135,905B + Mobile APK 6,643,441B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.23，作者 `Origin-XiChen`
 - 新增：本地 TXT 导入三级分章（`【章节】`标记 → 通用标题（第N章/回/卷、Chapter N、序章/番外等，带误判过滤）→ 无标题按 9000 字在段落边界分段），单章超 14000 字二次切开并标（1/n）；TXT 详情页新增「重新分章」（用保留的原文件重跑解析，旧进度按章节标题映射到新目录）；阅读设置新增「翻页动画」三档（平移 / 翻书 3D / 无）
