@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend.Comic;
 
@@ -42,7 +43,66 @@ public sealed class ComicHttp
 
     private readonly Func<string?> _proxyProvider;
 
-    public ComicHttp(Func<string?>? proxyProvider = null) => _proxyProvider = proxyProvider ?? (() => null);
+    public ComicHttp(Func<string?>? proxyProvider = null, VerifyStore? verify = null)
+    {
+        _proxyProvider = proxyProvider ?? (() => null);
+        Verify = verify;
+    }
+
+    /// <summary>验证中心存储：401/403 自动带已验证 cookies（同验证时 UA）重试，无则登记待验证。</summary>
+    public VerifyStore? Verify { get; set; }
+
+    private static string PendingName(string? group)
+    {
+        if (string.IsNullOrWhiteSpace(group)) return "漫画";
+        if (group.StartsWith("copymanga", StringComparison.OrdinalIgnoreCase)) return "拷贝漫画";
+        return group;
+    }
+
+    private ComicResponse? TryVerifyRetry(
+        string target,
+        string method,
+        IReadOnlyDictionary<string, string>? headers,
+        IReadOnlyDictionary<string, string>? form,
+        int timeout,
+        string? group)
+    {
+        var verify = Verify;
+        if (verify is null) return null;
+        var saved = verify.GetCookies(target);
+        if (saved is null)
+        {
+            verify.AddPending(target, PendingName(group));
+            return null;
+        }
+        var retryHeaders = new Dictionary<string, string>(StringComparer.Ordinal);
+        if (headers is not null)
+        {
+            foreach (var (key, value) in headers) retryHeaders[key] = value;
+        }
+        retryHeaders["User-Agent"] = saved.Value.Ua;
+        var cookie = verify.CookieHeaderFor(target);
+        if (cookie.Length > 0) retryHeaders["Cookie"] = cookie;
+        try
+        {
+            var retried = SendOnce(target, method, retryHeaders, form, timeout, group, 0.20, 4);
+            if (retried.Status is 401 or 403)
+            {
+                verify.Remove(target);
+                verify.AddPending(target, PendingName(group));
+                return null;
+            }
+            if (retried.Status < 400)
+            {
+                verify.MarkUsedOk(target);
+            }
+            return retried;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>_get：429/503 限流退避、5xx 退避重试、4xx 重试后失败（对齐 Python raise_for_status 被重试捕获的行为）。</summary>
     public ComicResponse Get(
@@ -56,12 +116,19 @@ public sealed class ComicHttp
         IReadOnlyDictionary<string, string>? query = null)
     {
         Exception? last = null;
+        var verifyTried = false;
         for (var i = 0; i <= retries; i++)
         {
             try
             {
                 var target = query is { Count: > 0 } ? AppendQuery(url, query) : url;
                 var response = SendOnce(target, method, headers, form, timeout, group, interval: 0.20, concurrency: 4);
+                if (response.Status is 401 or 403 && !verifyTried)
+                {
+                    verifyTried = true;
+                    var retried = TryVerifyRetry(target, method, headers, form, timeout, group);
+                    if (retried is not null) response = retried;
+                }
                 if (response.Status is 429 or 503)
                 {
                     Penalize(url, group, 4, 5.0);
@@ -171,22 +238,65 @@ public sealed class ComicHttp
                         : CancellationTokenSource.CreateLinkedTokenSource(timeoutCts.Token, cancellation());
                     using var response = client.SendAsync(message, HttpCompletionOption.ResponseContentRead, linked.Token)
                         .GetAwaiter().GetResult();
-                    if (response.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable ||
-                        (int)response.StatusCode == 210)
+                    HttpResponseMessage? verifyResponse = null;
+                    try
                     {
-                        gate.Penalty(5);
-                        last = new ComicHttpException($"HTTP {(int)response.StatusCode}");
-                        continue;
+                        var active = response;
+                        if ((int)response.StatusCode is 401 or 403 && Verify is not null)
+                        {
+                            var saved = Verify.GetCookies(url);
+                            if (saved is not null)
+                            {
+                                using var retryMessage = new HttpRequestMessage(HttpMethod.Get, url);
+                                retryMessage.Headers.TryAddWithoutValidation("User-Agent", saved.Value.Ua);
+                                retryMessage.Headers.TryAddWithoutValidation("Accept",
+                                    "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8");
+                                retryMessage.Headers.TryAddWithoutValidation("Referer", referer);
+                                var cookie = Verify.CookieHeaderFor(url);
+                                if (cookie.Length > 0)
+                                {
+                                    retryMessage.Headers.TryAddWithoutValidation("Cookie", cookie);
+                                }
+                                verifyResponse = client.SendAsync(retryMessage,
+                                        HttpCompletionOption.ResponseContentRead, linked.Token)
+                                    .GetAwaiter().GetResult();
+                                if ((int)verifyResponse.StatusCode is 401 or 403)
+                                {
+                                    Verify.Remove(url);
+                                    Verify.AddPending(url, PendingName(group));
+                                }
+                                else
+                                {
+                                    if ((int)verifyResponse.StatusCode < 400) Verify.MarkUsedOk(url);
+                                    active = verifyResponse;
+                                }
+                            }
+                            else
+                            {
+                                Verify.AddPending(url, PendingName(group));
+                            }
+                        }
+                        if (active.StatusCode is HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable ||
+                            (int)active.StatusCode == 210)
+                        {
+                            gate.Penalty(5);
+                            last = new ComicHttpException($"HTTP {(int)active.StatusCode}");
+                            continue;
+                        }
+                        active.EnsureSuccessStatusCode();
+                        var bytes = active.Content.ReadAsByteArrayAsync(linked.Token).GetAwaiter().GetResult();
+                        if (!LooksLikeImage(bytes) || bytes.Length < 1000)
+                        {
+                            gate.Penalty(2);
+                            last = new ComicHttpException($"非图片内容({bytes.Length}B,疑似限流/错误页)");
+                            continue;
+                        }
+                        return bytes;
                     }
-                    response.EnsureSuccessStatusCode();
-                    var bytes = response.Content.ReadAsByteArrayAsync(linked.Token).GetAwaiter().GetResult();
-                    if (!LooksLikeImage(bytes) || bytes.Length < 1000)
+                    finally
                     {
-                        gate.Penalty(2);
-                        last = new ComicHttpException($"非图片内容({bytes.Length}B,疑似限流/错误页)");
-                        continue;
+                        verifyResponse?.Dispose();
                     }
-                    return bytes;
                 }
                 finally
                 {

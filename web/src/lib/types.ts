@@ -100,6 +100,15 @@ export interface ComicSource {
   custom?: boolean;
 }
 
+export interface CopyCooldownStatus {
+  blocked?: boolean;
+  remaining_seconds?: number;
+  remaining_minutes?: number;
+  until?: number;
+  since?: number;
+  reason?: string;
+}
+
 export interface ComicSearchItem {
   id: string;
   title: string;
@@ -222,6 +231,9 @@ export interface VerifiedSite {
   url?: string;
   ts?: number;
   last_ok?: number;
+  last_check?: number;
+  status?: string;
+  error?: string;
   expired?: boolean;
 }
 

@@ -15,10 +15,36 @@ public sealed partial class ApiRouter
 {
     private async Task<bool> ComicSourcesAsync(HttpContext context)
     {
+        var sources = _comicSources.GetSources();
+        var cooldown = _comic.CopyCooldownStatus();
+        if (JsonUtil.Truthy(cooldown["blocked"]))
+        {
+            var remaining = JsonUtil.Int(cooldown["remaining_minutes"]);
+            foreach (var node in sources)
+            {
+                if (node is not JsonObject item || JsonUtil.Str(item["key"]) != "copymanga") continue;
+                var note = JsonUtil.Str(item["note"]);
+                item["note"] = note + $" · IP 封禁冷却中(剩余 {remaining} 分钟)";
+                break;
+            }
+        }
         await WriteJsonAsync(context, 200, new JsonObject
         {
             ["ok"] = true,
-            ["sources"] = _comicSources.GetSources(),
+            ["sources"] = sources,
+            ["copy_cooldown"] = cooldown,
+        });
+        return true;
+    }
+
+    /// <summary>POST /api/comic_clear_cooldown → 确认已更换代理/IP 后手动解除拷贝漫画封禁冷却。</summary>
+    private async Task<bool> ComicClearCooldownAsync(HttpContext context)
+    {
+        _comic.ClearCopyCooldown();
+        await WriteJsonAsync(context, 200, new JsonObject
+        {
+            ["ok"] = true,
+            ["copy_cooldown"] = _comic.CopyCooldownStatus(),
         });
         return true;
     }

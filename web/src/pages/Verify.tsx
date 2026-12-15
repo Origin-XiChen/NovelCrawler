@@ -71,6 +71,38 @@ export function VerifyPage() {
 
   const autoAvailable = Boolean(capability?.playwright && capability.driver !== false);
   const driverReady = Boolean(capability?.driver) || Boolean(driver?.ready);
+
+  /** 对已验证站点逐条真实请求复检，失效的会重新进入待验证列表。 */
+  const recheck = async () => {
+    if (busy) return;
+    if (!verified.length) {
+      await load();
+      toast('暂无已验证站点可体检', 'info');
+      return;
+    }
+    setBusy('check');
+    try {
+      const data = await apiPost<{
+        ok?: boolean;
+        checked?: number;
+        valid_count?: number;
+        invalid_count?: number;
+        error?: string;
+      }>('/api/verify_check', {});
+      if (data.ok === false) throw new Error(data.error || '体检失败');
+      const invalid = data.invalid_count ?? 0;
+      toast(
+        `体检完成：${data.valid_count ?? 0}/${data.checked ?? 0} 个有效` +
+          (invalid ? `，${invalid} 个已失效并重新进入待验证` : ''),
+        invalid ? 'error' : 'success',
+      );
+      await load();
+    } catch (cause) {
+      toast(cause instanceof Error ? cause.message : '体检失败', 'error');
+    } finally {
+      setBusy('');
+    }
+  };
   const driverPercent =
     driver?.total && driver.total > 0
       ? Math.min(99, Math.round(((driver.received || 0) / driver.total) * 100))
@@ -235,9 +267,14 @@ export function VerifyPage() {
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn--ghost" disabled={loading} onClick={() => void load()}>
-            <RefreshCw size={15} />
-            重新体检
+          <button
+            type="button"
+            className="btn btn--ghost"
+            disabled={loading || busy === 'check'}
+            onClick={() => void recheck()}
+          >
+            <RefreshCw size={15} className={busy === 'check' ? 'spin' : undefined} />
+            {busy === 'check' ? '体检中…' : '重新体检'}
           </button>
         </div>
       </div>
@@ -430,14 +467,22 @@ export function VerifyPage() {
               <div className="source-row__main">
                 <div className="source-row__title">
                   <span className="source-row__name">{item.name || item.host}</span>
-                  {item.expired ? (
+                  {item.status === 'invalid' ? (
+                    <span className="badge badge--danger">已失效</span>
+                  ) : item.expired ? (
                     <span className="badge badge--danger">已过期</span>
                   ) : (
                     <span className="badge badge--success">有效</span>
                   )}
                 </div>
                 <div className="source-row__domain">
-                  {item.host} · 最近验证 {verifyDate(item.ts ?? item.last_ok)}
+                  {item.host} · 最近验证 {verifyDate(item.last_check ?? item.ts ?? item.last_ok)}
+                  {item.last_ok ? ` · 最近生效 ${verifyDate(item.last_ok)}` : ''}
+                  {item.error ? (
+                    <span style={{ color: 'var(--danger)', marginLeft: 8 }}>
+                      · 失效原因：{item.error}
+                    </span>
+                  ) : null}
                 </div>
               </div>
               <div className="source-row__actions">

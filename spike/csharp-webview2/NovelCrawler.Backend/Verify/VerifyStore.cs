@@ -91,28 +91,181 @@ public sealed class VerifyStore
         lock (_gate)
         {
             var data = LoadDict(_verifyPath);
+            var now = Now();
             data[host] = new JsonObject
             {
                 ["name"] = name.Length > 0 ? name : host,
+                ["url"] = url,
                 ["cookies"] = cookies.DeepClone(),
-                ["ts"] = Now(),
+                ["ts"] = now,
                 ["ua"] = ua.Length > 0 ? ua : DefaultUa,
+                ["last_ok"] = now,
+                ["last_check"] = now,
+                ["status"] = "valid",
+                ["error"] = "",
             };
             AtomicDump(_verifyPath, data);
         }
         return host;
     }
 
-    /// <summary>按 URL 域名取验证 cookies；返回 (cookie 列表, 验证时 UA) 或 null。</summary>
-    public (JsonArray Cookies, string Ua)? GetCookies(string url)
+    private static bool HostMatches(string left, string right) =>
+        left.Length > 0 && right.Length > 0 &&
+        (left == right || left.EndsWith("." + right, StringComparison.Ordinal) ||
+         right.EndsWith("." + left, StringComparison.Ordinal));
+
+    private static bool RecordActive(JsonObject record, double now)
+    {
+        if (record["cookies"] is not JsonArray cookies || cookies.Count == 0) return false;
+        if (now - JsonUtil.Double(record["ts"]) > Ttl) return false;
+        return !string.Equals(JsonUtil.Str(record["status"]), "invalid", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static (string Host, JsonObject Record)? FindRecord(JsonObject data, string url, bool requireActive = true)
     {
         var host = HostOf(url);
+        if (host.Length == 0) return null;
+        var now = Now();
+        if (data[host] is JsonObject exact && (!requireActive || RecordActive(exact, now)))
+        {
+            return (host, exact);
+        }
+        foreach (var (key, value) in data)
+        {
+            if (value is not JsonObject record) continue;
+            var recordHost = key.ToLowerInvariant();
+            var matched = HostMatches(recordHost, host);
+            if (!matched && record["cookies"] is JsonArray cookies)
+            {
+                foreach (var node in cookies)
+                {
+                    if (node is not JsonObject cookie) continue;
+                    var domain = JsonUtil.Str(cookie["domain"]).Trim().TrimStart('.').ToLowerInvariant();
+                    if (domain.Length > 0 && HostMatches(host, domain))
+                    {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (!matched) continue;
+            if (requireActive && !RecordActive(record, now)) continue;
+            return (recordHost, record);
+        }
+        return null;
+    }
+
+    /// <summary>按 URL 域名（含 cookie domain/父子域回退）取验证 cookies；返回 (cookie 列表, 验证时 UA) 或 null。</summary>
+    public (JsonArray Cookies, string Ua)? GetCookies(string url)
+    {
         var data = LoadDict(_verifyPath);
-        if (data[host] is not JsonObject record) return null;
+        var found = FindRecord(data, url);
+        if (found is null) return null;
+        var record = found.Value.Record;
         if (record["cookies"] is not JsonArray cookies || cookies.Count == 0) return null;
-        if (Now() - JsonUtil.Double(record["ts"]) > Ttl) return null;
         var ua = JsonUtil.Str(record["ua"]);
         return (cookies, ua.Length > 0 ? ua : DefaultUa);
+    }
+
+    /// <summary>验证 cookies 在一次真实请求中成功使用：刷新最近有效时间。</summary>
+    public void MarkUsedOk(string url)
+    {
+        lock (_gate)
+        {
+            var data = LoadDict(_verifyPath);
+            var found = FindRecord(data, url, requireActive: false);
+            if (found is null) return;
+            var record = found.Value.Record;
+            var now = Now();
+            record["last_ok"] = now;
+            record["last_check"] = now;
+            record["status"] = "valid";
+            record["error"] = "";
+            AtomicDump(_verifyPath, data);
+        }
+    }
+
+    /// <summary>批量实测已保存的验证 cookies；失效的标 invalid 并重新进入待验证列表。</summary>
+    public JsonObject CheckAll(Func<string, JsonArray, string, (bool Ok, string Error)> probe)
+    {
+        var snapshot = new List<(string Host, string Url, string Name, JsonArray Cookies, string Ua)>();
+        lock (_gate)
+        {
+            foreach (var (host, value) in LoadDict(_verifyPath))
+            {
+                if (value is not JsonObject record) continue;
+                if (record["cookies"] is not JsonArray cookies || cookies.Count == 0) continue;
+                var url = JsonUtil.Str(record["url"]);
+                if (url.Length == 0) url = $"https://{host}/";
+                var ua = JsonUtil.Str(record["ua"]);
+                snapshot.Add((host, url, JsonUtil.Str(record["name"]) is { Length: > 0 } name ? name : host,
+                    (JsonArray)cookies.DeepClone(), ua.Length > 0 ? ua : DefaultUa));
+            }
+        }
+        var results = new List<(string Host, string Url, string Name, bool Ok, string Error)>();
+        foreach (var item in snapshot)
+        {
+            bool ok;
+            var error = "";
+            try
+            {
+                (ok, error) = probe(item.Url, item.Cookies, item.Ua);
+            }
+            catch (Exception ex)
+            {
+                ok = false;
+                error = ex.Message;
+            }
+            results.Add((item.Host, item.Url, item.Name, ok, ok ? "" : error));
+        }
+        var now = Now();
+        var okCount = 0;
+        var badCount = 0;
+        var resultArray = new JsonArray();
+        var failed = new List<(string Url, string Name, string Error)>();
+        lock (_gate)
+        {
+            var data = LoadDict(_verifyPath);
+            foreach (var item in results)
+            {
+                if (item.Ok) okCount++;
+                else
+                {
+                    badCount++;
+                    failed.Add((item.Url, item.Name, item.Error));
+                }
+                if (data[item.Host] is JsonObject record)
+                {
+                    record["last_check"] = now;
+                    if (item.Ok)
+                    {
+                        record["last_ok"] = now;
+                        record["status"] = "valid";
+                        record["error"] = "";
+                    }
+                    else
+                    {
+                        record["status"] = "invalid";
+                        record["error"] = item.Error.Length > 200 ? item.Error[..200] : item.Error;
+                    }
+                }
+                resultArray.Add(new JsonObject
+                {
+                    ["host"] = item.Host,
+                    ["ok"] = item.Ok,
+                    ["error"] = item.Error,
+                });
+            }
+            if (snapshot.Count > 0) AtomicDump(_verifyPath, data);
+        }
+        foreach (var item in failed) AddPending(item.Url, item.Name);
+        return new JsonObject
+        {
+            ["checked"] = snapshot.Count,
+            ["valid_count"] = okCount,
+            ["invalid_count"] = badCount,
+            ["results"] = resultArray,
+        };
     }
 
     /// <summary>Cookie 头（name=value; …），按列表顺序；无记录返回空串。</summary>
@@ -142,8 +295,13 @@ public sealed class VerifyStore
             {
                 pair.Host,
                 Name = JsonUtil.Str(pair.Record!["name"]) is { Length: > 0 } name ? name : pair.Host,
+                Url = JsonUtil.Str(pair.Record!["url"]),
                 Count = pair.Record!["cookies"] is JsonArray cookies ? cookies.Count : 0,
                 Ts = JsonUtil.Double(pair.Record!["ts"]),
+                LastOk = JsonUtil.Double(pair.Record!["last_ok"]),
+                LastCheck = JsonUtil.Double(pair.Record!["last_check"]),
+                Status = JsonUtil.Str(pair.Record!["status"]) is { Length: > 0 } status ? status : "valid",
+                Error = JsonUtil.Str(pair.Record!["error"]),
             })
             .OrderByDescending(item => item.Ts)
             .ToList();
@@ -153,8 +311,13 @@ public sealed class VerifyStore
             {
                 ["host"] = item.Host,
                 ["name"] = item.Name,
+                ["url"] = item.Url,
                 ["count"] = item.Count,
                 ["ts"] = item.Ts,
+                ["last_ok"] = item.LastOk,
+                ["last_check"] = item.LastCheck,
+                ["status"] = item.Status,
+                ["error"] = item.Error,
                 ["expired"] = now - item.Ts > Ttl,
             });
         }
@@ -199,9 +362,7 @@ public sealed class VerifyStore
     {
         var now = Now();
         var verified = LoadDict(_verifyPath)
-            .Where(pair => pair.Value is JsonObject record &&
-                           now - JsonUtil.Double(record["ts"]) <= Ttl &&
-                           record["cookies"] is JsonArray cookies && cookies.Count > 0)
+            .Where(pair => pair.Value is JsonObject record && RecordActive(record, now))
             .Select(pair => pair.Key)
             .ToHashSet(StringComparer.Ordinal);
         var items = new List<(string Host, string Name, string Url, double Ts)>();

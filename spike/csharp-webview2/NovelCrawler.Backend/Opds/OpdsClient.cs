@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using NovelCrawler.Backend.Download;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend.Opds;
 
@@ -46,11 +47,13 @@ public static class OpdsClient
         }
     }
 
-    private static HttpResponseMessage Send(string url, int timeoutSeconds, string? cookieHeader)
+    private static HttpResponseMessage Send(string url, int timeoutSeconds, string? cookieHeader,
+        string? userAgent = null)
     {
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSeconds));
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
+        request.Headers.TryAddWithoutValidation("User-Agent",
+            string.IsNullOrEmpty(userAgent) ? UserAgent : userAgent);
         if (!string.IsNullOrEmpty(cookieHeader))
         {
             request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
@@ -60,6 +63,9 @@ public static class OpdsClient
 
     /// <summary>站点队列；由 ApiRouter 构造时注入，测试或工具场景可为 null。</summary>
     public static OpdsSourcesStore? Sources { get; set; }
+
+    /// <summary>验证中心 cookie 存储；OPDS 401/403 自动带已验证 cookies（同验证时 UA）重试。</summary>
+    public static VerifyStore? Verify { get; set; }
 
     /// <summary>
     /// 按「主源 + 子源」队列依次尝试，成功的站点记为 active。
@@ -125,11 +131,41 @@ public static class OpdsClient
         try
         {
             response = Send(url, timeoutSeconds, null);
-            if ((int)response.StatusCode == 403 && cookiePath is not null)
+            var status = (int)response.StatusCode;
+            if (status is 401 or 403)
             {
-                var header = CookieHeader(cookiePath);
-                response.Dispose();
-                response = Send(url, timeoutSeconds, header);
+                if (cookiePath is not null)
+                {
+                    var header = CookieHeader(cookiePath);
+                    if (header.Length > 0)
+                    {
+                        response.Dispose();
+                        response = Send(url, timeoutSeconds, header);
+                        status = (int)response.StatusCode;
+                    }
+                }
+            }
+            if (status is 401 or 403 && Verify is not null)
+            {
+                var verify = Verify;
+                var saved = verify.GetCookies(url);
+                if (saved is not null)
+                {
+                    response.Dispose();
+                    var cookie = verify.CookieHeaderFor(url);
+                    response = Send(url, timeoutSeconds, cookie, saved.Value.Ua);
+                    status = (int)response.StatusCode;
+                    if (status < 400) verify.MarkUsedOk(url);
+                    else if (status is 401 or 403)
+                    {
+                        verify.Remove(url);
+                        verify.AddPending(url, "OPDS");
+                    }
+                }
+                else
+                {
+                    verify.AddPending(url, "OPDS");
+                }
             }
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or OperationCanceledException or IOException)

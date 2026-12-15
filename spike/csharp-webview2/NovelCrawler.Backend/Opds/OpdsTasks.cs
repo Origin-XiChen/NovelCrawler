@@ -338,7 +338,7 @@ public sealed class OpdsTasks
     private void RunServer(JsonObject state, string tid, string url, string title)
     {
         var startTs = Now();
-        var cookieHeader = OpdsClient.CookieHeader(_paths.OpdsCookiesPath);
+        var opdsCookieHeader = OpdsClient.CookieHeader(_paths.OpdsCookiesPath);
         var pollCount = 0;
         while (!IsCancelled(state))
         {
@@ -390,11 +390,19 @@ public sealed class OpdsTasks
             try
             {
                 using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(180));
+                var verifySaved = _verify.GetCookies(url);
+                var verifyCookie = verifySaved is not null ? _verify.CookieHeaderFor(url) : "";
+                var combinedCookie = opdsCookieHeader.Length > 0 && verifyCookie.Length > 0
+                    ? opdsCookieHeader + "; " + verifyCookie
+                    : opdsCookieHeader.Length > 0 ? opdsCookieHeader : verifyCookie;
                 using var request = new HttpRequestMessage(HttpMethod.Get, url);
-                request.Headers.TryAddWithoutValidation("User-Agent", RequestUserAgent);
-                if (cookieHeader.Length > 0)
+                request.Headers.TryAddWithoutValidation("User-Agent",
+                    verifySaved is not null && verifySaved.Value.Ua.Length > 0
+                        ? verifySaved.Value.Ua
+                        : RequestUserAgent);
+                if (combinedCookie.Length > 0)
                 {
-                    request.Headers.TryAddWithoutValidation("Cookie", cookieHeader);
+                    request.Headers.TryAddWithoutValidation("Cookie", combinedCookie);
                 }
                 using var response = PollClient.Send(request, cts.Token);
                 status = (int)response.StatusCode;
@@ -403,6 +411,7 @@ public sealed class OpdsTasks
                 if (status == 200 && content.Length > 100 &&
                     content.Length >= 2 && content[0] == 'P' && content[1] == 'K')
                 {
+                    if (verifySaved is not null) _verify.MarkUsedOk(url);
                     var outDir = _shelf.ResolveOutDir();
                     Directory.CreateDirectory(outDir);
                     var fname = ShelfStore.SafeFilename(title) + ".epub";
@@ -415,6 +424,11 @@ public sealed class OpdsTasks
                 {
                     try
                     {
+                        if (verifySaved is not null)
+                        {
+                            // 带了验证 cookies 仍被拒：判为失效，清理后重新进入待验证
+                            _verify.Remove(url);
+                        }
                         _verify.AddPending(url, "OPDS " + (title.Length > 20 ? title[..20] : title));
                     }
                     catch (Exception)

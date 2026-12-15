@@ -107,7 +107,11 @@ public sealed class BrowserService
 
     private (bool Ok, string Source) DriverAvailable()
     {
-        if (_driver.Ready) return (true, _driver.Dir);
+        if (_driver.Ready)
+        {
+            var active = _driver.ActiveDir ?? _driver.Dir;
+            return (true, active == _driver.Dir ? _driver.Dir : "程序内置驱动");
+        }
         var envPath = (Environment.GetEnvironmentVariable("PLAYWRIGHT_NODEJS_PATH") ?? "").Trim();
         if (envPath.Length > 0 && File.Exists(envPath)) return (true, "环境变量指定");
         var bundled = Path.Combine(AppContext.BaseDirectory, ".playwright");

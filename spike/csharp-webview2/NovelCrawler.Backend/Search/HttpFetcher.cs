@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net;
 using System.Text;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend.Search;
 
@@ -49,6 +50,7 @@ public sealed class HttpFetcher
     public TimeSpan MinDelay { get; set; } = TimeSpan.FromSeconds(1);
     public TimeSpan MaxDelay { get; set; } = TimeSpan.FromSeconds(3.5);
     public int MaxRetries { get; set; } = 3;
+    public VerifyStore? Verify { get; set; }
 
     public void SetInterval(string sourceName, double seconds)
     {
@@ -70,18 +72,66 @@ public sealed class HttpFetcher
         if (!string.IsNullOrEmpty(source)) WaitCooldown(source);
         var client = ClientFor(Proxy, verify ?? DefaultVerify);
         Exception? last = null;
+        var verifyTried = false;
+        var verifyStore = Verify;
 
         for (var attempt = 1; attempt <= MaxRetries; attempt++)
         {
             try
             {
                 if (!string.IsNullOrEmpty(source)) Jitter();
-                using var response = Send(client, url, method, data, headers);
-                response.EnsureSuccessStatusCode();
-                using var stream = response.Content.ReadAsStream();
-                using var buffer = new MemoryStream();
-                stream.CopyTo(buffer);
-                return Decode(buffer.ToArray(), response, encoding);
+                var response = Send(client, url, method, data, headers);
+                try
+                {
+                    var status = (int)response.StatusCode;
+                    if (status is 401 or 403 && !verifyTried && verifyStore is not null)
+                    {
+                        verifyTried = true;
+                        var saved = verifyStore.GetCookies(url);
+                        if (saved is not null)
+                        {
+                            // cf_clearance 等验证 cookie 绑定验证时的 UA，重试必须用同一 UA
+                            var retryHeaders = new Dictionary<string, string>(StringComparer.Ordinal);
+                            if (headers is not null)
+                            {
+                                foreach (var (key, value) in headers) retryHeaders[key] = value;
+                            }
+                            retryHeaders["User-Agent"] = saved.Value.Ua;
+                            var cookie = verifyStore.CookieHeaderFor(url);
+                            if (cookie.Length > 0) retryHeaders["Cookie"] = cookie;
+                            try
+                            {
+                                using var retry = Send(client, url, method, data, retryHeaders);
+                                var retryStatus = (int)retry.StatusCode;
+                                if (retryStatus < 400)
+                                {
+                                    verifyStore.MarkUsedOk(url);
+                                    return ReadText(retry, encoding);
+                                }
+                                if (retryStatus is 401 or 403)
+                                {
+                                    verifyStore.Remove(url);
+                                    verifyStore.AddPending(url, source.Length > 0 ? source : "小说");
+                                }
+                            }
+                            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+                            {
+                                verifyStore.Remove(url);
+                                verifyStore.AddPending(url, source.Length > 0 ? source : "小说");
+                            }
+                        }
+                        else
+                        {
+                            verifyStore.AddPending(url, source.Length > 0 ? source : "小说");
+                        }
+                    }
+                    response.EnsureSuccessStatusCode();
+                    return ReadText(response, encoding);
+                }
+                finally
+                {
+                    response.Dispose();
+                }
             }
             catch (Exception ex) when (attempt < MaxRetries)
             {
@@ -92,6 +142,14 @@ public sealed class HttpFetcher
         }
 
         throw new HttpRequestException($"请求失败: {url}", last);
+    }
+
+    private static string ReadText(HttpResponseMessage response, string? encoding)
+    {
+        using var stream = response.Content.ReadAsStream();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        return Decode(buffer.ToArray(), response, encoding);
     }
 
     private static double BackoffFor(int attempt, bool connectionIssue)

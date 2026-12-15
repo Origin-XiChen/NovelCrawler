@@ -99,15 +99,16 @@ public sealed partial class ApiRouter
         _loopbackOnly = loopbackOnly;
         _info = info ?? new BackendInfo();
         _config = new ConfigStore(paths);
+        _verify = new VerifyStore(paths.VerifyPath, paths.VerifyPendingPath);
         _shelf = new ShelfStore(paths);
         _progress = new ReadingProgressStore(paths);
         _notes = new NotesStore(paths);
         _recommend = new RecommendService(_config, paths);
-        var fetcher = new HttpFetcher();
+        var fetcher = new HttpFetcher { Verify = _verify };
         _search = new SearchService(_config, fetcher);
         _searchTasks = new SearchTasks(_search);
         _files = new BookFiles(paths, _config);
-        _covers = new CoverStore(paths, _files);
+        _covers = new CoverStore(paths, _files, _verify);
         _bookDetail = new BookDetailService(_config, fetcher);
         _downloader = new Downloader(_config, _files, _covers, fetcher);
         _taskLog = new TaskLogStore(paths);
@@ -120,13 +121,13 @@ public sealed partial class ApiRouter
         _comicSources = new ComicSources(paths, _config);
         _comicSubs = new ComicSubs(paths, _comicSources);
         _comicShelf = new ComicShelf(paths);
-        _comic = new ComicService(paths, _config, _comicSources);
+        _comic = new ComicService(paths, _config, _comicSources, _verify);
         _comicTasks = new ComicTasks(_downloadTasks, _comicSubs, _comic, _comicShelf,
             paths, _config, _taskLog);
         _comicSearchTasks = new ComicSearchTasks(_comic);
-        _verify = new VerifyStore(paths.VerifyPath, paths.VerifyPendingPath);
         _opdsSources = new OpdsSourcesStore(paths);
         OpdsClient.Sources = _opdsSources;
+        OpdsClient.Verify = _verify;
         _playwrightDriver = new PlaywrightDriver(paths, _info.AppVersion);
         _browser = new BrowserService(paths, _playwrightDriver);
         _opdsTasks = new OpdsTasks(_downloadTasks, _shelf, _covers, _taskLog, paths, _verify);
@@ -255,6 +256,7 @@ public sealed partial class ApiRouter
                 "/api/comic_pack" when method == "GET" => await ComicPackAsync(context),
                 "/api/comic_download" when method == "POST" => await ComicDownloadAsync(context),
                 "/api/comic_resume" when method == "POST" => await ComicResumeAsync(context),
+                "/api/comic_clear_cooldown" when method == "POST" => await ComicClearCooldownAsync(context),
                 "/api/comic_compress" when method == "POST" => await ComicCompressAsync(context),
                 "/api/comic_split" when method == "POST" => await ComicSplitAsync(context),
                 "/api/comic_search" when method == "GET" => await ComicSearchAsync(context),
@@ -277,6 +279,8 @@ public sealed partial class ApiRouter
                 "/api/opds_download" when method == "POST" => await OpdsDownloadAsync(context),
                 "/api/opds_challenge" when method == "POST" => await OpdsChallengeAsync(context),
                 "/api/verify_status" when method == "GET" => await VerifyStatusAsync(context),
+                "/api/verify_check" when method == "POST" => await VerifyCheckAsync(context),
+                "/api/verify_check" when method == "GET" => await VerifyCheckAsync(context),
                 "/api/verify_pending" when method == "GET" => await VerifyPendingAsync(context),
                 "/api/verify_pending" when method == "DELETE" => await VerifyPendingDeleteAsync(context),
                 "/api/verify_capability" when method == "GET" => await VerifyCapabilityAsync(context),
@@ -498,6 +502,12 @@ public sealed partial class ApiRouter
             ["task_fab_poll_ms"] = TaskNum("task_fab_poll_ms", 3000, 1000, 10000),
         };
         _config.SaveSettings(incoming);
+        if (!string.Equals(JsonUtil.Str(current["proxy"]).Trim(),
+                JsonUtil.Str(incoming["proxy"]).Trim(), StringComparison.Ordinal))
+        {
+            // 换代理即换出口 IP：解除拷贝漫画的 IP 封禁冷却
+            _comic.ClearCopyCooldown();
+        }
         if (newHttps)
         {
             try

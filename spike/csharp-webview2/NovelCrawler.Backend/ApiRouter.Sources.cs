@@ -146,6 +146,7 @@ public sealed partial class ApiRouter
         {
             MinDelay = TimeSpan.FromSeconds(0.3),
             MaxDelay = TimeSpan.FromSeconds(0.5),
+            Verify = _verify,
         };
         var report = new List<string>();
         var ok = true;

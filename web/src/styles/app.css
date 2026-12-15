@@ -5450,3 +5450,39 @@ a {
   color: var(--text-3, #94a3b8);
 }
 
+
+.comic-cooldown-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-border, var(--border));
+  border-left: 3px solid var(--warn, #f59e0b);
+  border-radius: var(--r-md, 8px);
+  background: var(--surface-2, rgba(245, 158, 11, 0.08));
+  font-size: var(--fs-aux, 13px);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+.comic-cooldown-banner__text {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.comic-cooldown-banner__text b {
+  color: var(--text);
+}
+
+.comic-cooldown-banner__reason {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-3);
+  font-size: var(--fs-caption, 12px);
+}

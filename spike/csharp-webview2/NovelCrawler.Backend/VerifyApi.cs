@@ -18,6 +18,28 @@ public sealed partial class ApiRouter
         return true;
     }
 
+    /// <summary>对已验证记录逐条发起真实请求复查 cookies 是否仍有效；失效的重新进入待验证列表。</summary>
+    private async Task<bool> VerifyCheckAsync(HttpContext context)
+    {
+        var proxy = JsonUtil.Trimmed(_config.LoadSettings()["proxy"]);
+        try
+        {
+            var result = _verify.CheckAll((url, cookies, ua) =>
+                BrowserService.DetectChallenge(url, cookies, ua, proxy.Length > 0 ? proxy : null));
+            result["ok"] = true;
+            await WriteJsonAsync(context, 200, result);
+        }
+        catch (Exception ex)
+        {
+            await WriteJsonAsync(context, 500, new JsonObject
+            {
+                ["ok"] = false,
+                ["error"] = $"体检失败: {ex.Message}",
+            });
+        }
+        return true;
+    }
+
     private async Task<bool> VerifyDeleteAsync(HttpContext context)
     {
         var host = FirstQuery(context, "host").Trim();

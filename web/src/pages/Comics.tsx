@@ -50,6 +50,7 @@ import type {
   ComicSearchProgress,
   ComicShelfEntry,
   ComicSource,
+  CopyCooldownStatus,
 } from '../lib/types';
 
 type Tab = 'search' | 'shelf' | 'files';
@@ -352,6 +353,8 @@ async function fetchToc(variant: Variant): Promise<TocResponse> {
 export function ComicsPage() {
   const [tab, setTab] = useState<Tab>('search');
   const [sources, setSources] = useState<ComicSource[]>([]);
+  const [copyCooldown, setCopyCooldown] = useState<CopyCooldownStatus | null>(null);
+  const [clearingCooldown, setClearingCooldown] = useState(false);
   const [sourceKey, setSourceKey] = useState('');
   const [keyword, setKeyword] = useState('');
   const [groups, setGroups] = useState<Group[]>([]);
@@ -422,9 +425,13 @@ export function ComicsPage() {
 
   const loadSources = useCallback(async () => {
     try {
-      const data = await apiGet<{ sources: ComicSource[] }>('/api/comic_sources');
+      const data = await apiGet<{
+        sources: ComicSource[];
+        copy_cooldown?: CopyCooldownStatus;
+      }>('/api/comic_sources');
       const list = data.sources ?? [];
       setSources(list);
+      setCopyCooldown(data.copy_cooldown ?? null);
       const enabled = list.filter((source) => source.enabled);
       setSourceKey((previous) => {
         const valid = previous === '__all__' ? enabled.length > 1 : enabled.some((source) => source.key === previous);
@@ -433,8 +440,23 @@ export function ComicsPage() {
       });
     } catch {
       setSources([]);
+      setCopyCooldown(null);
     }
   }, []);
+
+  const clearCopyCooldown = async () => {
+    if (clearingCooldown) return;
+    setClearingCooldown(true);
+    try {
+      await apiPost('/api/comic_clear_cooldown', {});
+      toast('已清除拷贝漫画封禁冷却', 'success');
+      await loadSources();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : '清除冷却失败', 'error');
+    } finally {
+      setClearingCooldown(false);
+    }
+  };
 
   const loadShelf = useCallback(
     async (silent = false) => {
@@ -921,6 +943,7 @@ export function ComicsPage() {
                 ? { ...prev, loading: false, blocked: true, error: data.error || '站点暂时限制了访问' }
                 : prev,
             );
+            void loadSources();
             return;
           }
           throw new Error(data.error);
@@ -1419,7 +1442,10 @@ export function ComicsPage() {
         toast(error instanceof Error ? error.message : '漫画搜索失败', 'error');
       }
     } finally {
-      if (seq === searchSeq.current) setSearching(false);
+      if (seq === searchSeq.current) {
+        setSearching(false);
+        void loadSources();
+      }
     }
   };
 
@@ -1446,9 +1472,10 @@ export function ComicsPage() {
       const data = await apiPost<{
         ok: boolean;
         updated: number;
-        results: { title: string; new: number }[];
+        results: { title: string; ok?: boolean; new: number; error?: string }[];
       }>('/api/comic_shelf/refresh', {});
       await loadShelf(true);
+      const failed = (data.results ?? []).filter((item) => item.ok === false);
       if (data.updated > 0) {
         const names = (data.results ?? [])
           .filter((item) => item.new > 0)
@@ -1456,8 +1483,18 @@ export function ComicsPage() {
           .slice(0, 5)
           .join('、');
         toast(`${data.updated} 部漫画有更新：${names}${data.updated > 5 ? '…' : ''}`);
-      } else {
+      } else if (!failed.length) {
         toast('没有发现新更新');
+      }
+      if (failed.length) {
+        const detail = failed
+          .slice(0, 2)
+          .map((item) => `${item.title}（${item.error || '检查失败'}）`)
+          .join('；');
+        toast(`${failed.length} 部检查失败：${detail}${failed.length > 2 ? '…' : ''}`.slice(0, 220), 'error');
+        if (failed.some((item) => /拷贝漫画|封禁|冷却/.test(item.error || ''))) {
+          void loadSources();
+        }
       }
     } catch (error) {
       toast(error instanceof Error ? error.message : '检查更新失败', 'error');
@@ -1659,6 +1696,28 @@ export function ComicsPage() {
           ) : null}
         </div>
       </div>
+
+      {copyCooldown?.blocked ? (
+        <div className="comic-cooldown-banner" role="status">
+          <div className="comic-cooldown-banner__text">
+            <b>拷贝漫画 IP 封禁冷却中</b>：剩余约 {copyCooldown.remaining_minutes ?? 1} 分钟。
+            冷却期内不会请求拷贝漫画（避免加重封禁），其它漫画源不受影响。
+            {copyCooldown.reason ? (
+              <span className="comic-cooldown-banner__reason" title={copyCooldown.reason}>
+                站点原话：{copyCooldown.reason}
+              </span>
+            ) : null}
+          </div>
+          <button
+            type="button"
+            className="btn btn--ghost btn--sm"
+            disabled={clearingCooldown}
+            onClick={() => void clearCopyCooldown()}
+          >
+            {clearingCooldown ? '清除中…' : '已换代理/IP，清除冷却'}
+          </button>
+        </div>
+      ) : null}
 
       <div className="toolbar">
         <div className="segmented" role="group" aria-label="漫画分区">
@@ -2297,7 +2356,7 @@ export function ComicsPage() {
                 <div>{detail.error}</div>
                 {detail.blocked ? (
                   <div className="comic-detail__hint">
-                    可以切换其它来源，或在设置中配置代理后再试。
+                    可以切换其它来源，或在设置中配置代理后再试（保存代理后会自动解除拷贝漫画冷却）。
                   </div>
                 ) : null}
                 <button

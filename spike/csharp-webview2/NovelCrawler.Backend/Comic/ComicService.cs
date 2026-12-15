@@ -8,6 +8,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NovelCrawler.Backend.Download;
 using NovelCrawler.Backend.Search;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend.Comic;
 
@@ -54,17 +55,59 @@ public sealed class ComicService
     private readonly ConfigStore _config;
     private readonly ComicSources _sources;
     private readonly ComicHttp _http;
+    private readonly CopyBlockGuard _copyGuard;
     private readonly ConcurrentDictionary<string, CimocSource> _cimocCache = new(StringComparer.Ordinal);
 
-    public ComicService(BackendPaths paths, ConfigStore config, ComicSources sources)
+    public ComicService(BackendPaths paths, ConfigStore config, ComicSources sources, VerifyStore? verify = null)
     {
         _paths = paths;
         _config = config;
         _sources = sources;
-        _http = new ComicHttp(Proxy);
+        _http = new ComicHttp(Proxy, verify);
+        _copyGuard = new CopyBlockGuard(Path.Combine(paths.DataDir, "copymanga_guard.json"));
     }
 
     public ComicHttp Http => _http;
+
+    public JsonObject CopyCooldownStatus() => _copyGuard.Status();
+
+    public void ClearCopyCooldown() => _copyGuard.Clear();
+
+    private ComicResponse? CopyVerifyRetry(
+        string url,
+        Dictionary<string, string>? parameters)
+    {
+        var verify = _http.Verify;
+        if (verify is null) return null;
+        var saved = verify.GetCookies(url);
+        if (saved is null)
+        {
+            verify.AddPending(url, "拷贝漫画");
+            return null;
+        }
+        var headers = CopyHeaders();
+        headers["User-Agent"] = saved.Value.Ua;
+        var cookie = verify.CookieHeaderFor(url);
+        if (cookie.Length > 0) headers["Cookie"] = cookie;
+        try
+        {
+            var retried = _http.SendRaw(url, "GET", headers,
+                query: parameters is { Count: > 0 } ? parameters : null,
+                timeout: 25, group: CopyGroup, interval: 0.35, concurrency: 3);
+            if (retried.Status is 401 or 403)
+            {
+                verify.Remove(url);
+                verify.AddPending(url, "拷贝漫画");
+                return null;
+            }
+            if (retried.Status < 400) verify.MarkUsedOk(url);
+            return retried;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
+        {
+            return null;
+        }
+    }
 
     public void InvalidateCimocCache() => _cimocCache.Clear();
 
@@ -567,9 +610,15 @@ public sealed class ComicService
         {
             try
             {
+                _copyGuard.EnsureAvailable();
                 var response = _http.SendRaw(url, "GET", CopyHeaders(),
                     query: parameters is { Count: > 0 } ? parameters : null,
                     timeout: 25, group: CopyGroup, interval: 0.35, concurrency: 3);
+                if (response.Status is 401 or 403)
+                {
+                    var retried = CopyVerifyRetry(url, parameters);
+                    if (retried is not null) response = retried;
+                }
                 if (response.Status == 210)
                 {
                     var raw = response.Text;
@@ -586,12 +635,12 @@ public sealed class ComicService
                     {
                         var message = bodyMessage.Trim();
                         if (message.Length == 0) message = blob.Trim();
-                        ComicHttp.Penalize(url, CopyGroup, 3, 180.0);
+                        // 站点明确对当前 IP 封禁约 1 小时：记录持久冷却，所有拷贝漫画请求在冷却期内直接快速失败
+                        _copyGuard.MarkBlocked(CopyBlockGuard.DefaultCooldownSeconds, message);
+                        ComicHttp.Penalize(url, CopyGroup, 3, 30.0);
+                        var guardStatus = _copyGuard.Status();
                         throw new CopyBlockedException(
-                            "拷贝漫画已对该 IP 临时封禁(约 1 小时)并提示需使用正版客户端:\n" +
-                            $"  站点原话:{Truncate(message, 220)}\n" +
-                            "  建议:① 换用其它源(如 MangaDex)继续;② 在设置里配置代理更换出口 IP;" +
-                            "③ 等待约 1 小时后重试(本任务已停止重试,不会加重封禁)。");
+                            _copyGuard.BuildBlockedMessage(JsonUtil.Int(guardStatus["remaining_minutes"]), message));
                     }
                     var wait = 5;
                     var waitMatch = Regex.Match(raw, @"(\d+)\s*seconds");

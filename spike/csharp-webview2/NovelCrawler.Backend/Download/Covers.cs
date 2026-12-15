@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NovelCrawler.Backend.Reading;
+using NovelCrawler.Backend.Verify;
 
 namespace NovelCrawler.Backend.Download;
 
@@ -20,11 +21,13 @@ public sealed class CoverStore
 
     private readonly BookFiles _files;
     private readonly BackendPaths _paths;
+    private readonly VerifyStore? _verify;
 
-    public CoverStore(BackendPaths paths, BookFiles files)
+    public CoverStore(BackendPaths paths, BookFiles files, VerifyStore? verify = null)
     {
         _paths = paths;
         _files = files;
+        _verify = verify;
     }
 
     public string CacheDir(bool create = true)
@@ -142,32 +145,64 @@ public sealed class CoverStore
     {
         url = (url ?? "").Trim();
         if (!url.StartsWith("http", StringComparison.Ordinal)) return (Array.Empty<byte>(), "");
-        var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.TryAddWithoutValidation("User-Agent", UserAgent);
-        if (Uri.TryCreate(url, UriKind.Absolute, out var uri))
+        var referer = Uri.TryCreate(url, UriKind.Absolute, out var uri)
+            ? uri.GetLeftPart(UriPartial.Authority) + "/"
+            : "";
+        HttpRequestMessage Build(string userAgent, string cookie)
         {
-            request.Headers.TryAddWithoutValidation("Referer", uri.GetLeftPart(UriPartial.Authority) + "/");
+            var message = new HttpRequestMessage(HttpMethod.Get, url);
+            message.Headers.TryAddWithoutValidation("User-Agent", userAgent);
+            if (referer.Length > 0) message.Headers.TryAddWithoutValidation("Referer", referer);
+            if (cookie.Length > 0) message.Headers.TryAddWithoutValidation("Cookie", cookie);
+            return message;
         }
         try
         {
-            using var response = Client.Send(request);
-            if (!response.IsSuccessStatusCode) return (Array.Empty<byte>(), "");
-            var ctype = response.Content.Headers.ContentType?.ToString() ?? "";
-            if (ctype.Length > 0 && !ctype.ToLowerInvariant().StartsWith("image", StringComparison.Ordinal))
+            using var response = Client.Send(Build(UserAgent, ""));
+            var activeResponse = response;
+            if ((int)response.StatusCode is 401 or 403 && _verify is not null)
             {
-                return (Array.Empty<byte>(), "");
+                var saved = _verify.GetCookies(url);
+                if (saved is not null)
+                {
+                    var cookie = _verify.CookieHeaderFor(url);
+                    using var retry = Client.Send(Build(saved.Value.Ua, cookie));
+                    if ((int)retry.StatusCode < 400)
+                    {
+                        _verify.MarkUsedOk(url);
+                        return ReadCover(retry);
+                    }
+                    if ((int)retry.StatusCode is 401 or 403)
+                    {
+                        _verify.Remove(url);
+                        _verify.AddPending(url, "封面");
+                    }
+                    return (Array.Empty<byte>(), "");
+                }
+                _verify.AddPending(url, "封面");
             }
-            using var stream = response.Content.ReadAsStream();
-            using var buffer = new MemoryStream();
-            stream.CopyTo(buffer);
-            var data = buffer.ToArray();
-            if (data.Length == 0 || data.Length > MaxBytes) return (Array.Empty<byte>(), "");
-            return (data, ctype);
+            if (!activeResponse.IsSuccessStatusCode) return (Array.Empty<byte>(), "");
+            return ReadCover(activeResponse);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or IOException)
         {
             return (Array.Empty<byte>(), "");
         }
+    }
+
+    private static (byte[] Data, string Ctype) ReadCover(HttpResponseMessage response)
+    {
+        var ctype = response.Content.Headers.ContentType?.ToString() ?? "";
+        if (ctype.Length > 0 && !ctype.ToLowerInvariant().StartsWith("image", StringComparison.Ordinal))
+        {
+            return (Array.Empty<byte>(), "");
+        }
+        using var stream = response.Content.ReadAsStream();
+        using var buffer = new MemoryStream();
+        stream.CopyTo(buffer);
+        var data = buffer.ToArray();
+        if (data.Length == 0 || data.Length > MaxBytes) return (Array.Empty<byte>(), "");
+        return (data, ctype);
     }
 
     public string EnsureCover(string src, string coverUrl = "")
