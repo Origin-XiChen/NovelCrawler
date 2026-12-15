@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.28 — 2026-12-15
+- 状态：已发布（正式版）。CI success（windows + android 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.28.exe` 94,405,632B + blockmap 98,285B + `NovelCrawler-Mobile-1.7.28.apk` 6,651,460B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.28，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：Cimoc 地址修正默认订阅扩至 7 条（海外 raw.githubusercontent 直链改 `cdn.jsdmirror.com` 镜像；新增 GitHub 修复版 `1074655144/cimoc-source`、社区维护 `qzj1472/Venera-Cimoc-ziyong`、最新合集 `PFPT/CimocPlus` 157 源）；`ComicSubs.Load` 对旧 `comic_subs.json` 一次性迁移（替换旧海外直链、按 URL 去重补 3 条新默认订阅、保留自建订阅）；地址修正状态文案区分「当前地址均为最新」与未收录源数量；内置规则包子漫画 base 改 `cn.baozimhcn.com`、CC漫画改 `m.ccmh16.com`
+- 修复：海外订阅直链国内不可达导致无法同步；旧数据不会自动拿到新增 GitHub 维护订阅；`cdn.jsdelivr.net` 在部分网络不可达（改用 `cdn.jsdmirror.com`）
+- 风险遗留：订阅依赖第三方镜像（jsdmirror/PFPT/qzj 仓库）持续可用；内置源包子漫画旧域名触发防护挑战需验证中心过盾；Bun漫画/好多漫等新源见后续（未随本版发布）
+
 ### 1.7.27 — 2026-12-15
 - 状态：已发布（正式版）。CI success（windows 9m14s + android 2m12s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.27.exe` 94,403,072B + blockmap 98,387B + `NovelCrawler-Mobile-1.7.27.apk` 6,651,463B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.27，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：验证中心 Cookie 接入全部主抓取链路（`HttpFetcher` 小说搜索/下载/书源测试、`ComicHttp`/`CopyGet`/`FetchImage` 漫画请求与图片、`CoverStore` 封面、`OpdsClient`/`OpdsTasks` OPDS），401/403 自动用已验证 Cookie + 验证时 UA 重试，成功刷新 `last_ok`，仍失败或缺失则清理并登记待验证；Cookie 匹配支持 cookie domain 与父子域回退；新增 `POST/GET /api/verify_check`（`VerifyStore.CheckAll` 逐条真实请求复检，失效标 `invalid` 并重新待验证），验证页「重新体检」按钮改为真实体检并展示有效/失效/过期与失效原因；新增 `CopyBlockGuard`（`copymanga_guard.json` 持久化 210 + 封禁关键词后的 1 小时冷却，冷却期请求快速失败不触网）、`/api/comic_sources` 返回 `copy_cooldown` 与备注提示、`POST /api/comic_clear_cooldown`、保存新代理自动解除冷却；漫画页顶部冷却横幅（剩余时间/站点原话/清除按钮），收藏更新检查失败显示原因
