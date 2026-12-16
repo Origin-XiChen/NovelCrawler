@@ -318,7 +318,7 @@ function variantKey(variant: Variant): string {
 function comicIncomplete(entry: ComicShelfEntry): boolean {
   if (entry.partial) return true;
   const state = entry.dl_state ?? '';
-  if (state === 'partial' || state === 'cancelled' || state === 'error') return true;
+  if (state === 'partial' || state === 'paused' || state === 'cancelled' || state === 'error') return true;
   if (state === 'downloading') return !entry.dl_active;
   const done = entry.dl_done ?? 0;
   const total = entry.dl_total ?? 0;
@@ -1961,14 +1961,18 @@ export function ComicsPage() {
                       {fresh > 0 ? (
                         <span className="badge badge--warn">{fresh} 话更新</span>
                       ) : null}
-                      {active ? (
+                      {active && dlState !== 'paused' ? (
                         <span className="badge badge--primary">下载中</span>
                       ) : incomplete ? (
                         <span
                           className="badge badge--warn"
                           title={entry.dl_error || (missing > 0 ? `缺 ${missing} 话` : '')}
                         >
-                          {dlState === 'downloading' ? '下载中断' : '未下载完'}
+                          {dlState === 'paused'
+                            ? '已暂停'
+                            : dlState === 'downloading'
+                              ? '下载中断'
+                              : '未下载完'}
                           {missing > 0 ? ` · 缺 ${missing} 话` : ''}
                         </span>
                       ) : null}

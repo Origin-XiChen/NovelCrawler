@@ -112,7 +112,8 @@ public sealed partial class ApiRouter
         _bookDetail = new BookDetailService(_config, fetcher);
         _downloader = new Downloader(_config, _files, _covers, fetcher);
         _taskLog = new TaskLogStore(paths);
-        _downloadTasks = new DownloadTasks(_downloader, _shelf, _taskLog);
+        var dlStateStore = new DownloadStateStore(paths);
+        _downloadTasks = new DownloadTasks(_downloader, _shelf, _taskLog, dlStateStore);
         _converter = new Converter(_files, _covers);
         _auth = new MobileAuth(paths);
         _mobileProgress = new MobileProgressStore(paths);
@@ -123,7 +124,10 @@ public sealed partial class ApiRouter
         _comicShelf = new ComicShelf(paths);
         _comic = new ComicService(paths, _config, _comicSources, _verify);
         _comicTasks = new ComicTasks(_downloadTasks, _comicSubs, _comic, _comicShelf,
-            paths, _config, _taskLog);
+            paths, _config, _taskLog, dlStateStore);
+        // 恢复上次退出遗留的下载任务为「已暂停」，可在任务面板/书架点继续按断点接着下
+        _downloadTasks.RestorePersisted();
+        _comicTasks.RestorePersisted();
         _comicSearchTasks = new ComicSearchTasks(_comic);
         _opdsSources = new OpdsSourcesStore(paths);
         OpdsClient.Sources = _opdsSources;
@@ -676,7 +680,7 @@ public sealed partial class ApiRouter
             var checkedCh = JsonUtil.Int(entry["checked_chapters"], 0);
             var total = Math.Max(dlTotal, checkedCh);
             var local = Math.Max(chapters, JsonUtil.Int(entry["dl_written"], 0));
-            var incomplete = dlState is "partial" or "downloading" or "cancelled" or "error" ||
+            var incomplete = dlState is "partial" or "downloading" or "paused" or "cancelled" or "error" ||
                              (dlState != "done" && dlTotal > 0 && chapters > 0 && chapters < dlTotal) ||
                              (dlState.Length == 0 && checkedCh > 0 && chapters > 0 && chapters < checkedCh);
             if (dlState == "done" && dlTotal > 0 && chapters >= dlTotal) incomplete = false;

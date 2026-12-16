@@ -221,8 +221,10 @@ public sealed partial class ApiRouter
         var title = JsonUtil.Str(entry["title"]);
         var source = JsonUtil.Str(entry["source"]);
         var comicId = JsonUtil.Str(entry["comic_id"]);
-        var active = _comicTasks.IsActive(source, comicId);
+        var activeState = _comicTasks.ActiveState(source, comicId);
+        var active = activeState.Length > 0;
         entry["dl_active"] = active;
+        entry["dl_task_state"] = activeState;
         JsonObject? meta = null;
         ComicPartialInfo? partial = null;
         try
@@ -245,7 +247,7 @@ public sealed partial class ApiRouter
             if (partial.Updated > 0) entry["dl_updated"] = partial.Updated;
             if (partial.FailedItems is { Count: > 0 }) entry["dl_failed_items"] = partial.FailedItems.DeepClone();
             if (partial.Mode.Length > 0) entry["dl_mode"] = partial.Mode;
-            entry["dl_state"] = active ? "downloading" : "partial";
+            entry["dl_state"] = active ? (activeState == "paused" ? "paused" : "downloading") : "partial";
         }
         else
         {

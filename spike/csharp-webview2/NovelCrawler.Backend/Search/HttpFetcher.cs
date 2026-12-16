@@ -67,9 +67,11 @@ public sealed class HttpFetcher
         IReadOnlyDictionary<string, string>? data = null,
         string? encoding = null,
         bool? verify = null,
-        IReadOnlyDictionary<string, string>? headers = null)
+        IReadOnlyDictionary<string, string>? headers = null,
+        bool pace = true,
+        Action<string>? onRateLimited = null)
     {
-        if (!string.IsNullOrEmpty(source)) WaitCooldown(source);
+        if (pace && !string.IsNullOrEmpty(source)) WaitCooldown(source);
         var client = ClientFor(Proxy, verify ?? DefaultVerify);
         Exception? last = null;
         var verifyTried = false;
@@ -77,13 +79,22 @@ public sealed class HttpFetcher
 
         for (var attempt = 1; attempt <= MaxRetries; attempt++)
         {
+            var retryAfter = 0.0;
+            var rateNotified = false;
             try
             {
-                if (!string.IsNullOrEmpty(source)) Jitter();
+                if (pace && !string.IsNullOrEmpty(source)) Jitter();
                 var response = Send(client, url, method, data, headers);
                 try
                 {
                     var status = (int)response.StatusCode;
+                    if (status is 429 or 503)
+                    {
+                        // 记录 Retry-After 并通知调用方（下载自适应限速可立刻降速）
+                        retryAfter = RetryAfterSeconds(response);
+                        onRateLimited?.Invoke($"HTTP {status}");
+                        rateNotified = true;
+                    }
                     if (status is 401 or 403 && !verifyTried && verifyStore is not null)
                     {
                         verifyTried = true;
@@ -133,15 +144,59 @@ public sealed class HttpFetcher
                     response.Dispose();
                 }
             }
-            catch (Exception ex) when (attempt < MaxRetries)
+            catch (Exception ex)
             {
                 last = ex;
+                if (!rateNotified && IsRateLimitedError(ex))
+                {
+                    onRateLimited?.Invoke(DescribeRateLimitError(ex));
+                }
+                if (attempt >= MaxRetries) break;
                 var connectionIssue = ex is HttpRequestException { InnerException: System.Net.Sockets.SocketException };
-                Thread.Sleep(TimeSpan.FromSeconds(BackoffFor(attempt, connectionIssue)));
+                var waitSeconds = retryAfter > 0
+                    ? Math.Min(retryAfter, 30.0)
+                    : BackoffFor(attempt, connectionIssue);
+                Thread.Sleep(TimeSpan.FromSeconds(waitSeconds));
             }
         }
 
         throw new HttpRequestException($"请求失败: {url}", last);
+    }
+
+    private static bool IsRateLimitedError(Exception ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException
+                {
+                    StatusCode: HttpStatusCode.TooManyRequests or HttpStatusCode.ServiceUnavailable
+                        or HttpStatusCode.Forbidden
+                })
+            {
+                return true;
+            }
+            if (cur is TaskCanceledException or TimeoutException) return true;
+        }
+        return false;
+    }
+
+    private static string DescribeRateLimitError(Exception ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException { StatusCode: { } code }) return $"HTTP {(int)code}";
+            if (cur is TaskCanceledException or TimeoutException) return "请求超时";
+        }
+        return "请求失败";
+    }
+
+    private static double RetryAfterSeconds(HttpResponseMessage response)
+    {
+        var header = response.Headers.RetryAfter;
+        if (header is null) return 0;
+        if (header.Delta is { } delta) return Math.Max(0, delta.TotalSeconds);
+        if (header.Date is { } date) return Math.Max(0, (date - DateTimeOffset.UtcNow).TotalSeconds);
+        return 0;
     }
 
     private static string ReadText(HttpResponseMessage response, string? encoding)

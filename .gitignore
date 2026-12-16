@@ -37,6 +37,7 @@ archive/*
 # ================= 运行时用户数据(书架/阅读记录/配置,勿公开) =================
 downloads/
 bookshelf.json
+download_tasks.json
 comic_shelf.json
 comic_base_overrides.json
 comic_sources_custom.json

@@ -15,12 +15,133 @@ public sealed class DownloadTasks
     private readonly Downloader _downloader;
     private readonly ShelfStore _shelf;
     private readonly TaskLogStore _taskLog;
+    private readonly DownloadStateStore _stateStore;
 
-    public DownloadTasks(Downloader downloader, ShelfStore shelf, TaskLogStore taskLog)
+    public DownloadTasks(Downloader downloader, ShelfStore shelf, TaskLogStore taskLog,
+        DownloadStateStore stateStore)
     {
         _downloader = downloader;
         _shelf = shelf;
         _taskLog = taskLog;
+        _stateStore = stateStore;
+    }
+
+    /// <summary>恢复任务沿用原任务号时，保证后续 NextId 不会与之冲突。</summary>
+    public void EnsureSeqFor(string tid)
+    {
+        if (tid.Length < 2 || tid[0] != 't') return;
+        if (!int.TryParse(tid[1..], out var n)) return;
+        lock (_gate)
+        {
+            if (n > _seq) _seq = n;
+        }
+    }
+
+    private static JsonObject BookPayload(DownloadBook book) => new()
+    {
+        ["title"] = book.Title,
+        ["url"] = book.Url,
+        ["source"] = book.Source,
+        ["cover"] = book.Cover,
+        ["desc"] = book.Desc,
+    };
+
+    private static DownloadBook BookFromPayload(JsonObject node) => new()
+    {
+        Title = JsonUtil.Str(node["title"]),
+        Url = JsonUtil.Str(node["url"]),
+        Source = JsonUtil.Str(node["source"]),
+        Cover = JsonUtil.Str(node["cover"]),
+        Desc = JsonUtil.Str(node["desc"]),
+    };
+
+    private JsonObject StateRecord(DownloadTaskState state) => new()
+    {
+        ["kind"] = state.Kind,
+        ["title"] = state.Title,
+        ["state"] = state.State,
+        ["done"] = state.Done,
+        ["total"] = state.Total,
+        ["current"] = state.Current,
+        ["error"] = state.Error,
+        ["added"] = state.Added,
+        ["updated"] = Now(),
+        ["payload"] = state.Payload?.DeepClone(),
+    };
+
+    /// <summary>启动时把上次退出遗留的进行中任务恢复为「已暂停」，点继续即可按断点续传。</summary>
+    public int RestorePersisted()
+    {
+        var tasks = _stateStore.LoadAll();
+        var restored = 0;
+        var drop = new List<string>();
+        var shelfUpdates = new List<(string Url, int Done, int Total)>();
+        lock (_gate)
+        {
+            foreach (var (tid, node) in tasks)
+            {
+                if (node is not JsonObject rec) continue;
+                if (JsonUtil.Str(rec["kind"]) != "chapter_download") continue;
+                if (_tasks.ContainsKey(tid)) continue;
+                var recordState = JsonUtil.Str(rec["state"]);
+                if (recordState.Length > 0 && recordState is not ("running" or "downloading" or "paused"))
+                {
+                    drop.Add(tid);
+                    continue;
+                }
+                if (rec["payload"] is not JsonObject payload ||
+                    payload["book"] is not JsonObject bookNode ||
+                    payload["opts"] is not JsonObject)
+                {
+                    drop.Add(tid);
+                    continue;
+                }
+                var state = new DownloadTaskState
+                {
+                    Id = tid,
+                    Title = JsonUtil.Str(rec["title"]),
+                    State = "paused",
+                    Done = JsonUtil.Int(rec["done"]),
+                    Total = JsonUtil.Int(rec["total"]),
+                    Current = "上次退出时下载中断，点「继续」接着下",
+                    Error = "",
+                    Added = JsonUtil.Double(rec["added"]),
+                    Book = JsonUtil.Str(rec["title"]),
+                    Url = JsonUtil.Str(bookNode["url"]),
+                    Payload = (JsonObject)payload.DeepClone(),
+                    NeedWorker = true,
+                };
+                if (state.Title.Length == 0) state.Title = state.Book;
+                if (state.Added <= 0) state.Added = Now();
+                _tasks[tid] = state;
+                if (tid.Length > 1 && tid[0] == 't' && int.TryParse(tid[1..], out var seq) && seq > _seq)
+                {
+                    _seq = seq;
+                }
+                if (state.Url.Length > 0) shelfUpdates.Add((state.Url, state.Done, state.Total));
+                restored++;
+            }
+        }
+        foreach (var tid in drop) _stateStore.Remove(tid);
+        foreach (var (url, done, total) in shelfUpdates)
+        {
+            try
+            {
+                _shelf.Update(url, new JsonObject
+                {
+                    ["dl_state"] = "paused",
+                    ["dl_total"] = total,
+                    ["dl_written"] = done,
+                    ["dl_error"] = "上次退出时下载中断，可点「继续下载」接着下",
+                    ["dl_updated"] = Now(),
+                });
+            }
+            catch (Exception)
+            {
+                // 书架状态回填失败不影响任务恢复
+            }
+        }
+        return restored;
     }
 
     /// <summary>与漫画任务共享的任务号序列（gui_server 的 _next_task_id 全局自增）。</summary>
@@ -38,9 +159,21 @@ public sealed class DownloadTasks
         Prune();
         var tid = NextId();
         DownloadTaskState state;
+        var stale = new List<string>();
         lock (_gate)
         {
             var now = Now();
+            // 同一本书若存在已暂停/待恢复的旧任务先清掉，避免重复下载互相覆盖
+            foreach (var old in _tasks.Values
+                         .Where(item => item.Url == book.Url && (item.State == "paused" || item.NeedWorker))
+                         .ToList())
+            {
+                old.Obsolete = true;
+                old.NeedWorker = false;
+                if (old.State is "running" or "downloading" or "paused") old.State = "cancelled";
+                _tasks.Remove(old.Id);
+                stale.Add(old.Id);
+            }
             state = new DownloadTaskState
             {
                 Id = tid,
@@ -48,9 +181,17 @@ public sealed class DownloadTasks
                 Started = now,
                 Added = now,
                 Book = book.Title,
+                Url = book.Url,
+                Payload = new JsonObject
+                {
+                    ["book"] = BookPayload(book),
+                    ["opts"] = opts.DeepClone(),
+                },
             };
             _tasks[tid] = state;
         }
+        foreach (var oldId in stale) _stateStore.Remove(oldId);
+        _stateStore.Upsert(tid, StateRecord(state));
         _ = Task.Run(() => Run(state, book, opts));
         return tid;
     }
@@ -92,6 +233,12 @@ public sealed class DownloadTasks
 
     public (int Status, JsonObject Body) Control(string tid, string action)
     {
+        DownloadTaskState? resumeState = null;
+        DownloadBook? resumeBook = null;
+        JsonObject? resumeOpts = null;
+        string? staleRemove = null;
+        string? stopUrl = null;
+        (int Status, JsonObject Body) result;
         lock (_gate)
         {
             if (!_tasks.TryGetValue(tid, out var state))
@@ -100,8 +247,24 @@ public sealed class DownloadTasks
             }
             if (action == "stop")
             {
-                state.State = "cancelled";
-                state.Current = "已请求停止…";
+                var wasRestored = state.NeedWorker;
+                state.NeedWorker = false;
+                if (wasRestored)
+                {
+                    // 重启恢复的暂停任务没有工作线程：直接移除并清持久化
+                    state.State = "cancelled";
+                    state.Current = "已取消";
+                    _tasks.Remove(tid);
+                    staleRemove = tid;
+                    stopUrl = state.Payload?["book"] is JsonObject bookNode
+                        ? JsonUtil.Str(bookNode["url"]) : "";
+                }
+                else
+                {
+                    state.State = "cancelled";
+                    state.Current = "已请求停止…";
+                }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = "cancelled" });
             }
             else if (action == "switch_local")
             {
@@ -113,7 +276,33 @@ public sealed class DownloadTasks
                 {
                     state.State = "paused";
                     state.Current = "已暂停(可继续)";
+                    _stateStore.Patch(tid, new JsonObject
+                    {
+                        ["state"] = "paused",
+                        ["current"] = state.Current,
+                        ["done"] = state.Done,
+                        ["total"] = state.Total,
+                        ["updated"] = Now(),
+                    });
+                    if (state.Url.Length > 0)
+                    {
+                        try
+                        {
+                            _shelf.Update(state.Url, new JsonObject
+                            {
+                                ["dl_state"] = "paused",
+                                ["dl_total"] = state.Total,
+                                ["dl_written"] = state.Done,
+                                ["dl_error"] = "下载已暂停，可继续下载接着下",
+                                ["dl_updated"] = Now(),
+                            });
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
                 }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
             }
             else if (action == "resume")
             {
@@ -121,10 +310,71 @@ public sealed class DownloadTasks
                 {
                     state.State = "running";
                     state.Current = "继续下载…";
+                    if (state.NeedWorker && state.Payload is not null &&
+                        state.Payload["book"] is JsonObject bookNode &&
+                        state.Payload["opts"] is JsonObject optsNode)
+                    {
+                        state.NeedWorker = false;
+                        resumeBook = BookFromPayload(bookNode);
+                        resumeOpts = (JsonObject)optsNode.DeepClone();
+                        resumeState = state;
+                    }
+                    _stateStore.Patch(tid, new JsonObject
+                    {
+                        ["state"] = "running",
+                        ["current"] = state.Current,
+                        ["done"] = state.Done,
+                        ["total"] = state.Total,
+                        ["updated"] = Now(),
+                    });
+                    if (state.Url.Length > 0)
+                    {
+                        try
+                        {
+                            _shelf.Update(state.Url, new JsonObject
+                            {
+                                ["dl_state"] = "downloading",
+                                ["dl_total"] = state.Total,
+                                ["dl_written"] = state.Done,
+                                ["dl_updated"] = Now(),
+                            });
+                        }
+                        catch (Exception)
+                        {
+                        }
+                    }
+                }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
+            }
+            else
+            {
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
+            }
+        }
+        if (staleRemove is not null)
+        {
+            _stateStore.Remove(staleRemove);
+            if (!string.IsNullOrEmpty(stopUrl))
+            {
+                try
+                {
+                    _shelf.Update(stopUrl, new JsonObject
+                    {
+                        ["dl_state"] = "cancelled",
+                        ["dl_error"] = "下载已取消，可继续下载补齐",
+                        ["dl_updated"] = Now(),
+                    });
+                }
+                catch (Exception)
+                {
                 }
             }
-            return (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
         }
+        if (resumeState is not null && resumeBook is not null && resumeOpts is not null)
+        {
+            _ = Task.Run(() => Run(resumeState, resumeBook, resumeOpts));
+        }
+        return result;
     }
 
     public void Prune()
@@ -137,7 +387,11 @@ public sealed class DownloadTasks
                 .Where(pair => now - (pair.Value.LastRead ?? 0) > PruneAfterReadSeconds)
                 .Select(pair => pair.Key)
                 .ToList();
-            foreach (var tid in stale) _tasks.Remove(tid);
+            foreach (var tid in stale)
+            {
+                _tasks.Remove(tid);
+                _stateStore.Remove(tid);
+            }
         }
     }
 
@@ -181,6 +435,7 @@ public sealed class DownloadTasks
 
         void Progress(int idx, int total, string title, bool err)
         {
+            bool persist;
             lock (_gate)
             {
                 state.Done = idx;
@@ -188,6 +443,40 @@ public sealed class DownloadTasks
                 state.Current = title;
                 state.LastErr = err;
                 state.HasLastErr = true;
+                var now = Now();
+                persist = now - state.LastPersist >= 0.8;
+                if (persist) state.LastPersist = now;
+            }
+            if (!persist) return;
+            try
+            {
+                _stateStore.Patch(state.Id, new JsonObject
+                {
+                    ["state"] = "downloading",
+                    ["done"] = idx,
+                    ["total"] = total,
+                    ["current"] = title,
+                    ["updated"] = Now(),
+                });
+            }
+            catch (Exception)
+            {
+                // 进度落盘失败不影响下载
+            }
+            try
+            {
+                _shelf.Update(book.Url, new JsonObject
+                {
+                    ["dl_state"] = "downloading",
+                    ["dl_total"] = total,
+                    ["dl_written"] = idx,
+                    ["dl_error"] = "",
+                    ["dl_updated"] = Now(),
+                });
+            }
+            catch (Exception)
+            {
+                // 书架进度更新失败不影响下载
             }
         }
 
@@ -205,8 +494,10 @@ public sealed class DownloadTasks
             var formatRaw = JsonUtil.Str(opts["format"]);
             var fmt = (formatRaw.Length > 0 ? formatRaw : "txt").ToLowerInvariant();
 
+            var delayRaw = JsonUtil.Str(opts["delay"]).Trim();
+            var delayAuto = delayRaw.Length == 0 || delayRaw.Equals("auto", StringComparison.OrdinalIgnoreCase);
             double delay;
-            if (JsonUtil.Str(opts["delay"]) == "auto")
+            if (delayAuto)
             {
                 delay = 0.5;
             }
@@ -225,7 +516,8 @@ public sealed class DownloadTasks
                 End = endRaw != 0 ? endRaw : null,
                 Delay = delay,
                 Format = fmt,
-                Workers = JsonUtil.Int(opts["workers"], 1),
+                Workers = Math.Max(1, JsonUtil.Int(opts["workers"], 1)),
+                Adaptive = delayAuto,
             };
 
             // 开跑前先落书架条目：下载被中断/崩溃时也能在书架里找到并继续下载
@@ -264,6 +556,7 @@ public sealed class DownloadTasks
                     ? $"完成 {result.Written}/{result.Total} 章,缺失 {missing} 章,可在书架继续下载补齐"
                     : "";
             }
+            _stateStore.Remove(state.Id);
             if (partial)
             {
                 Log($"⚠ 任务部分完成: {result.Written}/{result.Total} 章,缺失 {missing} 章,可在书架「继续下载」补齐");
@@ -331,6 +624,8 @@ public sealed class DownloadTasks
                 totalNow = state.Total;
             }
             Log($"⏹ {exc.Message}");
+            _stateStore.Remove(state.Id);
+            if (state.Obsolete) return;
             try
             {
                 _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
@@ -370,6 +665,8 @@ public sealed class DownloadTasks
                 totalNow = state.Total;
             }
             Log($"任务失败: {exc.Message}");
+            _stateStore.Remove(state.Id);
+            if (state.Obsolete) return;
             try
             {
                 _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
@@ -439,6 +736,11 @@ public sealed class DownloadTasks
         public double Started;
         public double Added;
         public string Book = "";
+        public string Url = "";
+        public JsonObject? Payload;
+        public bool NeedWorker;
+        public bool Obsolete;
+        public double LastPersist;
         public bool? LastErr;
         public bool HasLastErr;
         public double? LastRead;

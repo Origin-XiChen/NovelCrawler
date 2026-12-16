@@ -396,91 +396,120 @@ public sealed class Downloader
         Action<int, string> onFail)
     {
         var total = chapters.Count;
-        var delay = options.Delay;
-        if (options.Workers <= 1)
-        {
-            for (var idx = start; idx <= end; idx++)
-            {
-                cancelCheck();
-                if (doneIdx.Contains(idx)) continue;
-                var chapter = chapters[idx - 1];
-                var text = FetchChapter(chapter, source, charset);
-                if (text is null)
-                {
-                    log($"  ✗ 第 {idx} 章下载失败: {chapter.Title}");
-                    progress(idx, total, chapter.Title, true);
-                    onFail(idx, chapter.Title);
-                    continue;
-                }
-                log($"  ✓ {idx}/{total} {chapter.Title}");
-                progress(idx, total, chapter.Title, false);
-                if (delay > 0) Thread.Sleep(TimeSpan.FromSeconds(delay));
-                yield return (idx, text);
-            }
-            yield break;
-        }
-
         var remaining = new List<int>();
         for (var idx = start; idx <= end; idx++)
         {
             if (!doneIdx.Contains(idx)) remaining.Add(idx);
         }
+        if (remaining.Count == 0) yield break;
 
-        var window = new SortedDictionary<int, Task<string?>>();
-        var pointer = 0;
-        for (var slot = 0; slot < options.Workers && pointer < remaining.Count; slot++)
+        var rate = new AdaptiveRate(options.Delay, options.Workers, options.Adaptive);
+        if (options.Adaptive)
         {
-            var idx = remaining[pointer++];
-            window[idx] = Task.Run(() => FetchOne(idx));
+            log($"  自适应抓取已开启：初始并发 {rate.Workers}，间隔 {rate.Delay:0.##}s" +
+                "（连续成功自动提速，限流/失败自动降速）");
         }
 
-        while (window.Count > 0)
+        static double Ticks() => Environment.TickCount64 / 1000.0;
+        var inFlight = new SortedDictionary<int, Task<ChapterFetchResult>>();
+        var pointer = 0;
+        var nextLaunch = 0.0;
+
+        while (pointer < remaining.Count || inFlight.Count > 0)
         {
             cancelCheck();
-            var idx = window.Keys.First();
-            var task = window[idx];
-            window.Remove(idx);
-            var text = task.Result;
-            var chapter = chapters[idx - 1];
-            if (text is null)
+            // 按当前自适应并发/间隔补充在途请求
+            while (pointer < remaining.Count && inFlight.Count < rate.Workers)
             {
-                progress(idx, total, chapter.Title, true);
-                onFail(idx, chapter.Title);
-                if (pointer < remaining.Count)
+                var wait = nextLaunch - Ticks();
+                if (wait > 0)
                 {
-                    var next = remaining[pointer++];
-                    window[next] = Task.Run(() => FetchOne(next));
+                    SleepCancellable(wait, cancelCheck);
+                    cancelCheck();
                 }
+                var idx = remaining[pointer++];
+                inFlight[idx] = Task.Run(() => FetchOne(idx));
+                nextLaunch = Ticks() + rate.Delay;
+            }
+            if (inFlight.Count == 0) continue;
+
+            cancelCheck();
+            var currentIdx = inFlight.Keys.First();
+            var task = inFlight[currentIdx];
+            inFlight.Remove(currentIdx);
+            // 等待期间保持暂停/停止响应
+            while (!task.IsCompleted)
+            {
+                cancelCheck();
+                Thread.Sleep(40);
+            }
+            cancelCheck();
+            var outcome = task.Result;
+            var chapter = chapters[currentIdx - 1];
+            if (outcome.Text is null)
+            {
+                log($"  ✗ 第 {currentIdx} 章下载失败: {chapter.Title}" +
+                    (outcome.Reason.Length > 0 ? $"（{outcome.Reason}）" : ""));
+                var notice = outcome.Throttled
+                    ? rate.OnThrottle(outcome.Reason.Length > 0 ? outcome.Reason : "限流")
+                    : rate.OnError(outcome.Reason.Length > 0 ? outcome.Reason : "失败");
+                if (notice is not null) log("  " + notice);
+                progress(currentIdx, total, chapter.Title, true);
+                onFail(currentIdx, chapter.Title);
                 continue;
             }
-            log($"  ✓ {idx}/{total} {chapter.Title}");
-            progress(idx, total, chapter.Title, false);
-            if (delay > 0) Thread.Sleep(TimeSpan.FromSeconds(delay));
-            yield return (idx, text);
-            if (pointer < remaining.Count)
-            {
-                var next = remaining[pointer++];
-                window[next] = Task.Run(() => FetchOne(next));
-            }
+            log($"  ✓ {currentIdx}/{total} {chapter.Title}");
+            var speedNotice = outcome.Throttled
+                ? rate.OnThrottle(outcome.Reason.Length > 0 ? outcome.Reason : "限流")
+                : rate.OnSuccess();
+            if (speedNotice is not null) log("  " + speedNotice);
+            progress(currentIdx, total, chapter.Title, false);
+            yield return (currentIdx, outcome.Text);
         }
 
-        string? FetchOne(int idx)
+        ChapterFetchResult FetchOne(int idx)
         {
             var chapter = chapters[idx - 1];
             try
             {
-                return FetchChapter(chapter, source, charset);
+                return FetchChapterEx(chapter, source, charset);
             }
             catch (Exception ex)
             {
                 log($"  ✗ 第 {idx} 章抓取异常: {ex.Message}");
-                return null;
+                return new ChapterFetchResult(null, IsThrottleException(ex), ClassifyReason(ex));
             }
         }
     }
 
-    public string? FetchChapter(Chapter chapter, JsonObject source, string charset)
+    private static void SleepCancellable(double seconds, Action cancelCheck)
     {
+        var until = Environment.TickCount64 + (long)Math.Max(0, seconds * 1000);
+        while (Environment.TickCount64 < until)
+        {
+            cancelCheck();
+            var left = until - Environment.TickCount64;
+            Thread.Sleep((int)Math.Clamp(left, 10, 80));
+        }
+        cancelCheck();
+    }
+
+    /// <summary>兼容接口：只取正文（在线预览/旧调用方使用，不做自适应调度）。</summary>
+    public string? FetchChapter(Chapter chapter, JsonObject source, string charset) =>
+        FetchChapterEx(chapter, source, charset).Text;
+
+    private readonly record struct ChapterFetchResult(string? Text, bool Throttled, string Reason);
+
+    private ChapterFetchResult FetchChapterEx(Chapter chapter, JsonObject source, string charset)
+    {
+        var throttled = false;
+        var limitedReason = "";
+        void OnRateLimited(string why)
+        {
+            throttled = true;
+            limitedReason = why;
+        }
+
         var apiRules = source["api_rules"] as JsonObject;
         var api = apiRules?["content"] as JsonObject;
         if (api is not null && JsonUtil.Truthy(api))
@@ -491,20 +520,29 @@ public sealed class Downloader
                     source: JsonUtil.Str(source["name"]),
                     encoding: charset,
                     verify: VerifyOf(source),
-                    headers: HeaderOf(source));
+                    headers: HeaderOf(source),
+                    pace: false,
+                    onRateLimited: OnRateLimited);
                 var data = JsonNode.Parse(html);
                 var text = JsonPathLite.Extract(data, JsonUtil.Str(api["rule"]) is { Length: > 0 } rule ? rule : "$");
                 if (text is JsonArray list)
                 {
                     text = list.Count > 0 ? list[0] : null;
                 }
-                if (text is null) return null;
+                if (text is null)
+                {
+                    return new ChapterFetchResult(null, throttled, throttled ? limitedReason : "接口正文为空");
+                }
                 var cleaned = JsonPathLite.PyStr(text).Trim();
-                return HtmlBookParser.CleanText(cleaned, _config.LoadSettings()["clean_rules"] as JsonArray);
+                var content = HtmlBookParser.CleanText(cleaned, _config.LoadSettings()["clean_rules"] as JsonArray);
+                return throttled
+                    ? new ChapterFetchResult(content, true, limitedReason.Length > 0 ? limitedReason : "限流")
+                    : new ChapterFetchResult(content, false, "");
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return null;
+                return new ChapterFetchResult(null, throttled || IsThrottleException(ex),
+                    throttled && limitedReason.Length > 0 ? limitedReason : ClassifyReason(ex));
             }
         }
 
@@ -517,25 +555,64 @@ public sealed class Downloader
                 var html = _fetcher.Fetch(chapter.Url,
                     source: JsonUtil.Str(source["name"]),
                     encoding: charset,
-                    verify: VerifyOf(source));
+                    verify: VerifyOf(source),
+                    pace: false,
+                    onRateLimited: OnRateLimited);
                 var text = HtmlBookParser.ParseContent(html, selector.Length > 0 ? selector : null);
                 if (text.Length >= 20)
                 {
-                    return HtmlBookParser.CleanText(text, _config.LoadSettings()["clean_rules"] as JsonArray);
+                    var cleaned = HtmlBookParser.CleanText(text, _config.LoadSettings()["clean_rules"] as JsonArray);
+                    return throttled
+                        ? new ChapterFetchResult(cleaned, true, limitedReason.Length > 0 ? limitedReason : "限流")
+                        : new ChapterFetchResult(cleaned, false, "");
                 }
                 shortTexts.Add(text);
+                if (!throttled && limitedReason.Length == 0) limitedReason = "正文过短/疑似被拦截";
                 Thread.Sleep(TimeSpan.FromSeconds(1.5 * attempt));
             }
-            catch (Exception)
+            catch (Exception ex)
             {
+                if (IsThrottleException(ex) && limitedReason.Length == 0) limitedReason = ClassifyReason(ex);
                 Thread.Sleep(TimeSpan.FromSeconds(2 * attempt));
             }
         }
         if (shortTexts.Count > 0 && shortTexts.All(item => item == shortTexts[0]))
         {
-            return HtmlBookParser.CleanText(shortTexts[0], _config.LoadSettings()["clean_rules"] as JsonArray);
+            return new ChapterFetchResult(
+                HtmlBookParser.CleanText(shortTexts[0], _config.LoadSettings()["clean_rules"] as JsonArray),
+                throttled, throttled ? limitedReason : "");
         }
-        return null;
+        return new ChapterFetchResult(null, throttled,
+            throttled && limitedReason.Length > 0 ? limitedReason
+                : (limitedReason.Length > 0 ? limitedReason : "正文解析失败"));
+    }
+
+    private static bool IsThrottleException(Exception ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException
+                {
+                    StatusCode: System.Net.HttpStatusCode.TooManyRequests
+                        or System.Net.HttpStatusCode.ServiceUnavailable
+                        or System.Net.HttpStatusCode.Forbidden
+                })
+            {
+                return true;
+            }
+            if (cur is TaskCanceledException or TimeoutException) return true;
+        }
+        return false;
+    }
+
+    private static string ClassifyReason(Exception ex)
+    {
+        for (Exception? cur = ex; cur is not null; cur = cur.InnerException)
+        {
+            if (cur is HttpRequestException { StatusCode: { } code }) return $"HTTP {(int)code}";
+            if (cur is TaskCanceledException or TimeoutException) return "请求超时";
+        }
+        return "请求失败";
     }
 
     private List<Chapter> FetchTocApi(DownloadBook book, JsonObject source, JsonObject toc)

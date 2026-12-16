@@ -496,6 +496,8 @@ public sealed partial class ApiRouter
             return true;
         }
         var shelfEntry = _comicShelf.Find(source, comicId);
+        // 若只是重启恢复出来的暂停任务，用户从书架/已下载点继续时直接丢弃旧占位任务另起
+        _comicTasks.DropRestored(source, comicId);
         if (_comicTasks.IsActive(source, comicId))
         {
             await WriteJsonAsync(context, 409,

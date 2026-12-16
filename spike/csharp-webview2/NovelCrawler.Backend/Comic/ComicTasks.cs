@@ -19,6 +19,7 @@ public sealed class ComicTasks
     private readonly BackendPaths _paths;
     private readonly ConfigStore _config;
     private readonly TaskLogStore _taskLog;
+    private readonly DownloadStateStore _stateStore;
 
     public ComicTasks(
         DownloadTasks ids,
@@ -27,7 +28,8 @@ public sealed class ComicTasks
         ComicShelf shelf,
         BackendPaths paths,
         ConfigStore config,
-        TaskLogStore taskLog)
+        TaskLogStore taskLog,
+        DownloadStateStore stateStore)
     {
         _ids = ids;
         _subs = subs;
@@ -36,6 +38,86 @@ public sealed class ComicTasks
         _paths = paths;
         _config = config;
         _taskLog = taskLog;
+        _stateStore = stateStore;
+    }
+
+    private JsonObject StateRecord(ComicTaskState state) => new()
+    {
+        ["kind"] = state.Kind,
+        ["title"] = state.Title,
+        ["state"] = state.State,
+        ["done"] = state.Done,
+        ["total"] = state.Total,
+        ["current"] = state.Current,
+        ["error"] = state.Error,
+        ["added"] = state.Added,
+        ["updated"] = Now(),
+        ["payload"] = new JsonObject
+        {
+            ["title"] = state.Title,
+            ["source"] = state.Source,
+            ["comic_id"] = state.ComicId,
+            ["mode"] = state.Mode,
+            ["cover"] = state.Cover,
+            ["chapters"] = state.ChaptersCount,
+        },
+    };
+
+    /// <summary>启动时恢复上次退出遗留的漫画下载任务为「已暂停」，点继续可找回缺话接着下。</summary>
+    public int RestorePersisted()
+    {
+        var tasks = _stateStore.LoadAll();
+        var restored = 0;
+        var drop = new List<string>();
+        lock (_gate)
+        {
+            foreach (var (tid, node) in tasks)
+            {
+                if (node is not JsonObject rec) continue;
+                if (JsonUtil.Str(rec["kind"]) != "comic_download") continue;
+                if (_tasks.ContainsKey(tid)) continue;
+                var recordState = JsonUtil.Str(rec["state"]);
+                if (recordState.Length > 0 && recordState is not ("running" or "downloading" or "paused"))
+                {
+                    drop.Add(tid);
+                    continue;
+                }
+                if (rec["payload"] is not JsonObject payload) continue;
+                var state = new ComicTaskState
+                {
+                    Id = tid,
+                    Kind = "comic_download",
+                    Title = JsonUtil.Str(rec["title"]),
+                    State = "paused",
+                    Done = JsonUtil.Int(rec["done"]),
+                    Total = JsonUtil.Int(rec["total"]),
+                    ChaptersCount = JsonUtil.Int(payload["chapters"], JsonUtil.Int(rec["total"])),
+                    Current = "上次退出时下载中断，点「继续」接着下",
+                    Added = JsonUtil.Double(rec["added"]),
+                    Source = JsonUtil.Str(payload["source"]),
+                    ComicId = JsonUtil.Str(payload["comic_id"]),
+                    Mode = JsonUtil.Str(payload["mode"]),
+                    Cover = JsonUtil.Str(payload["cover"]),
+                    NeedWorker = true,
+                };
+                if (state.Source.Length == 0) state.Source = "mangadex";
+                if (state.Mode.Length == 0) state.Mode = "per_chapter";
+                if (state.Added <= 0) state.Added = Now();
+                _tasks[tid] = state;
+                _ids.EnsureSeqFor(tid);
+                UpdateShelfState(state, new JsonObject
+                {
+                    ["dl_state"] = "paused",
+                    ["dl_done"] = state.Done,
+                    ["dl_total"] = state.Total,
+                    ["dl_error"] = "上次退出时下载中断，可继续下载补齐",
+                    ["have"] = state.Done,
+                });
+                restored++;
+            }
+        }
+        foreach (var tid in drop) _stateStore.Remove(tid);
+        return restored;
     }
 
     public string StartRefresh(string url, string subName)
@@ -85,7 +167,26 @@ public sealed class ComicTasks
             Current = "已加入下载队列…",
             Added = Now(),
         };
-        lock (_gate) _tasks[tid] = state;
+        var stale = new List<string>();
+        lock (_gate)
+        {
+            // 同一部漫画若还挂着已暂停/待恢复的旧任务先清掉，避免重复下载互相覆盖
+            foreach (var old in _tasks.Values
+                         .Where(item => item.Kind == "comic_download" &&
+                                        item.Source == source && item.ComicId == comicId &&
+                                        (item.State == "paused" || item.NeedWorker))
+                         .ToList())
+            {
+                old.Obsolete = true;
+                old.NeedWorker = false;
+                if (old.State is "running" or "downloading" or "paused") old.State = "cancelled";
+                _tasks.Remove(old.Id);
+                stale.Add(old.Id);
+            }
+            _tasks[tid] = state;
+        }
+        foreach (var oldId in stale) _stateStore.Remove(oldId);
+        _stateStore.Upsert(tid, StateRecord(state));
         // 先落书架与下载状态：任务中途失败/崩溃也能在漫画收藏里找到并继续下载
         try
         {
@@ -119,6 +220,38 @@ public sealed class ComicTasks
                 state.Kind == "comic_download" &&
                 state.State is "running" or "downloading" or "paused" &&
                 state.Source == source && state.ComicId == comicId);
+        }
+    }
+
+    /// <summary>当前该漫画任务的状态（无任务返回空串）；用于书架区分下载中/已暂停。</summary>
+    public string ActiveState(string source, string comicId)
+    {
+        lock (_gate)
+        {
+            var state = _tasks.Values.FirstOrDefault(item =>
+                item.Kind == "comic_download" &&
+                item.State is "running" or "downloading" or "paused" &&
+                item.Source == source && item.ComicId == comicId);
+            return state?.State ?? "";
+        }
+    }
+
+    /// <summary>丢弃重启恢复的暂停任务（仅当用户改用书架/已下载「继续下载」另起任务时调用）。</summary>
+    public void DropRestored(string source, string comicId)
+    {
+        lock (_gate)
+        {
+            var stale = _tasks.Values
+                .Where(item => item.Kind == "comic_download" &&
+                               item.NeedWorker && item.State == "paused" &&
+                               item.Source == source && item.ComicId == comicId)
+                .Select(item => item.Id)
+                .ToList();
+            foreach (var tid in stale)
+            {
+                _tasks.Remove(tid);
+                _stateStore.Remove(tid);
+            }
         }
     }
 
@@ -206,6 +339,9 @@ public sealed class ComicTasks
 
     public (int Status, JsonObject Body) Control(string tid, string action)
     {
+        ComicTaskState? resumeState = null;
+        string? staleRemove = null;
+        (int Status, JsonObject Body) result;
         lock (_gate)
         {
             if (!_tasks.TryGetValue(tid, out var state))
@@ -214,8 +350,22 @@ public sealed class ComicTasks
             }
             if (action == "stop")
             {
-                state.State = "cancelled";
-                state.Current = "已请求停止…";
+                var wasRestored = state.NeedWorker;
+                state.NeedWorker = false;
+                if (wasRestored)
+                {
+                    // 重启恢复的暂停任务没有工作线程：直接移除并清持久化
+                    state.State = "cancelled";
+                    state.Current = "已取消";
+                    _tasks.Remove(tid);
+                    staleRemove = tid;
+                }
+                else
+                {
+                    state.State = "cancelled";
+                    state.Current = "已请求停止…";
+                }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = "cancelled" });
             }
             else if (action == "switch_local")
             {
@@ -231,7 +381,24 @@ public sealed class ComicTasks
                 {
                     state.State = "paused";
                     state.Current = "已暂停(可继续)";
+                    _stateStore.Patch(tid, new JsonObject
+                    {
+                        ["state"] = "paused",
+                        ["current"] = state.Current,
+                        ["done"] = state.Done,
+                        ["total"] = state.Total,
+                        ["updated"] = Now(),
+                    });
+                    UpdateShelfState(state, new JsonObject
+                    {
+                        ["dl_state"] = "paused",
+                        ["dl_done"] = state.Done,
+                        ["dl_total"] = state.Total,
+                        ["dl_error"] = "下载已暂停，可继续下载补齐",
+                        ["have"] = state.Done,
+                    });
                 }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
             }
             else if (action == "resume")
             {
@@ -239,9 +406,94 @@ public sealed class ComicTasks
                 {
                     state.State = "running";
                     state.Current = "继续下载…";
+                    if (state.Kind == "comic_download" && state.NeedWorker)
+                    {
+                        state.NeedWorker = false;
+                        resumeState = state;
+                    }
+                    _stateStore.Patch(tid, new JsonObject
+                    {
+                        ["state"] = "running",
+                        ["current"] = state.Current,
+                        ["done"] = state.Done,
+                        ["total"] = state.Total,
+                        ["updated"] = Now(),
+                    });
+                    if (state.Kind == "comic_download")
+                    {
+                        UpdateShelfState(state, new JsonObject
+                        {
+                            ["dl_state"] = "downloading",
+                            ["dl_done"] = state.Done,
+                            ["dl_total"] = state.Total,
+                            ["have"] = state.Done,
+                        });
+                    }
                 }
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
             }
-            return (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
+            else
+            {
+                result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
+            }
+        }
+        if (staleRemove is not null)
+        {
+            _stateStore.Remove(staleRemove);
+        }
+        if (resumeState is not null)
+        {
+            _ = Task.Run(() => ResumeRestored(resumeState));
+        }
+        return result;
+    }
+
+    /// <summary>重启恢复的暂停任务：重新拉取目录后按已有产物/.partial.json 跳过已完成话继续补齐。</summary>
+    private void ResumeRestored(ComicTaskState state)
+    {
+        try
+        {
+            var hits = _comic.Chapters(state.ComicId, state.Source);
+            var chapters = new List<JsonObject>();
+            foreach (var chapter in hits)
+            {
+                chapters.Add(new JsonObject
+                {
+                    ["id"] = chapter.Id,
+                    ["title"] = chapter.Title,
+                    ["volume"] = chapter.Volume,
+                    ["chapter"] = chapter.Chapter,
+                    ["lang"] = chapter.Lang,
+                });
+            }
+            if (chapters.Count == 0) throw new ComicSourceException("该漫画暂无可下载的话");
+            var quality = JsonUtil.Str(_config.LoadSettings()["pdf_quality"]).Trim();
+            if (quality.Length == 0) quality = "hq";
+            RunDownload(state, chapters, quality);
+        }
+        catch (Exception ex)
+        {
+            var full = ex.Message;
+            var brief = Shorten(full.Trim().Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .FirstOrDefault() ?? full, 160);
+            MarkDownloadError(state, brief, full);
+            _stateStore.Remove(state.Id);
+            UpdateShelfState(state, new JsonObject
+            {
+                ["dl_state"] = "error",
+                ["dl_done"] = state.Done,
+                ["dl_total"] = state.Total,
+                ["dl_error"] = brief,
+                ["have"] = state.Done,
+            });
+            LogCurrent(state, "✗ 恢复下载失败: " + full);
+            try
+            {
+                _taskLog.LogTask("漫画下载", state.Title, "fail", brief);
+            }
+            catch (Exception)
+            {
+            }
         }
     }
 
@@ -340,6 +592,8 @@ public sealed class ComicTasks
 
     internal void ProgressDownload(ComicTaskState state, int done, int total, string label)
     {
+        bool persist;
+        string current;
         lock (_gate)
         {
             state.Done = done;
@@ -351,8 +605,30 @@ public sealed class ComicTasks
                 state.Done = total;
                 state.Indeterminate = false;
             }
+            current = state.Current;
+            var now = Now();
+            persist = now - state.LastPersist >= 0.8;
+            if (persist) state.LastPersist = now;
         }
         UpdateShelfProgress(state, done, total);
+        if (persist)
+        {
+            try
+            {
+                _stateStore.Patch(state.Id, new JsonObject
+                {
+                    ["state"] = "downloading",
+                    ["done"] = done,
+                    ["total"] = total,
+                    ["current"] = current,
+                    ["updated"] = Now(),
+                });
+            }
+            catch (Exception)
+            {
+                // 进度落盘失败不影响下载
+            }
+        }
     }
 
     internal void MarkDownloadDone(ComicTaskState state, int done, int total, string outPath)
@@ -464,6 +740,7 @@ public sealed class ComicTasks
             if (made.Count == 0 && stats.Done == 0)
             {
                 MarkDownloadError(state, "全部话下载失败,未生成 PDF", "");
+                _stateStore.Remove(state.Id);
                 UpdateShelfState(state, new JsonObject
                 {
                     ["dl_state"] = "error",
@@ -486,6 +763,7 @@ public sealed class ComicTasks
                             + "产物已生成,重跑可断点续传补齐";
                 var dir = bookDir;
                 MarkDownloadPartial(state, error, stats.Done, stats.Total, dir);
+                _stateStore.Remove(state.Id);
                 LogCurrent(state, "⚠ " + error);
                 var failedItems = new JsonArray();
                 foreach (var item in stats.Failed.Take(30)) failedItems.Add(item.DeepClone());
@@ -541,6 +819,7 @@ public sealed class ComicTasks
                 }
             }
             MarkDownloadDone(state, chapters.Count, chapters.Count, outDir);
+            _stateStore.Remove(state.Id);
             LogCurrent(state, made.Count > 0
                 ? $"✓ 漫画下载完成: {made.Count} 个 PDF → {outDir}"
                 : $"✓ 漫画下载完成: {stats.Done} 话均已完成(续传无需重复下载) → {outDir}");
@@ -581,6 +860,8 @@ public sealed class ComicTasks
                 doneNow = state.Done;
                 totalNow = state.Total > 0 ? state.Total : state.ChaptersCount;
             }
+            _stateStore.Remove(state.Id);
+            if (state.Obsolete) return;
             UpdateShelfState(state, new JsonObject
             {
                 ["dl_state"] = "cancelled",
@@ -600,6 +881,8 @@ public sealed class ComicTasks
                 ? Shorten(firstLine[0], 160)
                 : ComicService.PyErrorName(ex);
             MarkDownloadError(state, brief, full);
+            _stateStore.Remove(state.Id);
+            if (state.Obsolete) return;
             int doneNow;
             int totalNow;
             lock (_gate)
@@ -684,4 +967,7 @@ public sealed class ComicTaskState
     public bool? Indeterminate;
     public bool? LastErr;
     public double? LastRead;
+    public bool NeedWorker;
+    public bool Obsolete;
+    public double LastPersist;
 }

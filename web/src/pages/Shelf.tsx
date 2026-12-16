@@ -50,7 +50,13 @@ function isIncompleteEntry(entry: ShelfEntry): boolean {
   const dlTotal = entry.download_total ?? entry.dl_total ?? 0;
   const local = entry.local_chapters ?? 0;
   if (entry.download_incomplete) return true;
-  if (dlState === 'partial' || dlState === 'downloading' || dlState === 'cancelled' || dlState === 'error') {
+  if (
+    dlState === 'partial' ||
+    dlState === 'downloading' ||
+    dlState === 'paused' ||
+    dlState === 'cancelled' ||
+    dlState === 'error'
+  ) {
     return true;
   }
   if (dlState === 'done') return false;
@@ -371,7 +377,11 @@ export function ShelfPage() {
                       {fresh > 0 ? <span className="badge badge--warn">{fresh} 章更新</span> : null}
                       {incomplete ? (
                         <span className="badge badge--warn" title={entry.download_error || entry.dl_error || ''}>
-                          {dlState === 'downloading' ? '下载中断' : '未下载完'}
+                          {dlState === 'paused'
+                            ? '已暂停'
+                            : dlState === 'downloading'
+                              ? '下载中断'
+                              : '未下载完'}
                           {missing > 0 ? ` · 缺 ${missing} 章` : ''}
                         </span>
                       ) : null}

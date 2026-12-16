@@ -23,6 +23,8 @@ public sealed class DownloadOptions
     public double Delay { get; set; } = 1.2;
     public string Format { get; set; } = "txt";
     public int Workers { get; set; } = 1;
+    /// <summary>章节间隔为「自动」时启用自适应限速（成功提速、限流/失败降速）。</summary>
+    public bool Adaptive { get; set; }
 }
 
 public sealed class DownloadCancelledException : Exception
