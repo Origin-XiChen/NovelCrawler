@@ -154,7 +154,11 @@ public sealed partial class ApiRouter
 
         void Report(bool final = false)
         {
-            job.Progress = (int)Math.Min(100, done * 100 / est);
+            var progress = (int)Math.Min(100, done * 100 / est);
+            lock (SnapshotGate)
+            {
+                job.Progress = progress;
+            }
             try
             {
                 _syncSessions.Touch(context, job.Sid, "打包快照", est, done,
@@ -374,14 +378,21 @@ public sealed partial class ApiRouter
                     JsonSerializer.SerializeToUtf8Bytes(manifest, SnapJson), CompressionLevel.Optimal);
             }
 
-            job.Status = "ready";
             Report(final: true);
-            job.Progress = 100;
+            lock (SnapshotGate)
+            {
+                job.Status = "ready";
+                job.Progress = 100;
+            }
         }
         catch (Exception ex)
         {
-            job.Status = "error";
-            job.Error = ex.Message;
+            lock (SnapshotGate)
+            {
+                job.Status = "error";
+                job.Error = ex.Message;
+            }
+            TryDelete(job.Tmp);
             try
             {
                 _syncSessions.Touch(context, job.Sid, "打包快照", est, done, "error");
@@ -458,22 +469,31 @@ public sealed partial class ApiRouter
     private async Task<bool> SnapshotStatusAsync(HttpContext context)
     {
         var jid = FirstQuery(context, "job").Trim();
-        SnapshotJob? job;
+        string? status = null;
+        var progress = 0;
+        var est = 0L;
+        var error = "";
         lock (SnapshotGate)
         {
-            SnapshotJobs.TryGetValue(jid, out job);
+            if (SnapshotJobs.TryGetValue(jid, out var job))
+            {
+                status = job.Status;
+                progress = job.Progress;
+                est = job.Est;
+                error = job.Error;
+            }
         }
-        if (job is null)
+        if (status is null)
         {
             await WriteJsonAsync(context, 200, new JsonObject { ["status"] = "not_found" });
             return true;
         }
         await WriteJsonAsync(context, 200, new JsonObject
         {
-            ["status"] = job.Status,
-            ["progress"] = job.Progress,
-            ["est"] = job.Est,
-            ["error"] = job.Error,
+            ["status"] = status,
+            ["progress"] = progress,
+            ["est"] = est,
+            ["error"] = error,
         });
         return true;
     }
@@ -483,16 +503,18 @@ public sealed partial class ApiRouter
     {
         var jid = FirstQuery(context, "job").Trim();
         SnapshotJob? job;
+        string status;
         lock (SnapshotGate)
         {
             SnapshotJobs.TryGetValue(jid, out job);
+            status = job?.Status ?? "";
         }
         if (job is null)
         {
             await WriteJsonAsync(context, 404, new JsonObject { ["error"] = "任务不存在" });
             return true;
         }
-        if (job.Status != "ready")
+        if (status != "ready")
         {
             await WriteJsonAsync(context, 409, new JsonObject { ["error"] = "任务尚未完成" });
             return true;

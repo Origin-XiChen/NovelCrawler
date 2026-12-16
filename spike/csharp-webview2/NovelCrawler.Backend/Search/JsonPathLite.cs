@@ -117,7 +117,8 @@ public static class JsonPathLite
                     if (part.Length == 0) continue;
                     if (part.All(char.IsAsciiDigit))
                     {
-                        var index = int.Parse(part, CultureInfo.InvariantCulture);
+                        // 超长数字（>int 范围）直接跳过，别让自定义书源规则把接口打 500
+                        if (!int.TryParse(part, NumberStyles.None, CultureInfo.InvariantCulture, out var index)) continue;
                         foreach (var node in nodes)
                         {
                             if (node is JsonArray array && index < array.Count) output.Add(array[index]);

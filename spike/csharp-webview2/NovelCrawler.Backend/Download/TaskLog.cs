@@ -72,7 +72,12 @@ public sealed class TaskLogStore
         {
             var history = Load();
             var output = new JsonArray();
-            foreach (var record in history.Take(limit)) output.Add(record.DeepClone());
+            foreach (var record in history.Take(limit))
+            {
+                // 历史文件被手改成含 null 项时跳过，别让列表接口 500
+                if (record is null) continue;
+                output.Add(record.DeepClone());
+            }
             return output;
         }
     }

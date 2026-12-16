@@ -11,7 +11,6 @@ public sealed class MobileAuth
 {
     public const int ApiVersion = 1;
     private const int PairTtl = 300;
-    private const int MaxPairAttempts = 5;
     private const int MaxFails = 12;
     private const int FailWindow = 600;
     private const int OnlineWindow = 300;
@@ -23,7 +22,6 @@ public sealed class MobileAuth
     private sealed class PairSession
     {
         public double Expires;
-        public int Attempts;
     }
 
     private readonly object _gate = new();
@@ -212,7 +210,7 @@ public sealed class MobileAuth
                 RecordFailUnlocked(ip, now);
                 return (Fail("配对码无效或已过期", 401), 401);
             }
-            if (session.Attempts >= MaxPairAttempts)
+            if (session.Expires <= now)
             {
                 _pairs.Remove(code);
                 RecordFailUnlocked(ip, now);

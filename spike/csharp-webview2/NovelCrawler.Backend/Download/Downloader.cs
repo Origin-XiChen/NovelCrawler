@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NovelCrawler.Backend.Search;
@@ -12,8 +14,6 @@ public sealed class Downloader
     private const string NextPagePattern = @"/book/\d+/ls\d+\.html";
     private static readonly string[] NextPageText = { "下一页", "下页", ">", "»" };
     private static readonly Regex Illegal = new(@"[\\/:*?""<>|\r\n\t]+", RegexOptions.Compiled);
-    private static readonly Regex ChapterMark =
-        new(@"^【章节】第(\d+|[一二三四五六七八九十百千零两]+)章$", RegexOptions.Compiled);
     private static readonly Regex BookId = new(@"/book/(\d+)/", RegexOptions.Compiled);
     private static readonly Regex ChapterId = new(@"/chapter/(\d+)/", RegexOptions.Compiled);
     private static readonly Regex NextPage = new(NextPagePattern, RegexOptions.Compiled);
@@ -168,43 +168,41 @@ public sealed class Downloader
         var outPath = Path.Combine(outDir,
             $"{SafeFileName(book.Title.Length > 0 ? book.Title : "novel")}[{SafeFileName(JsonUtil.Str(source["name"]))}].txt");
 
-        HashSet<int> doneIdx;
+        var header = $"《{book.Title}》\r\n来源: {JsonUtil.Str(source["name"])} | {book.Url}\r\n\r\n";
+        TxtChapterStore store;
         try
         {
             Directory.CreateDirectory(outDir);
-            doneIdx = DoneIdxSet(outPath);
+            store = new TxtChapterStore(outPath, header);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new DownloadFailureException($"下载目录权限错误: {ex.Message}");
         }
+        var doneIdx = store.DoneSet();
         if (doneIdx.Count > 0) log($"  断点续传:已下载 {doneIdx.Count} 章,按序号补齐缺失章节");
 
-        var isNew = !File.Exists(outPath) || new FileInfo(outPath).Length == 0;
         var failed = new List<(int Idx, string Title)>();
-
         try
         {
-            using var stream = new FileStream(outPath, FileMode.Append, FileAccess.Write, FileShare.Read);
-            using var writer = new StreamWriter(stream, new System.Text.UTF8Encoding(false));
-            if (isNew)
+            try
             {
-                // 对齐 Python 文本模式写入（Windows 下 \n → \r\n）
-                writer.Write($"《{book.Title}》\r\n来源: {JsonUtil.Str(source["name"])} | {book.Url}\r\n\r\n");
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
+                // 尾章（序号大于现有最大章）顺序追加，保持可断点续传；
+                // 补洞的旧缺失章先暂存，结束时整文件按序号重排，避免章节顺序错乱。
+                foreach (var (idx, text) in IterChapters(chapters, start, end, doneIdx, source, charset, options,
+                             log, progress, cancelCheck, (idx, title) => failed.Add((idx, title))))
+                {
+                    if (text is null) continue;
+                    var chapter = chapters[idx - 1];
+                    var titleLine = TitleLine(chapter, idx);
+                    if (store.IsTail(idx)) store.AppendTail(idx, titleLine, text);
+                    else store.StageHole(idx, titleLine, text);
+                }
             }
-
-            foreach (var (idx, text) in IterChapters(chapters, start, end, doneIdx, source, charset, options,
-                         log, progress, cancelCheck, (idx, title) => failed.Add((idx, title))))
+            finally
             {
-                var chapter = chapters[idx - 1];
-                writer.Write($"【章节】第{idx}章\r\n");
-                writer.Write($"== {TitleLine(chapter, idx)} ==\r\n");
-                writer.Write(text.Replace("\n", "\r\n"));
-                writer.Write("\r\n\r\n");
-                writer.Flush();
-                stream.Flush(flushToDisk: true);
+                // 暂停/取消/异常也把已补到的洞章按序号重排落盘，不丢已抓内容
+                if (!store.FlushMerge()) log("  ⚠ 缺失章节重排落盘失败，下次「继续下载」会重新补齐");
             }
         }
         catch (DownloadCancelledException)
@@ -216,11 +214,12 @@ public sealed class Downloader
             throw new DownloadFailureException($"文件写入失败({outPath}): {ex.Message}");
         }
 
-        var written = CountDone(outPath);
+        var written = store.Count;
         if (written == 0 && failed.Count > 0)
         {
             throw new DownloadFailureException($"全部 {failed.Count} 章下载失败,请检查书源或网络后重试");
         }
+        if (failed.Count == 0 && written >= chapters.Count) store.ClearSidecar();
         try
         {
             _covers.EnsureCover(outPath, book.Cover);
@@ -280,19 +279,21 @@ public sealed class Downloader
             }
         }
 
-        var doneIdx = new HashSet<int>();
         for (var i = 0; i < collected.Count; i++)
         {
-            var idx = JsonUtil.Int(collected[i]["idx"], 0);
-            doneIdx.Add(idx > 0 ? idx : i + 1);
+            if (JsonUtil.Int(collected[i]["idx"], 0) <= 0) collected[i]["idx"] = i + 1;
         }
+        collected = OrderedChapters(collected);
+        var doneIdx = new HashSet<int>(collected.Select(item => JsonUtil.Int(item["idx"], 0)));
 
         void SavePartial()
         {
             try
             {
-                File.WriteAllText(partialPath, new JsonArray(collected.Select(item => item.DeepClone()).ToArray())
+                var tmp = partialPath + ".tmp";
+                File.WriteAllText(tmp, new JsonArray(collected.Select(item => item.DeepClone()).ToArray())
                     .ToJsonString());
+                File.Move(tmp, partialPath, overwrite: true);
             }
             catch (IOException)
             {
@@ -332,6 +333,8 @@ public sealed class Downloader
             if (collected.Count > lastSaved) SavePartial();
         }
 
+        // 补齐的缺失章是后抓到的：写出前必须按章节序号重排，否则补章会跑到全书末尾
+        collected = OrderedChapters(collected);
         var outPath = Path.Combine(outDir,
             $"{SafeFileName(book.Title.Length > 0 ? book.Title : "novel")}[{SafeFileName(JsonUtil.Str(source["name"]))}].epub");
         var cover = Array.Empty<byte>();
@@ -380,6 +383,18 @@ public sealed class Downloader
             Failed = failed.Select(item => item.Idx).ToList(),
             FailedTitles = failed.Select(item => item.Title).ToList(),
         };
+    }
+
+    /// <summary>按章节序号去重并升序排列（补章/续传后保证目录与正文顺序一致）。</summary>
+    private static List<JsonObject> OrderedChapters(List<JsonObject> items)
+    {
+        var ordered = new SortedDictionary<int, JsonObject>();
+        foreach (var item in items)
+        {
+            var idx = JsonUtil.Int(item["idx"], 0);
+            if (idx > 0) ordered[idx] = item;
+        }
+        return ordered.Values.ToList();
     }
 
     private IEnumerable<(int Idx, string? Text)> IterChapters(
@@ -775,29 +790,270 @@ public sealed class Downloader
         return last.Success ? last.Groups[1].Value : "";
     }
 
-    private static HashSet<int> DoneIdxSet(string outPath)
+    /// <summary>
+    /// TXT 章节文件读写：按 `【章节】第N章` 分块；尾部追加保证断点续传，补缺失的旧章先暂存，
+    /// 结束时整文件按序号重排；旁路 .chapters.json 记录已落盘字节数，崩溃留下的半截章节会被截掉。
+    /// </summary>
+    private sealed class TxtChapterStore
     {
-        var done = new HashSet<int>();
-        if (!File.Exists(outPath)) return done;
-        try
+        private const string SidecarSuffix = ".chapters.json";
+        private static readonly Encoding Utf8 = new UTF8Encoding(false);
+
+        private readonly string _path;
+        private readonly string _sidecarPath;
+        private readonly SortedDictionary<int, string> _blocks = new();
+        private readonly HashSet<int> _staged = new();
+        private string _prefix = "";
+        private int _maxKey;
+        private bool _pendingMerge;
+
+        public TxtChapterStore(string outPath, string initialHeader)
         {
-            foreach (var line in File.ReadLines(outPath))
+            _path = outPath;
+            _sidecarPath = outPath + SidecarSuffix;
+            byte[] raw = Array.Empty<byte>();
+            if (File.Exists(_path)) raw = File.ReadAllBytes(_path);
+            if (raw.Length == 0)
             {
-                var match = ChapterMark.Match(line);
-                if (match.Success && match.Groups[1].Value.All(char.IsAsciiDigit))
+                _prefix = initialHeader;
+                var bytes = Utf8.GetBytes(_prefix);
+                using (var fs = new FileStream(_path, FileMode.Create, FileAccess.Write, FileShare.Read))
                 {
-                    done.Add(int.Parse(match.Groups[1].Value));
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(flushToDisk: true);
+                }
+                WriteSidecar(bytes.LongLength);
+                return;
+            }
+            // 上次写到一半被杀：截回最后一次确认完整的长度（丢掉半截章节）
+            if (TryReadSidecar(out var validLen) && validLen > 0 && validLen < raw.Length)
+            {
+                try
+                {
+                    using var fs = new FileStream(_path, FileMode.Open, FileAccess.Write, FileShare.Read);
+                    fs.SetLength(validLen);
+                    fs.Flush(flushToDisk: true);
+                    raw = raw.AsSpan(0, (int)validLen).ToArray();
+                }
+                catch (IOException)
+                {
+                    // 截断失败（文件被占用等）：退回按现有内容解析
+                }
+                catch (UnauthorizedAccessException)
+                {
                 }
             }
+            Parse(raw);
         }
-        catch (IOException)
-        {
-            return new HashSet<int>();
-        }
-        return done;
-    }
 
-    private static int CountDone(string outPath) => DoneIdxSet(outPath).Count;
+        public int Count => _blocks.Count;
+
+        public HashSet<int> DoneSet() => new(_blocks.Keys);
+
+        public bool IsTail(int idx) => _blocks.Count == 0 || idx > _maxKey;
+
+        /// <summary>尾部按序追加（带 fsync + 更新旁路长度）。</summary>
+        public void AppendTail(int idx, string titleLine, string text)
+        {
+            if (!IsTail(idx))
+            {
+                StageHole(idx, titleLine, text);
+                return;
+            }
+            var block = ComposeBlock(idx, titleLine, text);
+            var bytes = Utf8.GetBytes(block);
+            long length;
+            using (var fs = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read))
+            {
+                fs.Write(bytes, 0, bytes.Length);
+                fs.Flush(flushToDisk: true);
+                length = fs.Length;
+            }
+            _blocks[idx] = block;
+            _maxKey = Math.Max(_maxKey, idx);
+            WriteSidecar(length);
+        }
+
+        /// <summary>缺失的旧章先入内存，待整文件重排。</summary>
+        public void StageHole(int idx, string titleLine, string text)
+        {
+            _blocks[idx] = ComposeBlock(idx, titleLine, text);
+            _staged.Add(idx);
+            _pendingMerge = true;
+        }
+
+        /// <summary>把暂存的缺失章按序号合并进整个文件；失败时退化为追加，保证内容不丢。</summary>
+        public bool FlushMerge()
+        {
+            if (!_pendingMerge || _staged.Count == 0)
+            {
+                _pendingMerge = false;
+                return true;
+            }
+            var sb = new StringBuilder(_prefix);
+            foreach (var pair in _blocks) sb.Append(pair.Value);
+            var bytes = Utf8.GetBytes(sb.ToString());
+            var tmp = _path + ".tmp";
+            try
+            {
+                using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
+                {
+                    fs.Write(bytes, 0, bytes.Length);
+                    fs.Flush(flushToDisk: true);
+                }
+                for (var attempt = 0; attempt < 12; attempt++)
+                {
+                    try
+                    {
+                        if (File.Exists(_path))
+                        {
+                            File.Replace(tmp, _path, null, ignoreMetadataErrors: true);
+                        }
+                        else
+                        {
+                            File.Move(tmp, _path);
+                        }
+                        _staged.Clear();
+                        _pendingMerge = false;
+                        WriteSidecar(bytes.LongLength);
+                        return true;
+                    }
+                    catch (IOException)
+                    {
+                        Thread.Sleep(150);
+                    }
+                    catch (UnauthorizedAccessException)
+                    {
+                        Thread.Sleep(150);
+                    }
+                }
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+            TryDelete(tmp);
+            // 重排失败（文件被占用等）：至少把洞章追加到末尾，内容不丢
+            try
+            {
+                foreach (var idx in _staged.OrderBy(value => value))
+                {
+                    if (!_blocks.TryGetValue(idx, out var block)) continue;
+                    var blockBytes = Utf8.GetBytes(block);
+                    using var fs = new FileStream(_path, FileMode.Append, FileAccess.Write, FileShare.Read);
+                    fs.Write(blockBytes, 0, blockBytes.Length);
+                    fs.Flush(flushToDisk: true);
+                    WriteSidecar(fs.Length);
+                }
+                _staged.Clear();
+                _pendingMerge = false;
+                return false;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+            catch (UnauthorizedAccessException)
+            {
+                return false;
+            }
+        }
+
+        /// <summary>整本完成时清掉旁路文件；下次仍需下载（更新补章）会自动重建。</summary>
+        public void ClearSidecar() => TryDelete(_sidecarPath);
+
+        private void Parse(byte[] raw)
+        {
+            var text = Utf8.GetString(raw);
+            var lineStart = 0;
+            var currentKey = -1;
+            var currentStart = -1;
+            while (lineStart < text.Length)
+            {
+                var nl = text.IndexOf('\n', lineStart);
+                var lineEnd = nl >= 0 ? nl + 1 : text.Length;
+                var line = text[lineStart..lineEnd].Trim();
+                if (TryMarker(line, out var key))
+                {
+                    if (currentKey >= 0) _blocks[currentKey] = text[currentStart..lineStart];
+                    else _prefix = text[..lineStart];
+                    currentKey = key;
+                    currentStart = lineStart;
+                }
+                if (nl < 0) break;
+                lineStart = lineEnd;
+            }
+            if (currentKey >= 0) _blocks[currentKey] = text[currentStart..];
+            else _prefix = text;
+            if (_blocks.Count > 0) _maxKey = _blocks.Keys.Max();
+        }
+
+        private static bool TryMarker(string line, out int key)
+        {
+            key = 0;
+            if (!line.StartsWith("【章节】第", StringComparison.Ordinal) ||
+                !line.EndsWith("章", StringComparison.Ordinal)) return false;
+            var middle = line[5..^1];
+            if (middle.Length == 0 || middle.Length > 9) return false;
+            foreach (var ch in middle)
+            {
+                if (!char.IsAsciiDigit(ch)) return false;
+            }
+            return int.TryParse(middle, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out key) && key > 0;
+        }
+
+        private static string ComposeBlock(int idx, string titleLine, string text) =>
+            $"【章节】第{idx}章\r\n== {titleLine} ==\r\n" + text.Replace("\n", "\r\n") + "\r\n\r\n";
+
+        private void WriteSidecar(long length)
+        {
+            try
+            {
+                var tmp = _sidecarPath + ".tmp";
+                File.WriteAllText(tmp, new JsonObject { ["length"] = length }.ToJsonString());
+                File.Move(tmp, _sidecarPath, overwrite: true);
+            }
+            catch (IOException)
+            {
+            }
+            catch (UnauthorizedAccessException)
+            {
+            }
+        }
+
+        private bool TryReadSidecar(out long length)
+        {
+            length = 0;
+            try
+            {
+                if (!File.Exists(_sidecarPath)) return false;
+                if (JsonNode.Parse(File.ReadAllText(_sidecarPath)) is JsonObject data &&
+                    data["length"] is not null)
+                {
+                    length = (long)JsonUtil.Double(data["length"], 0);
+                    return length > 0;
+                }
+            }
+            catch (Exception ex) when (ex is IOException or JsonException or UnauthorizedAccessException)
+            {
+            }
+            return false;
+        }
+
+        private static void TryDelete(string path)
+        {
+            try
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+    }
 
     public static string TitleLine(Chapter chapter, int idx)
     {

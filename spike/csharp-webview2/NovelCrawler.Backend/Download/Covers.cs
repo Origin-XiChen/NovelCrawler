@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using NovelCrawler.Backend.Reading;
 using NovelCrawler.Backend.Verify;
+using SkiaSharp;
 
 namespace NovelCrawler.Backend.Download;
 
@@ -222,11 +224,138 @@ public sealed class CoverStore
             if (url.Length > 0)
             {
                 var (data, ctype) = FetchCover(url);
-                if (data.Length > 0) return SaveCover(name, data, ctype);
+                if (data.Length > 0)
+                {
+                    var saved = SaveCover(name, data, ctype);
+                    if (saved.Length > 0) return saved;
+                }
+            }
+            // 最后一级：没有网络封面/EPUB 内嵌封面时本地生成占位封面（纯 TXT 主要靠这里）
+            var generated = RenderPlaceholder(name);
+            if (generated.Length > 0)
+            {
+                var saved = SaveCover(name, generated, "image/png");
+                if (saved.Length > 0) return saved;
             }
         }
-        // 本地生成封面（PIL）暂未移植：无图源时返回空，手机书架显示首字占位
         return "";
+    }
+
+    /// <summary>本地生成 300x420 PNG 占位封面：书名首字 + 最多 3 行书名，配色由书名哈希决定。</summary>
+    private static byte[] RenderPlaceholder(string fileName)
+    {
+        try
+        {
+            var title = TitleOf(fileName);
+            if (title.Length == 0) title = Path.GetFileNameWithoutExtension(fileName);
+            if (title.Length == 0) title = "Book";
+            const int width = 300;
+            const int height = 420;
+            // FNV-1a 取色相，同一本书每次生成颜色稳定
+            uint hash = 2166136261;
+            foreach (var ch in title) hash = (hash ^ ch) * 16777619;
+            var hue = (float)(hash % 360);
+            var top = SKColor.FromHsl(hue, 42, 36);
+            var bottom = SKColor.FromHsl((hue + 24) % 360, 46, 22);
+
+            using var surface = SKSurface.Create(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+            if (surface is null) return Array.Empty<byte>();
+            var canvas = surface.Canvas;
+            using (var bg = new SKPaint { IsAntialias = true })
+            {
+                bg.Shader = SKShader.CreateLinearGradient(
+                    new SKPoint(0, 0), new SKPoint(width, height), new[] { top, bottom }, SKShaderTileMode.Clamp);
+                canvas.DrawRect(0, 0, width, height, bg);
+            }
+            using (var frame = new SKPaint
+                   {
+                       IsAntialias = true,
+                       Style = SKPaintStyle.Stroke,
+                       StrokeWidth = 1.5f,
+                       Color = new SKColor(255, 255, 255, 46),
+                   })
+            {
+                canvas.DrawRoundRect(SKRect.Create(12, 12, width - 24, height - 24), 10, 10, frame);
+            }
+
+            SKTypeface typeface;
+            try
+            {
+                typeface = SKFontManager.Default.MatchFamily("Microsoft YaHei")
+                           ?? SKFontManager.Default.MatchCharacter('中')
+                           ?? SKTypeface.Default;
+            }
+            catch (Exception)
+            {
+                typeface = SKTypeface.Default;
+            }
+
+            using var textPaint = new SKPaint { IsAntialias = true, Color = new SKColor(255, 255, 255, 238) };
+            using var subPaint = new SKPaint { IsAntialias = true, Color = new SKColor(255, 255, 255, 200) };
+            var initial = StringInfo.GetNextTextElement(title).ToUpperInvariant();
+            using (var glyph = new SKFont(typeface, 148f))
+            {
+                glyph.Edging = SKFontEdging.Antialias;
+                canvas.DrawText(initial, width / 2f, 206f, SKTextAlign.Center, glyph, textPaint);
+            }
+
+            // 底部书名：按像素宽度折行，最多 3 行，超出以 … 截断
+            var lines = WrapTitle(title, typeface, 23f, width - 52f, 3);
+            using (var titleFont = new SKFont(typeface, 23f))
+            {
+                titleFont.Edging = SKFontEdging.Antialias;
+                var startY = height - 38f - (lines.Count - 1) * 31f;
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    var line = lines[i];
+                    canvas.DrawText(line, width / 2f, startY + i * 31f, SKTextAlign.Center, titleFont, subPaint);
+                }
+            }
+
+            using var image = surface.Snapshot();
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 92);
+            return encoded?.ToArray() ?? Array.Empty<byte>();
+        }
+        catch (Exception)
+        {
+            return Array.Empty<byte>();
+        }
+    }
+
+    private static List<string> WrapTitle(string title, SKTypeface typeface, float fontSize, float maxWidth, int maxLines)
+    {
+        var lines = new List<string>();
+        using var font = new SKFont(typeface, fontSize);
+        var current = new System.Text.StringBuilder();
+        var index = 0;
+        while (index < title.Length && lines.Count < maxLines)
+        {
+            var element = StringInfo.GetNextTextElement(title, index);
+            index += element.Length;
+            if (current.Length == 0)
+            {
+                current.Append(element);
+                continue;
+            }
+            var candidate = current + element;
+            if (font.MeasureText(candidate) <= maxWidth)
+            {
+                current.Append(element);
+                continue;
+            }
+            lines.Add(current.ToString());
+            current.Clear();
+            if (lines.Count == maxLines) break;
+            current.Append(element);
+        }
+        if (lines.Count < maxLines && current.Length > 0) lines.Add(current.ToString());
+        if (index < title.Length && lines.Count > 0)
+        {
+            var last = lines[^1];
+            while (last.Length > 1 && font.MeasureText(last + "…") > maxWidth) last = last[..^1];
+            lines[^1] = last + "…";
+        }
+        return lines;
     }
 
     public byte[] CoverBytesFor(string fileName, string coverUrl = "")
