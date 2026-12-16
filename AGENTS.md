@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.31 — 2026-12-16
+- 状态：已发布（正式版）。CI success（windows 9m30s + android 2m3s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.31.exe` 94,423,040B + blockmap 98,431B + `NovelCrawler-Mobile-1.7.31.apk` 6,651,458B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.31，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：下载状态持久化（`Download/DownloadStateStore.cs`）：任务记录 `state/done/total/current/payload`，启动 `RestorePersisted` 恢复为 `paused`（`NeedWorker=true`），继续时小说按已有章节/TXT、EPUB 按 `.partial.json`、漫画 `ResumeRestored` 跳过已完成话补齐；漫画 `.partial.json` 记录 `source/comic_id` 元信息；抓取自适应限速（`Download/AdaptiveRate.cs` + `HttpFetcher` `pace`/限流回调/`Retry-After`）：连续成功提速、429/503 降速并动态调节在途池；书架/漫画区新增 `paused` 状态、断点徽章、继续下载按钮
+- 修复：暂停或杀进程重启后重新下载会从头开始/丢进度的问题；修复 `HtmlBookParser` 目录中重复「最新章节」整页兜底块导致章节顺序错乱（同 URL 只保留最后一次）；`HttpFetcher` 与漫画连接统一接入验证 Cookie 与限流回调
+- 风险遗留：下载任务状态文件（`download_tasks.json`）已加入 `.gitignore`，升级/备份时需连同数据目录保留；自适应提速上限依赖站点容忍度，高频 429 时仍会退回保守间隔；前端状态为静态构建产物，旧客户端需更新安装包才能看到暂停徽章
+
 ### 1.7.30 — 2026-12-15
 - 状态：已发布（正式版）。CI success（windows 9m44s + android 2m29s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.30.exe` 94,417,920B + blockmap 98,386B + `NovelCrawler-Mobile-1.7.30.apk` 6,651,464B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.30，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：Cimoc 移植漫画源 `tencent`（腾讯动漫，`Comic/TencentComics.cs`，源自 `Tencent.java @891eb3f7`，GPL-3.0）：iPhone UA 访问 `m.ac.qq.com` 搜索/目录，章节页 `data` 混淆串先求值 `window["no"+"nce"]` 表达式（自研 JsArithmetic 支持算术/位运算/Math.*/charCodeAt/substring/parseInt/三元）再按 `\d+[a-zA-Z]+` 逆序删段后 Base64 解 JSON 取 `picture[].url`，解析失败重试 3 次；`dongmanmanhua`（咚漫漫画，`Comic/DongManManHua.cs`，源自 `WebtoonDongManManHua.java @891eb3f7`）：静态搜索/目录 + `div.paginate` 自动翻页 + 按 `episode_no` 排阅读序、章节 `div#_imageList img[data-url]`；另含搜索页同名折叠选源、验证中心修复、规则 `origin` 来源标注（见 `7fef92b`）
