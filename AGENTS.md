@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.32 — 2026-12-16
+- 状态：已发布（正式版，用户确认直接正式版）。CI success（windows 9m05s + android 2m49s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.32.exe` 94,426,624B + blockmap 98,350B + `NovelCrawler-Mobile-1.7.32.apk` 6,651,467B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.32，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：本地占位封面兜底（`Download/Covers.cs`：SkiaSharp 生成 300x420 PNG，渐变背景 + 书名首字 + 折行书名，哈希取色相，无网络/内嵌封面时落 `.covers` 缓存）；TXT 续传旁路 `<书名>.txt.chapters.json` 记录已确认字节长度，整本完成后清理
+- 修复：TXT/EPUB 补齐缺失章后章节顺序错乱（TXT 尾章顺序追加、缺失旧章先暂存再整文件按序号重排；EPUB 按 idx 去重重排并改 `.partial.json` 原子写）；TXT 强杀/断电留下的半截章节被误判为已完成（按旁路长度回截）；同书/同漫画新下载与旧任务并发写同一文件（旧任务含运行中先中止并等待退出，`Obsolete` 防回写书架）；暂停状态被进度落盘覆盖回 `downloading`（进度/暂停/停止共用锁，终态不写）；恢复任务 payload 缺失时 resume 卡成 `running` 空壳（改为 409 并移除任务与持久化）；`JsonPathLite` 数字索引 int 溢出；`TaskLogStore.List` 遇 null 项 500；`SnapshotJob` 状态无锁读写与失败残留 zip；`MobileAuth` 未自增 `Attempts` 死代码
+- 风险遗留：按用户要求直接发正式版，未单独发 Dev 真机验证（续传重排、半截截断、占位封面、任务取消竞态为本机 mock 端到端/单测验证）；TXT 分块重排依赖现行 `【章节】第N章` 标记格式；占位封面中文字体依赖系统字体（Microsoft YaHei，缺失时退回默认字体）
+
 ### 1.7.31 — 2026-12-16
 - 状态：已发布（正式版）。CI success（windows 9m30s + android 2m3s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.31.exe` 94,423,040B + blockmap 98,431B + `NovelCrawler-Mobile-1.7.31.apk` 6,651,458B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.31，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：下载状态持久化（`Download/DownloadStateStore.cs`）：任务记录 `state/done/total/current/payload`，启动 `RestorePersisted` 恢复为 `paused`（`NeedWorker=true`），继续时小说按已有章节/TXT、EPUB 按 `.partial.json`、漫画 `ResumeRestored` 跳过已完成话补齐；漫画 `.partial.json` 记录 `source/comic_id` 元信息；抓取自适应限速（`Download/AdaptiveRate.cs` + `HttpFetcher` `pace`/限流回调/`Retry-After`）：连续成功提速、429/503 降速并动态调节在途池；书架/漫画区新增 `paused` 状态、断点徽章、继续下载按钮
