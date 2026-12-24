@@ -189,6 +189,12 @@ export NODE_OPTIONS="" CODEBUDDY_SAFE_DELETE_ENABLED=0
 
 > 只记录**已发布的事实**，不写计划。每条四行：状态（含发布证据）/ 新增 / 修复 / 风险遗留。
 
+### 1.7.33 — 2026-12-24
+- 状态：已发布（正式版，用户确认直接正式版）。CI success（windows 9m41s + android 2m37s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.33.exe` 94,439,424B + blockmap 98,419B + `NovelCrawler-Mobile-1.7.33.apk` 6,652,780B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.33，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
+- 新增：测试入口 `npm test`（`NovelCrawler.Tests` + `scripts/test-offline.mjs`）与 `npm run test:ui`（`scripts/test-ui.mjs` 无头端到端）；`Download/DownloadTarget.cs` 同名同源不同链接按 URL SHA256 摘要区分输出文件（默认名冲突时用 `[hash]` 后缀），EPUB 注释/TXT 来源行写入归属标识；桌面端阅读器/漫画/手机连接路由懒加载 + `PageBoundary` 错误边界；`/api/shelf` 新增 `download_active`，缺失数按 `dl_written` 计算
+- 修复：手机端 IndexedDB 写入事务化（`storeBundle`/`updateProgress`/`markUploaded`/`removeBookData` 原子提交，防半截写入与复活已删书）；离线包导入前 `checkBundle` 校验章节/页数齐全（缺章拒绝覆盖可用书）；重新分章按标题顺序映射旧进度（同名章节不错位）；同步/上传/后台下载检测 `samePairing`，切换配对后中止并提示；进度合并 `mergeChapterMap`，后端旧设备不回退标题/位置、章节表 `MaxChapters` 截断；EPUB 断点校验 `bookKey`/来源/章节，失败保留旧 EPUB 与断点；TXT 无标记整本兜底、`ParseMarked` 去 BOM、半截尾章与缺章重排；书架本地文件按来源+链接匹配（旧收藏仅唯一匹配时沿用标题）；OPDS/下载任务与运行数据补 `.gitignore`
+- 风险遗留：按用户要求直接发正式版，未单独发 Dev 真机验证（离线导入/同步/配对切换、下载文件归属与断点恢复为本机单测/无头端到端验证）；同名同源不同链接的旧下载文件仍按来源+标题唯一匹配，冲突时需重新下载；`test:ui` 依赖本机 Edge/Playwright 与 .NET 10
+
 ### 1.7.32 — 2026-12-16
 - 状态：已发布（正式版，用户确认直接正式版）。CI success（windows 9m05s + android 2m49s 双 job），四产物齐全（`latest.yml` 355B + `NovelCrawler-Setup-1.7.32.exe` 94,426,624B + blockmap 98,350B + `NovelCrawler-Mobile-1.7.32.apk` 6,651,467B，APK 文件名版本=tag），`prerelease=false`，`/releases/latest` = v1.7.32，作者 `Origin-XiChen`；CI 另附 `playwright-driver.zip` 43,266,506B
 - 新增：本地占位封面兜底（`Download/Covers.cs`：SkiaSharp 生成 300x420 PNG，渐变背景 + 书名首字 + 折行书名，哈希取色相，无网络/内嵌封面时落 `.covers` 缓存）；TXT 续传旁路 `<书名>.txt.chapters.json` 记录已确认字节长度，整本完成后清理
