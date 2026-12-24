@@ -1,15 +1,14 @@
 /**
  * 本地内容存储(IndexedDB)
  * ==========================
- * 手机 App 的离线书架落在浏览器 IndexedDB 上,三张表:
+ * 手机 App 的离线书架落在浏览器 IndexedDB 上,四张表:
  *   books    一本书的元数据 + 章节目录 + 资源映射(来自离线包 manifest.json)
  *   chunks   整本离线包 ZIP 原样存一份 Blob,读章节/取图都从这里现解
  *   progress 本地阅读进度,联网时按设备回传电脑
- *
- * 存 ZIP 而不是拆成一章一条记录:导入只需一次写入,删除一本书也只动两行,
- * 不会留下半截数据;读的时候 JSZip 解一次就常驻内存,翻页不再有 IO。
+ *   sources  本地导入的原文件，用于回传和重新分章
  */
 import JSZip from 'jszip';
+import { clearAssets } from './assetCache';
 
 const DB_NAME = 'nc-offline';
 const DB_VERSION = 2;
@@ -88,21 +87,45 @@ function openDb(): Promise<IDBDatabase> {
     };
     request.onblocked = () => reject(new Error('本地书库被其他页面占用,请关闭旧的标签页'));
     request.onerror = () => reject(request.error || new Error('本地书库打开失败'));
-    request.onsuccess = () => resolve(request.result);
+    request.onsuccess = () => {
+      const db = request.result;
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
   });
+  dbPromise.catch(() => { dbPromise = null; });
   return dbPromise;
 }
 
-function run<T>(store: string, mode: IDBTransactionMode, body: (s: IDBObjectStore) => IDBRequest): Promise<T> {
+function read<T>(store: string, body: (s: IDBObjectStore) => IDBRequest): Promise<T> {
   return openDb().then(
     (db) =>
       new Promise<T>((resolve, reject) => {
-        const tx = db.transaction(store, mode);
+        const tx = db.transaction(store, 'readonly');
         const request = body(tx.objectStore(store));
         request.onsuccess = () => resolve(request.result as T);
         request.onerror = () => reject(request.error || new Error('本地存储读写失败'));
       }),
   );
+}
+
+// 请求成功不代表事务已提交。同步异常（例如 Blob 复制失败）也要回滚已排队的写入。
+async function write(stores: string[], body: (tx: IDBTransaction) => void): Promise<void> {
+  const db = await openDb();
+  return new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(stores, 'readwrite');
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error || new Error('本地存储写入被中断'));
+    try {
+      body(tx);
+    } catch (error) {
+      tx.abort();
+      reject(error);
+    }
+  });
 }
 
 /**
@@ -131,81 +154,140 @@ export async function storageQuota(): Promise<{ used: number; quota: number } | 
   }
 }
 
-export function putBook(book: LocalBook): Promise<LocalBook> {
-  return run<LocalBook>(STORE_BOOKS, 'readwrite', (s) => s.put(book));
-}
-
 export function getBook(id: string): Promise<LocalBook | undefined> {
-  return run<LocalBook | undefined>(STORE_BOOKS, 'readonly', (s) => s.get(id));
+  return read(STORE_BOOKS, s => s.get(id));
 }
 
 export function allBooks(): Promise<LocalBook[]> {
-  return run<LocalBook[]>(STORE_BOOKS, 'readonly', (s) => s.getAll());
+  return read(STORE_BOOKS, s => s.getAll());
 }
 
-export function putProgress(record: LocalProgress): Promise<LocalProgress> {
-  return run<LocalProgress>(STORE_PROGRESS, 'readwrite', (s) => s.put(record));
+/** 在同一事务里读取最新记录并合并，避免翻页与同步响应相互覆盖或复活已删的书。 */
+export async function updateProgress(
+  id: string,
+  update: (current: LocalProgress | undefined) => LocalProgress | undefined,
+): Promise<boolean> {
+  let changed = false;
+  await write([STORE_BOOKS, STORE_PROGRESS], tx => {
+    const exists = tx.objectStore(STORE_BOOKS).getKey(id);
+    const store = tx.objectStore(STORE_PROGRESS);
+    const request = store.get(id);
+    request.onsuccess = () => {
+      if (exists.result === undefined) return;
+      const next = update(request.result);
+      if (!next) return;
+      store.put(next);
+      changed = true;
+    };
+  });
+  return changed;
 }
 
 export function getProgress(bookId: string): Promise<LocalProgress | undefined> {
-  return run<LocalProgress | undefined>(STORE_PROGRESS, 'readonly', (s) => s.get(bookId));
+  return read(STORE_PROGRESS, s => s.get(bookId));
 }
 
 export function allProgress(): Promise<LocalProgress[]> {
-  return run<LocalProgress[]>(STORE_PROGRESS, 'readonly', (s) => s.getAll());
+  return read(STORE_PROGRESS, s => s.getAll());
 }
 
-async function deleteFrom(store: string, key: string): Promise<void> {
-  await run<IDBRequest>(store, 'readwrite', (s) => s.delete(key));
+export async function markUploaded(book: LocalBook): Promise<LocalBook | undefined> {
+  let saved: LocalBook | undefined;
+  await write([STORE_BOOKS], tx => {
+    const store = tx.objectStore(STORE_BOOKS);
+    const request = store.get(book.id);
+    request.onsuccess = () => {
+      const current: LocalBook | undefined = request.result;
+      if (!current || current.importedAt !== book.importedAt) return;
+      saved = { ...current, syncState: 'done' };
+      store.put(saved);
+    };
+  });
+  return saved;
+}
+
+const BOOK_STORES = [STORE_BOOKS, STORE_CHUNKS, STORE_PROGRESS, STORE_SOURCES];
+
+/** 同一本书的目录、正文、原文件和重排后的进度必须一起提交。 */
+export async function storeBundle(
+  book: LocalBook,
+  data: Blob,
+  options: { source?: Blob; remap?: (old: LocalProgress) => LocalProgress } = {},
+): Promise<LocalBook> {
+  const { id } = book;
+  let saved = book;
+  let conflict = '';
+  await write(BOOK_STORES, tx => {
+    const books = tx.objectStore(STORE_BOOKS);
+    const request = books.get(id);
+    request.onsuccess = () => {
+      const current: LocalBook | undefined = request.result;
+      if (book.origin === 'online' && current && current.origin !== 'online') {
+        saved = current;
+        return;
+      }
+      if (options.remap && (!current || current.importedAt !== book.importedAt)) {
+        conflict = '书籍已被删除或替换，无法重新分章';
+        return;
+      }
+      if (!options.source && !options.remap && current?.syncState === 'pending') {
+        conflict = `《${current.title}》的原文件尚未回传，请先回传电脑或确认备份后移除同名书`;
+        return;
+      }
+      tx.objectStore(STORE_CHUNKS).put({ id, data });
+      if (options.remap) {
+        saved = { ...book, syncState: current?.syncState };
+        const progress = tx.objectStore(STORE_PROGRESS);
+        const previous = progress.get(id);
+        const remap = options.remap;
+        previous.onsuccess = () => {
+          if (previous.result) progress.put(remap(previous.result));
+        };
+      } else if (options.source) {
+        tx.objectStore(STORE_SOURCES).put({ id, data: options.source });
+      } else {
+        tx.objectStore(STORE_SOURCES).delete(id);
+      }
+      // importedAt 也用于识别晚到的上传回执，同一毫秒内重导入仍需区分两份原件。
+      if (current && !options.remap && book.importedAt <= current.importedAt) {
+        saved = { ...book, importedAt: current.importedAt + 1 };
+      }
+      books.put(saved);
+    };
+  });
+  if (conflict) throw new Error(conflict);
+  if (book.origin !== 'online' || saved.origin === 'online') releaseZip(id);
+  return saved;
 }
 
 /** 删掉一本书:内容 ZIP、原始文件、进度一起走,不留孤儿数据。 */
 export async function removeBookData(id: string): Promise<void> {
+  await write(BOOK_STORES, tx => {
+    for (const store of BOOK_STORES) tx.objectStore(store).delete(id);
+  });
   releaseZip(id);
-  await deleteFrom(STORE_BOOKS, id);
-  await deleteFrom(STORE_CHUNKS, id);
-  await deleteFrom(STORE_PROGRESS, id);
-  await deleteFrom(STORE_SOURCES, id);
 }
 
 /** 清空本机全部离线数据(书/内容/进度/原始文件),开发者重置用。 */
 export async function clearAllLocalData(): Promise<void> {
-  zipCache.clear();
-  const db = await openDb();
-  await new Promise<void>((resolve, reject) => {
-    const tx = db.transaction(
-      [STORE_BOOKS, STORE_CHUNKS, STORE_PROGRESS, STORE_SOURCES],
-      'readwrite',
-    );
-    for (const store of [STORE_BOOKS, STORE_CHUNKS, STORE_PROGRESS, STORE_SOURCES]) {
-      tx.objectStore(store).clear();
-    }
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error || new Error('清空本地数据失败'));
-    tx.onabort = () => reject(tx.error || new Error('清空本地数据被中断'));
+  await write(BOOK_STORES, tx => {
+    for (const store of BOOK_STORES) tx.objectStore(store).clear();
   });
+  zipCache.clear();
+  clearAssets();
 }
 
 /** 本地导入时保留原始 EPUB/TXT,同步回电脑时上传的就是它 */
-export async function saveSource(id: string, data: Blob): Promise<void> {
-  await run<IDBRequest>(STORE_SOURCES, 'readwrite', (s) => s.put({ id, data }));
-}
-
 export async function loadSource(id: string): Promise<Blob | null> {
-  const row = await run<{ id: string; data: Blob } | undefined>(
+  const row = await read<{ id: string; data: Blob } | undefined>(
     STORE_SOURCES,
-    'readonly',
     (s) => s.get(id),
   );
   return row?.data || null;
 }
 
-export async function saveChunk(id: string, data: Blob): Promise<void> {
-  await run<IDBRequest>(STORE_CHUNKS, 'readwrite', (s) => s.put({ id, data }));
-}
-
 export async function loadChunk(id: string): Promise<Blob | null> {
-  const row = await run<{ id: string; data: Blob } | undefined>(STORE_CHUNKS, 'readonly', (s) => s.get(id));
+  const row = await read<{ id: string; data: Blob } | undefined>(STORE_CHUNKS, (s) => s.get(id));
   return row?.data || null;
 }
 
@@ -221,10 +303,13 @@ export function zipOf(id: string): Promise<JSZip> {
     return JSZip.loadAsync(blob);
   });
   zipCache.set(id, next);
-  next.catch(() => zipCache.delete(id));
+  next.catch(() => {
+    if (zipCache.get(id) === next) zipCache.delete(id);
+  });
   return next;
 }
 
-export function releaseZip(id: string): void {
+function releaseZip(id: string): void {
   zipCache.delete(id);
+  clearAssets(id);
 }

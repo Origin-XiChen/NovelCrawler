@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
+using NovelCrawler.Backend.Download;
 
 namespace NovelCrawler.Backend;
 
@@ -9,7 +10,6 @@ public sealed class ShelfStore
     private static readonly object Gate = new();
     private static readonly Regex Illegal = new(@"[\\/:*?""<>|\r\n\t]+", RegexOptions.Compiled);
     private static readonly Regex ChapterMark = new(@"^【章节】第(\d+|[一二三四五六七八九十百千零两]+)章$", RegexOptions.Compiled);
-    private static readonly Regex HeadMark = new(@"^==\s*(.+?)\s*==$", RegexOptions.Compiled);
     private readonly BackendPaths _paths;
 
     public ShelfStore(BackendPaths paths) => _paths = paths;
@@ -142,37 +142,72 @@ public sealed class ShelfStore
         return path;
     }
 
-    public (int Chapters, string File, bool Epub) LocalFile(string title)
+    public Dictionary<string, string> LocalFiles()
     {
-        var outDir = ResolveOutDir();
-        var roots = new List<string> { outDir };
-        var legacy = Path.Combine(_paths.DataDir, "downloads");
-        if (!string.Equals(Path.GetFullPath(legacy), Path.GetFullPath(outDir), StringComparison.OrdinalIgnoreCase) &&
-            Directory.Exists(legacy))
-        {
-            roots.Add(legacy);
-        }
-
-        var prefix = SafeFilename(title) + "[";
-        foreach (var root in roots)
+        var index = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var roots = new[] { ResolveOutDir(), _paths.DefaultOut };
+        foreach (var root in roots.Distinct(StringComparer.OrdinalIgnoreCase))
         {
             try
             {
-                foreach (var file in Directory.EnumerateFiles(root).OrderBy(name => name, StringComparer.Ordinal))
+                foreach (var file in Directory.EnumerateFiles(root))
                 {
-                    var name = Path.GetFileName(file);
-                    if (!name.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                    if (name.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
-                        name.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var isEpub = name.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
-                        return (CountChapters(file, isEpub), name, isEpub);
-                    }
+                    if (file.EndsWith(".txt", StringComparison.OrdinalIgnoreCase) ||
+                        file.EndsWith(".epub", StringComparison.OrdinalIgnoreCase))
+                        index.TryAdd(Path.GetFileName(file), file);
                 }
             }
-            catch
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
             }
+        }
+        return index;
+    }
+
+    public (int Chapters, string File, bool Epub) LocalFile(JsonObject entry, Dictionary<string, string>? index = null)
+    {
+        index ??= LocalFiles();
+        var url = JsonUtil.Str(entry["url"]);
+        var title = SafeFilename(JsonUtil.Str(entry["title"]));
+        var source = JsonUtil.Str(entry["source"]);
+        var key = url.Length > 0 && !url.StartsWith("file:", StringComparison.Ordinal) && source != "OPDS"
+            ? DownloadTarget.KeyFor(url) : null;
+        IEnumerable<string> Candidates()
+        {
+            if (url.StartsWith("file:", StringComparison.Ordinal))
+            {
+                yield return url[5..];
+                yield break;
+            }
+            if (source == "OPDS")
+            {
+                yield return JsonUtil.Str(entry["dl_file"]);
+                yield return title + ".epub";
+                yield return title + "[wenku8本地].epub";
+            }
+            if (source.Length > 0)
+            {
+                var stem = $"{title}[{SafeFilename(source)}]";
+                var txt = JsonUtil.Str(entry["dl_format"]) == "txt";
+                foreach (var ext in txt ? new[] { ".txt", ".epub" } : new[] { ".epub", ".txt" })
+                {
+                    if (key is not null) yield return DownloadTarget.Alternate(stem, key, ext);
+                    yield return stem + ext;
+                }
+                yield break;
+            }
+            // 旧收藏缺少来源时，只在归属唯一的情况下沿用按标题匹配。
+            var matches = index.Keys.Where(name => name.StartsWith(title + "[", StringComparison.OrdinalIgnoreCase))
+                .Order(StringComparer.OrdinalIgnoreCase).ToList();
+            if (matches.Select(Path.GetFileNameWithoutExtension).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1)
+                yield return matches[0];
+        }
+        foreach (var candidate in Candidates())
+        {
+            if (!index.TryGetValue(candidate, out var path)) continue;
+            var epub = path.EndsWith(".epub", StringComparison.OrdinalIgnoreCase);
+            var count = CountChapters(path, epub, key);
+            if (count.HasValue) return (count.Value, Path.GetFileName(path), epub);
         }
         return (0, "", false);
     }
@@ -183,11 +218,12 @@ public sealed class ShelfStore
         return string.IsNullOrEmpty(cleaned) ? "novel" : cleaned;
     }
 
-    private static int CountChapters(string path, bool epub)
+    // 读取目录时一并校验归属；null 表示这是另一本书，继续尝试下一个候选文件。
+    private static int? CountChapters(string path, bool epub, string? key)
     {
         try
         {
-            return epub ? CountEpubChapters(path) : CountTxtChapters(path);
+            return epub ? CountEpubChapters(path, key) : CountTxtChapters(path, key);
         }
         catch
         {
@@ -195,24 +231,27 @@ public sealed class ShelfStore
         }
     }
 
-    private static int CountTxtChapters(string path)
+    private static int? CountTxtChapters(string path, string? key)
     {
         var count = 0;
+        var lineNumber = 0;
         var hasText = false;
         using (var reader = new StreamReader(path, detectEncodingFromByteOrderMarks: true))
         {
             while (reader.ReadLine() is { } line)
             {
+                if (++lineNumber == 2 && key is not null && !DownloadTarget.MatchesTxt(line, key)) return null;
                 if (!string.IsNullOrWhiteSpace(line)) hasText = true;
                 if (ChapterMark.IsMatch(line.Trim())) count++;
             }
         }
-        return count > 0 ? count : hasText ? 1 : 0;
+        return count > 0 ? count : hasText && !File.Exists(path + ".chapters.json") ? 1 : 0;
     }
 
-    private static int CountEpubChapters(string path)
+    private static int? CountEpubChapters(string path, string? key)
     {
         using var archive = ZipFile.OpenRead(path);
+        if (key is not null && !DownloadTarget.MatchesEpub(archive, key)) return null;
         var container = archive.GetEntry("META-INF/container.xml");
         if (container is null) return 0;
         using var containerStream = container.Open();

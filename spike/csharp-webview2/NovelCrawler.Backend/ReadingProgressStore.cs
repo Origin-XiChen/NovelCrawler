@@ -128,20 +128,21 @@ public sealed class ReadingProgressStore
         }
         var cur = Normalize(current);
         var output = (JsonObject)cur.DeepClone();
-        if (JsonUtil.Truthy(inc["kind"])) output["kind"] = inc["kind"]!.DeepClone();
-        if (JsonUtil.Truthy(inc["title"])) output["title"] = inc["title"]!.DeepClone();
-        if (JsonUtil.Truthy(inc["total"])) output["total"] = inc["total"]!.DeepClone();
-        if (JsonUtil.Truthy(inc["ch"]))
+        if (JsonUtil.Truthy(incoming["kind"])) output["kind"] = inc["kind"]!.DeepClone();
+        if (JsonUtil.Truthy(inc["title"]) && (!JsonUtil.Truthy(cur["title"]) || Stamp(inc["updated"]) >= Stamp(cur["updated"])))
+            output["title"] = inc["title"]!.DeepClone();
+        // 旧设备可能还持有更新前的短目录。位置、章内进度和标题必须作为一组前进。
+        var curCh = Int(cur["ch"]);
+        var incCh = Int(inc["ch"]);
+        var total = Math.Max(Int(cur["total"]), Int(inc["total"]));
+        if (total > 0) output["total"] = Math.Max(total, Math.Max(curCh, incCh));
+        if (incCh > 0 && (incCh > curCh || (incCh == curCh && Ratio(inc["scroll"]) >= Ratio(cur["scroll"]))))
         {
-            var curCh = Int(cur["ch"]);
-            var incCh = Int(inc["ch"]);
-            if (incCh > curCh || (incCh == curCh && Frac(inc["scroll"]) >= Frac(cur["scroll"])))
-            {
-                output["ch"] = inc["ch"]!.DeepClone();
-                output["scroll"] = inc["scroll"]!.DeepClone();
-            }
+            output["ch"] = incCh;
+            output["scroll"] = inc["scroll"]!.DeepClone();
+            if (incCh != curCh || JsonUtil.Truthy(inc["chapterTitle"]))
+                output["chapterTitle"] = inc["chapterTitle"]!.DeepClone();
         }
-        if (JsonUtil.Truthy(inc["chapterTitle"])) output["chapterTitle"] = inc["chapterTitle"]!.DeepClone();
         output["updated"] = Math.Max(Stamp(inc["updated"]), Stamp(cur["updated"]));
 
         var chapters = (JsonObject)((JsonObject)cur["chapters"]!).DeepClone();
@@ -154,7 +155,7 @@ public sealed class ReadingProgressStore
         }
         if (Int(output["total"]) > 0)
         {
-            var total = Int(output["total"]);
+            total = Int(output["total"]);
             var filtered = new JsonObject();
             foreach (var (key, value) in chapters)
             {
@@ -174,10 +175,9 @@ public sealed class ReadingProgressStore
         if (ch <= 0) return record;
         if (total > 0 && ch > total) ch = total;
         var chapters = new JsonObject();
-        for (var index = 1; index < ch; index++) chapters[index.ToString(CultureInfo.InvariantCulture)] = 1.0;
+        for (var index = 1; index < ch && index <= MaxChapters; index++) chapters[index.ToString(CultureInfo.InvariantCulture)] = 1.0;
         var scroll = Frac(record["scroll"]);
-        if (scroll >= CompleteAt) chapters[ch.ToString(CultureInfo.InvariantCulture)] = 1.0;
-        else if (scroll > 0) chapters[ch.ToString(CultureInfo.InvariantCulture)] = scroll;
+        if (ch <= MaxChapters && scroll > 0) chapters[ch.ToString(CultureInfo.InvariantCulture)] = scroll;
         record["chapters"] = chapters;
         return record;
     }

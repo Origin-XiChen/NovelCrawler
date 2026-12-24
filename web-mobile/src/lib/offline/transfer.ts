@@ -12,8 +12,9 @@ import {
   readBackgroundDownload,
   removeBackgroundDownload,
 } from '../background-download';
-import { getActiveServer } from '../connection';
-import { getBook, putBook, releaseZip, saveChunk, type ChapterRef, type LocalBook } from './db';
+import { getActiveServer, samePairing } from '../connection';
+import { checkBundle } from './bundle';
+import { storeBundle, type ChapterRef, type LocalBook } from './db';
 import { announceLibraryChange } from './useLibrary';
 
 const SUPPORTED_BUNDLE_VERSION = 2;
@@ -159,6 +160,7 @@ async function importBundleBlob(
   blob: Blob,
   target?: ImportTarget,
   onStage?: (p: ImportProgress) => void,
+  server = getActiveServer(),
 ): Promise<LocalBook> {
   onStage?.({ stage: 'unpacking', done: blob.size, total: blob.size, ratio: 1, detail: stageText('unpacking', 0, 0) });
   const zip = await JSZip.loadAsync(blob);
@@ -172,11 +174,8 @@ async function importBundleBlob(
     );
   }
 
-  const server = getActiveServer();
   const comic = manifest.kind === 'comic';
   const id = comic ? `comic:${manifest.title}/${manifest.file}` : `novel:${manifest.file}`;
-  const previous = await getBook(id);
-  if (previous) releaseZip(id); // 换包后旧的解包结果和它的 blob URL 都不能再用
   const book: LocalBook = {
     id,
     kind: comic ? 'comic' : 'novel',
@@ -185,7 +184,7 @@ async function importBundleBlob(
       manifest.title ||
       (comic ? target?.title || '' : manifest.file.replace(/\.[^.]+$/, '')),
     file: manifest.file,
-    total: manifest.total || (comic ? manifest.num_pages || 0 : (manifest.chapters || []).length),
+    total: checkBundle(zip, manifest),
     chapters: manifest.chapters || [],
     assets: manifest.assets || {},
     coverArc: manifest.cover || '',
@@ -197,10 +196,9 @@ async function importBundleBlob(
     serverName: server?.name || '',
     origin: 'download',
   };
-  await saveChunk(id, blob);
-  await putBook(book);
+  const saved = await storeBundle(book, blob);
   onStage?.({ stage: 'done', done: blob.size, total: blob.size, ratio: 1, detail: stageText('done', 0, 0) });
-  return book;
+  return saved;
 }
 
 /**
@@ -253,6 +251,7 @@ export async function importBook(
         );
         blob = result.blob;
       } catch (nativeCause) {
+        if (!samePairing(server)) throw new Error('已切换电脑，请重新下载');
         // 证书/系统限制等情况下退回页面 fetch,保证功能不丢
         console.warn('[download] 后台下载失败,回退前台下载', nativeCause);
         blob = await apiDownload('/api/mobile/bundle', query, (received, total) => {
@@ -280,7 +279,7 @@ export async function importBook(
     stopPackingWatch();
   }
 
-  return importBundleBlob(blob, target, onStage);
+  return importBundleBlob(blob, target, onStage, server);
 }
 
 /**
@@ -292,7 +291,8 @@ export async function recoverFinishedDownloads(): Promise<number> {
   const items = await listBackgroundDownloads();
   let imported = 0;
   for (const item of items) {
-    if (item.state === 'running') continue;
+    // 更新安装包与书籍共用后台服务，不能把更新任务当成书籍删除。
+    if (item.state === 'running' || !/^bundle-\d+\.zip$/i.test(item.fileName)) continue;
     if (item.state === 'done' && item.path) {
       try {
         const blob = await readBackgroundDownload(item.path);

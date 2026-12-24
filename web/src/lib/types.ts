@@ -23,6 +23,7 @@ export interface ShelfEntry {
   dl_updated?: number;
   dl_error?: string;
   download_state?: string;
+  download_active?: boolean;
   download_total?: number;
   download_local?: number;
   download_missing?: number;

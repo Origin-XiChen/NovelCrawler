@@ -125,7 +125,7 @@ export default function HomePage() {
           ? `已回传 ${result.pushed} 条，取回 ${result.pulled} 条进度`
           : '阅读进度已是最新',
       );
-      if (result.failed) setNotice(`有 ${result.failed} 条进度没送出去，连上电脑再试`);
+      if (result.failed) setNotice('部分阅读进度未能同步，请检查电脑连接后重试');
     } catch (cause) {
       setNotice(errorMessage(cause));
     } finally {

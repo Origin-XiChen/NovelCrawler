@@ -4,8 +4,9 @@
  * 电脑确认后才收进书库,所以手机只管上传,不直接改电脑的下载目录。
  */
 import { apiGet, apiPost, apiUpload } from '../api';
-import { getActiveServer } from '../connection';
-import { allBooks, loadSource, putBook, type LocalBook } from './db';
+import { getActiveServer, samePairing } from '../connection';
+import type { ServerEntry } from '../types';
+import { allBooks, loadSource, markUploaded, type LocalBook } from './db';
 import { announceLibraryChange } from './useLibrary';
 
 interface PendingState {
@@ -23,18 +24,26 @@ export interface UploadSummary {
 
 let running = false;
 
-/** 手动把单本书传回电脑：传到暂存区后，电脑端「手机本地书」里收进书库。 */
-export async function pushBookToServer(book: LocalBook): Promise<void> {
-  if (!getActiveServer()) throw new Error('还没有连接电脑');
+async function uploadOriginal(book: LocalBook, server: ServerEntry): Promise<LocalBook | undefined> {
   const source = await loadSource(book.id);
   if (!source) throw new Error('这本书没有可回传的原始文件');
-  await apiUpload<{ ok: boolean }>('/api/mobile/sync/upload', source, { name: book.file });
-  await putBook({ ...book, syncState: 'done' });
-  announceLibraryChange();
+  if (!samePairing(server)) throw new Error('已切换电脑，回传已中止');
+  const response = await apiUpload<{ ok: boolean }>('/api/mobile/sync/upload', source, { name: book.file });
+  if (!response.ok) throw new Error('电脑未确认接收原文件');
+  if (!samePairing(server)) throw new Error('已切换电脑，无法确认回传状态');
+  return markUploaded(book);
+}
+
+/** 手动把单本书传回电脑：传到暂存区后，电脑端「手机本地书」里收进书库。 */
+export async function pushBookToServer(book: LocalBook): Promise<void> {
+  const server = getActiveServer();
+  if (!server) throw new Error('还没有连接电脑');
+  if (await uploadOriginal(book, server)) announceLibraryChange();
 }
 
 export async function syncImportedBooks(): Promise<UploadSummary> {
-  if (running || !getActiveServer()) return { requested: false, uploaded: [], failed: 0 };
+  const server = getActiveServer();
+  if (running || !server) return { requested: false, uploaded: [], failed: 0 };
   running = true;
   try {
     let pending: PendingState;
@@ -43,7 +52,9 @@ export async function syncImportedBooks(): Promise<UploadSummary> {
     } catch {
       return { requested: false, uploaded: [], failed: 0 };
     }
-    if (!pending.requested) return { requested: false, uploaded: [], failed: 0 };
+    if (!pending.requested || !samePairing(server)) {
+      return { requested: false, uploaded: [], failed: 0 };
+    }
 
     const books = (await allBooks()).filter(
       (book) => book.origin === 'import' && book.syncState === 'pending',
@@ -51,25 +62,18 @@ export async function syncImportedBooks(): Promise<UploadSummary> {
     const uploaded: LocalBook[] = [];
     let failed = 0;
     for (const book of books) {
-      const source = await loadSource(book.id);
-      if (!source) {
-        failed += 1;
-        continue;
-      }
+      if (!samePairing(server)) break;
       try {
-        await apiUpload<{ ok: boolean }>('/api/mobile/sync/upload', source, {
-          name: book.file,
-        });
-        const next: LocalBook = { ...book, syncState: 'done' };
-        await putBook(next);
-        uploaded.push(next);
+        const next = await uploadOriginal(book, server);
+        if (next) uploaded.push(next);
+        else failed += 1;
       } catch {
         failed += 1;
       }
     }
 
     // 有文件没传成就不回执,电脑端继续显示"等待手机上传",下一轮再试
-    if (!failed) {
+    if (!failed && samePairing(server)) {
       try {
         await apiPost('/api/mobile/sync/ack', { uploaded: uploaded.length });
       } catch {

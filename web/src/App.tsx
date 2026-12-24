@@ -1,3 +1,4 @@
+import { lazy } from 'react';
 import { Route, Routes } from 'react-router-dom';
 import { BookOpen } from 'lucide-react';
 import { AppShell } from './components/AppShell';
@@ -7,15 +8,16 @@ import { SearchPage } from './pages/Search';
 import { ShelfPage } from './pages/Shelf';
 import { TasksPage } from './pages/Tasks';
 import { FilesPage } from './pages/Files';
-import { ReaderPage } from './pages/Reader';
-import { ComicsPage } from './pages/Comics';
 import { SettingsPage } from './pages/Settings';
 import { SourcesPage } from './pages/Sources';
 import { SubscriptionsPage } from './pages/Subscriptions';
 import { OpdsPage } from './pages/Opds';
 import { VerifyPage } from './pages/Verify';
-import { MobilePage } from './pages/Mobile';
 import { Placeholder } from './pages/Placeholder';
+
+const ReaderPage = lazy(() => import('./pages/Reader').then(page => ({ default: page.ReaderPage })));
+const ComicsPage = lazy(() => import('./pages/Comics').then(page => ({ default: page.ComicsPage })));
+const MobilePage = lazy(() => import('./pages/Mobile').then(page => ({ default: page.MobilePage })));
 
 export default function App() {
   return (

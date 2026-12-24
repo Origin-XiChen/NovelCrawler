@@ -56,7 +56,7 @@ public sealed partial class ApiRouter
                 }
                 var toc = Wenku8.FetchToc(bookId);
                 var total = toc.Count;
-                var have = _shelf.LocalFile(title).Chapters;
+                var have = _shelf.LocalFile(entry).Chapters;
                 _shelf.Update(url, new JsonObject { ["checked_chapters"] = total, ["have"] = have });
                 await WriteJsonAsync(context, 200, new JsonObject
                 {
@@ -83,7 +83,7 @@ public sealed partial class ApiRouter
             }
             var toc = _downloader.FetchToc(book);
             var total = toc.Count;
-            var have = _shelf.LocalFile(book.Title).Chapters;
+            var have = _shelf.LocalFile(entry).Chapters;
             _shelf.Update(url, new JsonObject { ["checked_chapters"] = total, ["have"] = have });
             await WriteJsonAsync(context, 200, new JsonObject
             {

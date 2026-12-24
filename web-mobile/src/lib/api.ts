@@ -1,4 +1,4 @@
-import { getActiveServer, getCandidates, trimBase, updateServerBase } from './connection';
+import { getActiveServer, getCandidates, samePairing, trimBase, updateServerBase } from './connection';
 import { pinnedFetch, shouldPin } from './pinned';
 import { parseSshParam, sshConnect, sshStatus } from './ssh';
 import type { PairResult, PingResult, ServerEntry } from './types';
@@ -145,16 +145,16 @@ export async function pickReachable(list: string[], timeoutMs = PROBE_TIMEOUT): 
   return results.find((item) => item.ok)?.url || '';
 }
 
-let swapPromise: Promise<ServerEntry | null> | null = null;
+let swap: { server: ServerEntry; pending: Promise<ServerEntry | null> } | undefined;
 
 /** 当前地址连不上时,探测其余候选并切换到可用的那个。并发请求共用同一次探测。 */
 async function swapToReachable(server: ServerEntry | null): Promise<ServerEntry | null> {
-  if (!server || server.transport === 'wrtc') return null;
+  if (!server || server.transport === 'wrtc' || !samePairing(server)) return null;
   const current = String(server.baseUrl || '').replace(/\/+$/, '');
   const others = getCandidates(server).filter((url) => url !== current);
   if (others.length === 0) return null;
-  if (swapPromise) return swapPromise;
-  swapPromise = (async () => {
+  if (swap && samePairing(server, swap.server)) return swap.pending;
+  const pending = (async () => {
     // ① 先看 SSH 隧道:它断了的话 127.0.0.1:<port> 一定连不上,
     //    但隧道本身可以重建 —— 不重建就永远回不去,只能让用户重新扫码。
     const tunnel = server.sshTunnel;
@@ -175,18 +175,21 @@ async function swapToReachable(server: ServerEntry | null): Promise<ServerEntry 
     // ② 依次探测候选;失败退避后最多再探两轮(切网瞬间前一两秒常打不通)
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const hit = await pickReachable(others);
+      if (!samePairing(server)) return null;
       if (hit) {
         updateServerBase(server.id, hit);
-        return getActiveServer();
+        const active = getActiveServer();
+        return samePairing(server, active) ? active : null;
       }
       if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
     }
     return null;
   })();
+  swap = { server, pending };
   try {
-    return await swapPromise;
+    return await pending;
   } finally {
-    swapPromise = null;
+    if (swap?.pending === pending) swap = undefined;
   }
 }
 

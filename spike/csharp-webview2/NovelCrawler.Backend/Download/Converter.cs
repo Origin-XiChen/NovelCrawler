@@ -1,15 +1,12 @@
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
+using NovelCrawler.Backend.Reading;
 
 namespace NovelCrawler.Backend.Download;
 
 /// <summary>TXT → EPUB，对齐 gui_server.py 的 /api/convert。</summary>
 public sealed class Converter
 {
-    private static readonly Regex ChapterSplit = new(@"【章节】第\d+章", RegexOptions.Compiled);
-    private static readonly Regex TitleFind = new(@"==\s*([^=]{1,60}?)\s*==", RegexOptions.Compiled);
-
     private readonly BookFiles _files;
     private readonly CoverStore _covers;
 
@@ -35,33 +32,22 @@ public sealed class Converter
         {
             // Python 以文本模式读取（通用换行）——统一成 \n 再切分，避免段尾残留 \r
             var text = File.ReadAllText(src, new UTF8Encoding(false)).Replace("\r\n", "\n").Replace('\r', '\n');
-            var segs = ChapterSplit.Split(text);
-            var titles = TitleFind.Matches(text).Select(match => match.Groups[1].Value).ToList();
             var chapters = new List<JsonObject>();
-            for (var i = 1; i < segs.Length; i++)
+            foreach (var chapter in TxtBookReader.ParseMarked(text))
             {
-                var seg = segs[i].Trim();
-                if (seg.Length == 0) continue;
-                var title = (i - 1 < titles.Count ? titles[i - 1] : $"第{i}章").Trim();
                 chapters.Add(new JsonObject
                 {
-                    ["title"] = title.Length > 0 ? title : $"第{i}章",
-                    ["text"] = seg,
+                    ["title"] = chapter.Title.Length > 0 ? chapter.Title : $"第{chapter.Idx}章",
+                    ["text"] = chapter.Text,
                 });
             }
             if (chapters.Count == 0)
             {
-                var blocks = new List<string>();
-                foreach (var block in text.Split("\n\n"))
+                // 无分章标记时只限制目录长度，不能截掉第 500 段之后的正文。
+                var blocks = text.Split("\n\n", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+                foreach (var group in blocks.Chunk(Math.Max(1, (blocks.Length + 499) / 500)))
                 {
-                    var trimmed = block.Trim();
-                    if (trimmed.Length == 0) continue;
-                    blocks.Add(trimmed);
-                    if (blocks.Count >= 500) break;
-                }
-                for (var i = 0; i < blocks.Count; i++)
-                {
-                    chapters.Add(new JsonObject { ["title"] = $"第{i + 1}章", ["text"] = blocks[i] });
+                    chapters.Add(new JsonObject { ["title"] = $"第{chapters.Count + 1}章", ["text"] = string.Join("\n\n", group) });
                 }
             }
             if (chapters.Count == 0)

@@ -2,14 +2,14 @@
  * 本地内容读取:从离线包 ZIP 里取章节正文、漫画页与封面。
  * 全程不联网;EPUB 的图片/字体地址换成 blob,和电脑端渲染结果一致。
  */
-import { getBook, getProgress, putProgress, releaseZip, zipOf, type LocalBook, type LocalProgress } from './db';
+import { getBook, getProgress, updateProgress, zipOf, type LocalBook, type LocalProgress } from './db';
+import { assetUrls, pageUrls } from './assetCache';
+import { mergeChapterMap } from '../reading-progress';
 import { scheduleSync } from './sync';
 
 /** 与 novel/mobile_bundle.py 的 _ASSET_RE 同一条规则 */
 const ASSET_RE = /\/api\/epub_asset\?[^"'()\s]*?[&?]path=([^"'()\s)]+)/g;
 
-const assetUrls = new Map<string, string>();
-const pageUrls = new Map<string, string>();
 // 连续滚动一次会同时显示当前页前后若干页,窗口取 9;缓存留一倍余量,
 // 避免刚滚过的页被淘汰后 blob URL 失效
 const PAGE_CACHE_SIZE = 18;
@@ -137,18 +137,6 @@ export function localBook(id: string): Promise<LocalBook | undefined> {
   return getBook(id);
 }
 
-/** 删书时把这本书的 blob 地址全部释放,否则图片一直占着内存。 */
-export function releaseBookAssets(bookId: string): void {
-  const prefix = `${bookId}::`;
-  for (const [key, url] of [...assetUrls, ...pageUrls]) {
-    if (!key.startsWith(prefix)) continue;
-    URL.revokeObjectURL(url);
-    if (assetUrls.has(key)) assetUrls.delete(key);
-    if (pageUrls.has(key)) pageUrls.delete(key);
-  }
-  releaseZip(bookId);
-}
-
 export interface LocalProgressInput {
   ch: number;
   total: number;
@@ -159,26 +147,19 @@ export interface LocalProgressInput {
 
 /** 读到哪了就记一笔,并标成"待回传"。联网时由 syncProgress 送给电脑。 */
 export async function writeLocalProgress(book: LocalBook, input: LocalProgressInput): Promise<void> {
-  const previous = await getProgress(book.id);
-  const chapters: Record<string, number> = { ...(previous?.chapters || {}) };
-  for (const [key, value] of Object.entries(input.chapters || {})) {
-    const ratio = Math.min(1, Math.max(0, Number(value) || 0));
-    if (ratio >= 0.98) chapters[key] = 1;
-    else if (ratio > 0) chapters[key] = Math.max(chapters[key] || 0, ratio);
-  }
-  scheduleSync();
-  await putProgress({
+  const changed = await updateProgress(book.id, previous => ({
     bookId: book.id,
     kind: book.kind,
     title: book.title,
-    chapter: input.chapterTitle || previous?.chapter || '',
+    chapter: input.chapterTitle || (previous?.ch === input.ch ? previous.chapter : ''),
     ch: Math.max(0, Math.round(input.ch)),
     total: Math.max(0, Math.round(input.total)),
     scroll: Math.min(1, Math.max(0, input.scroll || 0)),
-    chapters,
-    ts: Date.now(),
+    chapters: mergeChapterMap(previous?.chapters, input.chapters),
+    ts: Math.max(Date.now(), (previous?.ts ?? 0) + 1),
     dirty: true,
-  });
+  }));
+  if (changed) scheduleSync();
 }
 
 export function readLocalProgress(bookId: string): Promise<LocalProgress | undefined> {

@@ -315,6 +315,7 @@ public sealed class OpdsTasks
         try
         {
             _shelf.Add(title, url, "OPDS", GetStrLocked(state, "cover"));
+            _shelf.Update(url, new JsonObject { ["dl_file"] = fname });
         }
         catch (Exception)
         {

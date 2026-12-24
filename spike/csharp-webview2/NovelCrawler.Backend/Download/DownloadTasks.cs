@@ -159,7 +159,6 @@ public sealed class DownloadTasks
         Prune();
         var tid = NextId();
         DownloadTaskState state;
-        var stale = new List<string>();
         var oldWorkers = new List<Task>();
         lock (_gate)
         {
@@ -167,7 +166,8 @@ public sealed class DownloadTasks
             // 同一本书若存在旧任务（暂停/恢复/仍在运行）先中止，避免重复下载互相覆盖
             foreach (var old in _tasks.Values
                          .Where(item => item.Url == book.Url &&
-                                        (item.State is "running" or "downloading" or "paused" || item.NeedWorker))
+                                        (item.State is "running" or "downloading" or "paused" || item.NeedWorker ||
+                                         item.Worker is { IsCompleted: false }))
                          .ToList())
             {
                 old.Obsolete = true;
@@ -175,7 +175,7 @@ public sealed class DownloadTasks
                 if (old.Worker is { IsCompleted: false }) oldWorkers.Add(old.Worker);
                 if (old.State is "running" or "downloading" or "paused") old.State = "cancelled";
                 _tasks.Remove(old.Id);
-                stale.Add(old.Id);
+                _stateStore.Remove(old.Id);
             }
             state = new DownloadTaskState
             {
@@ -192,36 +192,15 @@ public sealed class DownloadTasks
                 },
             };
             _tasks[tid] = state;
-        }
-        foreach (var oldId in stale) _stateStore.Remove(oldId);
-        // 给旧工作线程一点时间看到 cancelled 并释放文件句柄，再启动新任务
-        WaitWorkers(oldWorkers, TimeSpan.FromSeconds(4));
-        _stateStore.Upsert(tid, StateRecord(state));
-        var worker = Task.Run(() => Run(state, book, opts));
-        lock (_gate)
-        {
-            state.Worker = worker;
+            _stateStore.Upsert(tid, StateRecord(state));
+            // 发布任务时一并登记工作句柄。连续替换 A -> B -> C 时，C 也必须等到 A 完全退出。
+            state.Worker = Task.Run(async () =>
+            {
+                await Task.WhenAll(oldWorkers).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                Run(state, book, opts);
+            });
         }
         return tid;
-    }
-
-    private static void WaitWorkers(List<Task> workers, TimeSpan budget)
-    {
-        if (workers.Count == 0) return;
-        var deadline = Environment.TickCount64 + (long)budget.TotalMilliseconds;
-        foreach (var worker in workers)
-        {
-            var left = deadline - Environment.TickCount64;
-            if (left <= 0) break;
-            try
-            {
-                worker.Wait((int)Math.Min(left, int.MaxValue));
-            }
-            catch (Exception)
-            {
-                // 旧任务自身的异常不影响新任务
-            }
-        }
     }
 
     public JsonObject? Status(string tid)
@@ -239,6 +218,15 @@ public sealed class DownloadTasks
         lock (_gate)
         {
             return _tasks.Values.Select(ToJson).ToList();
+        }
+    }
+
+    public HashSet<string> RunningUrls()
+    {
+        lock (_gate)
+        {
+            return _tasks.Values.Where(state => state.State is "running" or "downloading")
+                .Select(state => state.Url).ToHashSet(StringComparer.Ordinal);
         }
     }
 
@@ -261,12 +249,6 @@ public sealed class DownloadTasks
 
     public (int Status, JsonObject Body) Control(string tid, string action)
     {
-        DownloadTaskState? resumeState = null;
-        DownloadBook? resumeBook = null;
-        JsonObject? resumeOpts = null;
-        string? staleRemove = null;
-        string? stopUrl = null;
-        string? staleError = null;
         (int Status, JsonObject Body) result;
         lock (_gate)
         {
@@ -274,23 +256,24 @@ public sealed class DownloadTasks
             {
                 return (404, new JsonObject { ["error"] = "任务不存在或已结束" });
             }
+            if (state.State is "done" or "partial" or "error" or "cancelled")
+                return (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
             if (action == "stop")
             {
                 var wasRestored = state.NeedWorker;
                 state.NeedWorker = false;
+                state.State = "cancelled";
+                state.LastRead = Now();
+                _stateStore.Remove(tid);
+                MarkShelfStopped(state.Url, null);
                 if (wasRestored)
                 {
                     // 重启恢复的暂停任务没有工作线程：直接移除并清持久化
-                    state.State = "cancelled";
                     state.Current = "已取消";
                     _tasks.Remove(tid);
-                    staleRemove = tid;
-                    stopUrl = state.Payload?["book"] is JsonObject bookNode
-                        ? JsonUtil.Str(bookNode["url"]) : "";
                 }
                 else
                 {
-                    state.State = "cancelled";
                     state.Current = "已请求停止…";
                 }
                 result = (200, new JsonObject { ["ok"] = true, ["state"] = "cancelled" });
@@ -347,9 +330,8 @@ public sealed class DownloadTasks
                             state.State = "running";
                             state.Current = "继续下载…";
                             state.NeedWorker = false;
-                            resumeBook = BookFromPayload(bookNode);
-                            resumeOpts = (JsonObject)optsNode.DeepClone();
-                            resumeState = state;
+                            var resumeBook = BookFromPayload(bookNode);
+                            var resumeOpts = (JsonObject)optsNode.DeepClone();
                             _stateStore.Patch(tid, new JsonObject
                             {
                                 ["state"] = "running",
@@ -359,6 +341,7 @@ public sealed class DownloadTasks
                                 ["updated"] = Now(),
                             });
                             MarkShelfDownloading(state);
+                            state.Worker = Task.Run(() => Run(state, resumeBook, resumeOpts));
                             result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
                         }
                         else
@@ -368,9 +351,8 @@ public sealed class DownloadTasks
                             state.Error = "任务恢复信息缺失，请重新下载该书";
                             state.Current = state.Error;
                             _tasks.Remove(tid);
-                            staleRemove = tid;
-                            stopUrl = state.Url;
-                            staleError = state.Error;
+                            _stateStore.Remove(tid);
+                            MarkShelfStopped(state.Url, state.Error);
                             result = (409, new JsonObject { ["ok"] = false, ["error"] = state.Error });
                         }
                     }
@@ -400,34 +382,25 @@ public sealed class DownloadTasks
                 result = (200, new JsonObject { ["ok"] = true, ["state"] = state.State });
             }
         }
-        if (staleRemove is not null)
-        {
-            _stateStore.Remove(staleRemove);
-            if (!string.IsNullOrEmpty(stopUrl))
-            {
-                try
-                {
-                    _shelf.Update(stopUrl, new JsonObject
-                    {
-                        ["dl_state"] = staleError is not null ? "error" : "cancelled",
-                        ["dl_error"] = staleError ?? "下载已取消，可继续下载补齐",
-                        ["dl_updated"] = Now(),
-                    });
-                }
-                catch (Exception)
-                {
-                }
-            }
-        }
-        if (resumeState is not null && resumeBook is not null && resumeOpts is not null)
-        {
-            var worker = Task.Run(() => Run(resumeState, resumeBook, resumeOpts));
-            lock (_gate)
-            {
-                resumeState.Worker = worker;
-            }
-        }
         return result;
+    }
+
+    private void MarkShelfStopped(string url, string? error)
+    {
+        if (url.Length == 0) return;
+        try
+        {
+            _shelf.Update(url, new JsonObject
+            {
+                ["dl_state"] = error is not null ? "error" : "cancelled",
+                ["dl_error"] = error ?? "下载已取消，可继续下载补齐",
+                ["dl_updated"] = Now(),
+            });
+        }
+        catch (Exception)
+        {
+            // 书架状态写入失败不影响停止任务
+        }
     }
 
     private void MarkShelfDownloading(DownloadTaskState state)
@@ -455,6 +428,7 @@ public sealed class DownloadTasks
             var now = Now();
             var stale = _tasks
                 .Where(pair => pair.Value.State is "done" or "partial" or "error" or "cancelled")
+                .Where(pair => pair.Value.Worker is not { IsCompleted: false })
                 .Where(pair => now - (pair.Value.LastRead ?? 0) > PruneAfterReadSeconds)
                 .Select(pair => pair.Key)
                 .ToList();
@@ -510,7 +484,7 @@ public sealed class DownloadTasks
             {
                 state.Done = idx;
                 state.Total = total;
-                state.Current = title;
+                if (state.State is "running" or "downloading") state.Current = title;
                 state.LastErr = err;
                 state.HasLastErr = true;
                 var now = Now();
@@ -564,7 +538,11 @@ public sealed class DownloadTasks
             lock (_gate)
             {
                 // 任务在排队期间已被同书的新下载替换/取消：不再碰书架与文件
-                if (state.Obsolete || state.State == "cancelled") return;
+                if (state.Obsolete || state.State == "cancelled")
+                {
+                    state.Current = "已停止";
+                    return;
+                }
             }
             Log("▶ 开始下载任务");
             var formatRaw = JsonUtil.Str(opts["format"]);
@@ -599,16 +577,20 @@ public sealed class DownloadTasks
             // 开跑前先落书架条目：下载被中断/崩溃时也能在书架里找到并继续下载
             try
             {
-                _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
-                _shelf.Update(book.Url, new JsonObject
+                lock (_gate)
                 {
-                    ["dl_state"] = "downloading",
-                    ["dl_format"] = fmt,
-                    ["dl_updated"] = Now(),
-                    ["dl_failed"] = new JsonArray(),
-                    ["dl_failed_count"] = 0,
-                    ["dl_error"] = "",
-                });
+                    if (state.Obsolete || state.State == "cancelled") return;
+                    _shelf.Add(book.Title, book.Url, book.Source, book.Cover);
+                    _shelf.Update(book.Url, new JsonObject
+                    {
+                        ["dl_state"] = state.State == "paused" ? "paused" : "downloading",
+                        ["dl_format"] = fmt,
+                        ["dl_updated"] = Now(),
+                        ["dl_failed"] = new JsonArray(),
+                        ["dl_failed_count"] = 0,
+                        ["dl_error"] = "",
+                    });
+                }
             }
             catch (Exception)
             {
@@ -656,6 +638,7 @@ public sealed class DownloadTasks
                     return;
                 }
                 state.State = partial ? "partial" : "done";
+                state.LastRead = Now();
                 state.OutPath = result.OutPath;
                 state.Total = result.Total;
                 state.Done = result.Written;
@@ -729,6 +712,8 @@ public sealed class DownloadTasks
             lock (_gate)
             {
                 state.State = "cancelled";
+                state.LastRead = Now();
+                state.Current = "已停止";
                 state.Error = exc.Message;
                 doneNow = state.Done;
                 totalNow = state.Total;
@@ -769,7 +754,13 @@ public sealed class DownloadTasks
             int totalNow;
             lock (_gate)
             {
+                if (state.Obsolete || state.State == "cancelled")
+                {
+                    state.Current = "已停止";
+                    return;
+                }
                 state.State = "error";
+                state.LastRead = Now();
                 state.Error = exc.Message;
                 doneNow = state.Done;
                 totalNow = state.Total;

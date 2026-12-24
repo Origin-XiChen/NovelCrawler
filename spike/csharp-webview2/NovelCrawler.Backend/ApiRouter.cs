@@ -667,10 +667,12 @@ public sealed partial class ApiRouter
     private async Task<bool> ShelfList(HttpContext context)
     {
         var shelf = _shelf.Load();
+        var files = _shelf.LocalFiles();
+        var running = _downloadTasks.RunningUrls();
         foreach (var node in shelf)
         {
             if (node is not JsonObject entry) continue;
-            var (chapters, file, epub) = _shelf.LocalFile(JsonUtil.Str(entry["title"]));
+            var (chapters, file, epub) = _shelf.LocalFile(entry, files);
             entry["local_chapters"] = chapters;
             entry["local_file"] = file;
             entry["local_epub"] = epub;
@@ -679,15 +681,18 @@ public sealed partial class ApiRouter
             var dlTotal = JsonUtil.Int(entry["dl_total"], 0);
             var checkedCh = JsonUtil.Int(entry["checked_chapters"], 0);
             var total = Math.Max(dlTotal, checkedCh);
-            var local = Math.Max(chapters, JsonUtil.Int(entry["dl_written"], 0));
+            var active = running.Contains(JsonUtil.Str(entry["url"]));
+            var local = dlState is "partial" or "paused" or "downloading"
+                ? JsonUtil.Int(entry["dl_written"], chapters) : chapters;
             var incomplete = dlState is "partial" or "downloading" or "paused" or "cancelled" or "error" ||
                              (dlState != "done" && dlTotal > 0 && chapters > 0 && chapters < dlTotal) ||
                              (dlState.Length == 0 && checkedCh > 0 && chapters > 0 && chapters < checkedCh);
             if (dlState == "done" && dlTotal > 0 && chapters >= dlTotal) incomplete = false;
             entry["download_state"] = dlState;
+            entry["download_active"] = active;
             entry["download_total"] = total;
             entry["download_local"] = local;
-            entry["download_missing"] = incomplete ? Math.Max(0, total - chapters) : 0;
+            entry["download_missing"] = incomplete ? Math.Max(0, total - local) : 0;
             entry["download_incomplete"] = incomplete;
             entry["download_failed_count"] = JsonUtil.Int(entry["dl_failed_count"], 0);
             entry["download_error"] = JsonUtil.Str(entry["dl_error"]);

@@ -38,6 +38,15 @@ archive/*
 downloads/
 bookshelf.json
 download_tasks.json
+download_tasks.json.tmp
+*.epub.*.tmp
+*.epub.partial.json
+*.epub.partial.json.tmp
+*.txt.chapters.json
+*.txt.chapters.json.tmp
+*.txt.tmp
+opds_cookies.json
+copymanga_guard.json
 comic_shelf.json
 comic_base_overrides.json
 comic_sources_custom.json

@@ -24,11 +24,26 @@ public static class TxtBookReader
 
     public static List<TxtChapter> ParseTxt(string path)
     {
+        var text = ReadUniversal(path);
+        var chapters = ParseMarked(text);
+        if (chapters.Count == 0 && !string.IsNullOrWhiteSpace(text))
+        {
+            chapters.Add(new TxtChapter
+            {
+                Idx = 1,
+                Title = Path.GetFileNameWithoutExtension(path),
+                Text = text.Trim(),
+            });
+        }
+        return chapters;
+    }
+
+    internal static List<TxtChapter> ParseMarked(string text)
+    {
         var chapters = new List<TxtChapter>();
         TxtChapter? cur = null;
         var buffer = new List<string>();
-        var text = ReadUniversal(path);
-        var lines = text.Split('\n');
+        var lines = text.TrimStart('\uFEFF').Split('\n');
         var count = text.Length > 0 && text[^1] == '\n' ? lines.Length - 1 : lines.Length;
         if (text.Length == 0) count = 0;
         for (var i = 0; i < count; i++)
@@ -59,19 +74,6 @@ public static class TxtBookReader
         {
             cur.Text = string.Join("\n", buffer).Trim();
             chapters.Add(cur);
-        }
-        if (chapters.Count == 0)
-        {
-            var whole = text.Trim();
-            if (whole.Length > 0)
-            {
-                chapters.Add(new TxtChapter
-                {
-                    Idx = 1,
-                    Title = Path.GetFileNameWithoutExtension(path),
-                    Text = whole,
-                });
-            }
         }
         return chapters;
     }

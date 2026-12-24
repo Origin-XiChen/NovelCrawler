@@ -2,7 +2,6 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace NovelCrawler.Backend.Download;
 
@@ -51,8 +50,10 @@ public static class EpubWriter
         List<JsonObject> chapters,
         string outPath,
         byte[]? cover = null,
-        Dictionary<string, byte[]>? images = null)
+        Dictionary<string, byte[]>? images = null,
+        string? bookKey = null)
     {
+        if (chapters.Count == 0) throw new DownloadFailureException("没有可导出的章节，未写入 EPUB");
         var titleSeed = bookTitle.Length > 0 ? bookTitle : "novel";
         var uid = Convert.ToHexString(MD5.HashData(Encoding.UTF8.GetBytes(titleSeed))).ToLowerInvariant()[..16];
         var safeTitle = Esc(bookTitle.Length > 0 ? bookTitle : "小说");
@@ -170,27 +171,40 @@ public static class EpubWriter
 
         var dir = Path.GetDirectoryName(Path.GetFullPath(outPath));
         if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-        if (File.Exists(outPath)) File.Delete(outPath);
-        using var stream = new FileStream(outPath, FileMode.Create, FileAccess.Write);
-        using var zip = new ZipArchive(stream, ZipArchiveMode.Create);
-        WriteEntry(zip, "mimetype", "application/epub+zip");
-        WriteEntry(zip, "META-INF/container.xml", containerXml);
-        WriteEntry(zip, "OEBPS/content.opf", contentOpf);
-        WriteEntry(zip, "OEBPS/toc.ncx", tocNcx);
-        foreach (var (name, content) in chapFiles)
+        // ZIP 目录在 Dispose 时才写完；同目录临时文件关闭后再替换，失败时保留旧书。
+        var tmp = outPath + $".{Guid.NewGuid():N}.tmp";
+        try
         {
-            WriteEntry(zip, "OEBPS/" + name, content);
-        }
-        if (images is not null)
-        {
-            foreach (var (name, bytes) in images)
+            using (var stream = new FileStream(tmp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            using (var zip = new ZipArchive(stream, ZipArchiveMode.Create))
             {
-                WriteBytes(zip, "OEBPS/images/" + name, bytes);
+                if (bookKey is not null) zip.Comment = DownloadTarget.EpubComment(bookKey);
+                WriteEntry(zip, "mimetype", "application/epub+zip");
+                WriteEntry(zip, "META-INF/container.xml", containerXml);
+                WriteEntry(zip, "OEBPS/content.opf", contentOpf);
+                WriteEntry(zip, "OEBPS/toc.ncx", tocNcx);
+                foreach (var (name, content) in chapFiles)
+                {
+                    WriteEntry(zip, "OEBPS/" + name, content);
+                }
+                if (images is not null)
+                {
+                    foreach (var (name, bytes) in images)
+                    {
+                        WriteBytes(zip, "OEBPS/images/" + name, bytes);
+                    }
+                }
+                if (coverBytes.Length > 0 && coverName.Length > 0)
+                {
+                    WriteBytes(zip, "OEBPS/images/" + coverName, coverBytes);
+                }
             }
+            File.Move(tmp, outPath, overwrite: true);
         }
-        if (coverBytes.Length > 0 && coverName.Length > 0)
+        finally
         {
-            WriteBytes(zip, "OEBPS/images/" + coverName, coverBytes);
+            try { File.Delete(tmp); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
         return outPath;
     }

@@ -46,6 +46,11 @@ export function getActiveServer(): ServerEntry | null {
   return servers.find((item) => item.id === id) || servers[0] || null;
 }
 
+/** 重新配对可能沿用同一个手机设备 ID；同一配对换网络地址则仍可继续。 */
+export function samePairing(a: ServerEntry, b: ServerEntry | null = getActiveServer()): boolean {
+  return a.id === b?.id && a.token === b.token;
+}
+
 export function saveServer(server: ServerEntry): void {
   const list = getServers().filter((item) => item.id !== server.id);
   list.unshift(server);

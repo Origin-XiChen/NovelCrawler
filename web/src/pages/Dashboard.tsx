@@ -37,7 +37,7 @@ interface DashData {
 const EMPTY: DashData = { shelf: [], tasks: [], sources: [], comics: 0 };
 
 function newCount(book: ShelfEntry) {
-  return Math.max(0, (book.checked_chapters ?? 0) - (book.have ?? 0));
+  return Math.max(0, (book.checked_chapters ?? 0) - (book.local_chapters ?? book.have ?? 0));
 }
 
 function readerHref(mark: BookmarkRow) {

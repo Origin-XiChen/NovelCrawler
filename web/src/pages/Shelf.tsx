@@ -36,12 +36,12 @@ const FILTERS: { value: Filter; label: string }[] = [
 
 function newCount(entry: ShelfEntry): number {
   const total = entry.checked_chapters ?? 0;
-  const have = entry.have ?? entry.local_chapters ?? 0;
+  const have = entry.local_chapters ?? entry.have ?? 0;
   return Math.max(0, total - have);
 }
 
 function localFileOf(entry: ShelfEntry): string {
-  if (entry.local_file) return entry.local_file;
+  if (entry.local_file !== undefined) return entry.local_file;
   return entry.url.startsWith('file:') ? entry.url.slice(5) : '';
 }
 
@@ -163,7 +163,7 @@ export function ShelfPage() {
         setEntries((prev) =>
           prev.map((item) =>
             item.url === entry.url
-              ? { ...item, checked_chapters: data.total, have: data.have }
+              ? { ...item, checked_chapters: data.total, have: data.have, local_chapters: data.have }
               : item,
           ),
         );
@@ -201,7 +201,7 @@ export function ShelfPage() {
         setEntries((prev) =>
           prev.map((item) =>
             item.url === entry.url
-              ? { ...item, checked_chapters: data.total, have: data.have }
+              ? { ...item, checked_chapters: data.total, have: data.have, local_chapters: data.have }
               : item,
           ),
         );
@@ -362,6 +362,7 @@ export function ShelfPage() {
             const incomplete = isIncompleteEntry(entry);
             const missing = missingChapters(entry);
             const dlState = entry.download_state ?? entry.dl_state ?? '';
+            const active = entry.download_active;
             return (
               <article key={entry.url} className="shelf-card">
                 <div className="shelf-card__top">
@@ -377,7 +378,7 @@ export function ShelfPage() {
                       {fresh > 0 ? <span className="badge badge--warn">{fresh} 章更新</span> : null}
                       {incomplete ? (
                         <span className="badge badge--warn" title={entry.download_error || entry.dl_error || ''}>
-                          {dlState === 'paused'
+                          {active ? '下载中' : dlState === 'paused'
                             ? '已暂停'
                             : dlState === 'downloading'
                               ? '下载中断'
@@ -385,7 +386,7 @@ export function ShelfPage() {
                           {missing > 0 ? ` · 缺 ${missing} 章` : ''}
                         </span>
                       ) : null}
-                      {!localFile && !incomplete ? <span className="badge">未下载</span> : null}
+                      {!localFile && !incomplete && !fromFile ? <span className="badge">未下载</span> : null}
                     </div>
                     {entry.tags?.length ? (
                       <div className="shelf-card__tags">
@@ -424,7 +425,7 @@ export function ShelfPage() {
                       ) : local > 0 ? (
                         <span>本地已下载 {local} 章</span>
                       ) : fromFile ? (
-                        <span>本地 {localFile.toLowerCase().endsWith('.epub') ? 'EPUB' : 'TXT'} 文件</span>
+                        <span>{localFile ? `本地 ${localFile.toLowerCase().endsWith('.epub') ? 'EPUB' : 'TXT'} 文件` : '本地文件已移除'}</span>
                       ) : (
                         <span>加入于 {relativeTime(entry.added)}</span>
                       )}
@@ -446,10 +447,11 @@ export function ShelfPage() {
                     <button
                       type="button"
                       className="btn btn--sm"
-                      onClick={() => openDownload(entry)}
+                      onClick={() => active ? navigate('/tasks') : openDownload(entry)}
+                      disabled={fromFile}
                     >
                       <Download size={14} />
-                      {incomplete || dlState === 'error' || dlState === 'cancelled' ? '继续下载' : '下载'}
+                      {fromFile ? '文件不存在' : active ? '查看任务' : incomplete ? '继续下载' : '下载'}
                     </button>
                   )}
                   {!localFile && !fromFile ? (
@@ -477,11 +479,11 @@ export function ShelfPage() {
                     <button
                       type="button"
                       className={`btn btn--sm${incomplete ? '' : ' btn--ghost'}`}
-                      onClick={() => openDownload(entry)}
-                      title={incomplete ? '从断点继续下载缺失章节' : '重新下载或更新本地文件'}
+                      onClick={() => active ? navigate('/tasks') : openDownload(entry)}
+                      title={active ? '查看下载任务' : incomplete ? '从断点继续下载缺失章节' : '重新下载或更新本地文件'}
                     >
                       <Download size={14} />
-                      {incomplete ? '继续下载' : '续传'}
+                      {active ? '查看任务' : incomplete ? '继续下载' : '续传'}
                     </button>
                   ) : null}
                   {!fromFile ? (

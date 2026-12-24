@@ -4,15 +4,11 @@
  * 读章节/图片仍然只走 db.ts + reading.ts,不另开一套阅读逻辑。
  */
 import JSZip from 'jszip';
+import { checkBundle } from './bundle';
 import {
   getBook,
-  getProgress,
   loadSource,
-  putBook,
-  putProgress,
-  releaseZip,
-  saveChunk,
-  saveSource,
+  storeBundle,
   type ChapterRef,
   type LocalBook,
 } from './db';
@@ -118,7 +114,7 @@ export function importLocalFile(file: File, options: LocalImportOptions = {}): P
   const name = file.name.toLowerCase();
   if (name.endsWith('.zip')) return importBundleZip(file);
   if (name.endsWith('.epub')) return importEpub(file, options);
-  if (name.endsWith('.txt')) return importTxt(file);
+  if (name.endsWith('.txt')) return importTxt(file, options);
   return Promise.reject(new Error('只支持 EPUB、TXT 和 NovelCrawler 离线 ZIP'));
 }
 
@@ -167,9 +163,7 @@ async function importBundleZip(file: File): Promise<LocalBook> {
   const id = comic
     ? manifest.id || `comic:${manifest.title}/${manifest.file}`
     : `novel:${manifest.file}`;
-  const total =
-    manifest.total || (comic ? manifest.num_pages || 0 : (manifest.chapters || []).length);
-  if (!total) throw new Error('离线包是空的');
+  const total = checkBundle(zip, manifest);
 
   const title =
     manifest.title ||
@@ -193,10 +187,7 @@ async function importBundleZip(file: File): Promise<LocalBook> {
     serverName: '本地导入',
     origin: 'import',
   };
-  releaseZip(id);
-  await saveChunk(id, file);
-  await putBook(book);
-  return book;
+  return storeBundle(book, file);
 }
 
 // ---------------- EPUB:浏览器内解析,重建离线包 ----------------
@@ -567,9 +558,9 @@ async function decodeTxt(file: Blob): Promise<string> {
   return text.replace(/^\uFEFF/, '');
 }
 
-async function importTxt(file: File): Promise<LocalBook> {
+async function importTxt(file: File, options: LocalImportOptions): Promise<LocalBook> {
   const text = await decodeTxt(file);
-  const title = fileTitle(file.name);
+  const title = options.title || fileTitle(file.name);
   const chapters = parseTxtChapters(text, title);
   if (!chapters.length) throw new Error('TXT 里没有找到正文');
 
@@ -596,7 +587,7 @@ async function importTxt(file: File): Promise<LocalBook> {
   };
   output.file('manifest.json', JSON.stringify(manifestData, null, 2));
   const blob = await output.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  return persistBundle(manifestData, blob, file);
+  return persistBundle(manifestData, blob, file, options);
 }
 
 /** 在线缓存:可读但不占书架,不保存原文件,也不回传电脑 */
@@ -619,7 +610,7 @@ async function persistBundle(
     assets: manifest.assets,
     coverArc: manifest.cover,
     description: manifest.description,
-    size: file.size,
+    size: blob.size,
     srcMtime: Math.round((file.lastModified || Date.now()) / 1000),
     srcSize: file.size,
     importedAt: Date.now(),
@@ -628,11 +619,7 @@ async function persistBundle(
     origin: online ? 'online' : 'import',
     syncState: online ? undefined : 'pending',
   };
-  releaseZip(id);
-  await saveChunk(id, blob);
-  if (!online) await saveSource(id, file);
-  await putBook(book);
-  return book;
+  return storeBundle(book, blob, { source: online ? undefined : file });
 }
 
 /** 解出来大量替换符通常是编码猜错了,给 GB18030 一次机会 */
@@ -727,7 +714,7 @@ function splitOversized(
 }
 
 export function parseTxtChapters(text: string, fallbackTitle: string): { title: string; text: string }[] {
-  const lines = text.split(/\r?\n/);
+  const lines = text.split(/\r\n?|\n/);
 
   // 1) 本项目导出的 TXT 有自己的分章标记，优先按它切，标题沿用 == 标题 ==
   const nativeMark = /^【章节】第(?:\d+|[一二三四五六七八九十百千零两]+)章$/;
@@ -773,7 +760,7 @@ export function parseTxtChapters(text: string, fallbackTitle: string): { title: 
     });
     // 标题前面的正文（比如开篇引言）单独成章，别丢掉
     const preamble = lines.slice(0, candidates[0].index).join('\n').trim();
-    if (preamble.length > 120) chapters.unshift({ title: fallbackTitle, text: preamble });
+    if (preamble) chapters.unshift({ title: fallbackTitle, text: preamble });
     const result = splitOversized(chapters, fallbackTitle);
     if (result.length >= 2) return result;
   }
@@ -796,24 +783,6 @@ export async function rechapterLocalBook(id: string): Promise<{ chapters: number
   const title = book.title || fileTitle(book.file);
   const chapters = parseTxtChapters(await decodeTxt(source), title);
   if (!chapters.length) throw new Error('没能从原文件里解析出正文');
-
-  // 按标题把旧进度搬到新章号
-  const old = await getProgress(id);
-  if (old && old.ch > 0) {
-    const oldTitle = (book.chapters?.[old.ch - 1]?.title || '').trim();
-    const match = oldTitle
-      ? chapters.findIndex((chapter) => chapter.title.trim() === oldTitle)
-      : -1;
-    const newCh = match >= 0 ? match + 1 : 1;
-    await putProgress({
-      ...old,
-      ch: newCh,
-      total: chapters.length,
-      chapter: chapters[newCh - 1]?.title || '',
-      chapters: match >= 0 ? old.chapters : undefined,
-      dirty: true,
-    });
-  }
 
   const output = new JSZip();
   const toc: ChapterRef[] = [];
@@ -841,9 +810,38 @@ export async function rechapterLocalBook(id: string): Promise<{ chapters: number
     }),
   );
   const blob = await output.generateAsync({ type: 'blob', compression: 'DEFLATE' });
-  releaseZip(id);
-  await saveChunk(id, blob);
-  await putBook({ ...book, total: toc.length, chapters: toc });
+  // 同名章节按出现顺序一一对应，避免分章后沿用旧序号把进度套到另一章。
+  const byTitle = new Map<string, number[]>();
+  for (const item of toc) {
+    const title = item.title.trim();
+    if (!byTitle.has(title)) byTitle.set(title, []);
+    byTitle.get(title)!.push(item.idx);
+  }
+  const mapping = new Map<number, number>();
+  for (const item of book.chapters) {
+    const idx = byTitle.get(item.title.trim())?.shift();
+    if (idx) mapping.set(item.idx, idx);
+  }
+  await storeBundle({ ...book, total: toc.length, chapters: toc, size: blob.size }, blob, {
+    remap(old) {
+      const ch = mapping.get(old.ch);
+      const fractions: Record<string, number> = {};
+      for (const [idx, ratio] of Object.entries(old.chapters || {})) {
+        const mapped = mapping.get(Number(idx));
+        if (mapped) fractions[mapped] = ratio;
+      }
+      return {
+        ...old,
+        ch: ch ?? 1,
+        total: toc.length,
+        chapter: toc[(ch ?? 1) - 1].title,
+        scroll: ch ? old.scroll : 0,
+        chapters: fractions,
+        dirty: true,
+        ts: Math.max(Date.now(), old.ts + 1),
+      };
+    },
+  });
   announceLibraryChange();
   return { chapters: toc.length };
 }
@@ -858,6 +856,23 @@ function chapterName(idx: number): string {
 
 // ---------------- 电脑端整包快照:一包多本,拆成各自的 bundle ----------------
 
+function decodedName(value: string): string {
+  try { return decodeURIComponent(value); }
+  catch { return value; }
+}
+
+function snapshotChapters(name: string, raw: string): { title?: string; text?: string; html?: string }[] {
+  let text = raw;
+  if (/\.js$/i.test(name)) {
+    // 只跳过生成器写出的赋值前缀，文件名及正文（特别是 HTML）本身都可能含有等号。
+    const prefix = /window\.__SNAP_DATA__\s*\[\s*"(?:[^"\\]|\\.)*"\s*\]\s*=\s*/.exec(raw);
+    if (!prefix) return [];
+    text = raw.slice(prefix.index + prefix[0].length).replace(/;\s*$/, '');
+  }
+  const payload = JSON.parse(text);
+  return Array.isArray(payload?.chapters) ? payload.chapters : [];
+}
+
 async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<LocalBook[]> {
   const out: LocalBook[] = [];
   for (const item of manifest.books || []) {
@@ -866,8 +881,8 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
     // 两种都试一遍(并且 .json / .js 都试),否则会「一条都没匹配上」。
     let entry: JSZip.JSZipObject | null = null;
     const seen = new Set<string>();
-    for (const base of [item.data, decodeURIComponent(item.data)]) {
-      for (const name of [base, base.replace(/\.json$/i, '.js')]) {
+    for (const base of [item.data, decodedName(item.data)]) {
+      for (const name of [base, base.replace(/\.json$/i, '.js'), base.replace(/\.js$/i, '.json')]) {
         if (!name || seen.has(name)) continue;
         seen.add(name);
         const hit = zip.file(name);
@@ -876,13 +891,9 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       if (entry) break;
     }
     if (!entry) continue;
-    const jsonEntry = /\.json$/i.test((entry as JSZip.JSZipObject).name);
     let chapters: { title?: string; text?: string; html?: string }[] = [];
     try {
-      const raw = await entry.async('string');
-      const text = jsonEntry ? raw : raw.slice(raw.lastIndexOf('=') + 1).replace(/;\s*$/, '');
-      const payload = JSON.parse(text) as { chapters?: typeof chapters };
-      chapters = payload.chapters || [];
+      chapters = snapshotChapters(entry.name, await entry.async('string'));
     } catch {
       continue;
     }
@@ -897,7 +908,7 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
     let coverBytes: Uint8Array | null = null;
     let coverArc = '';
     if (item.cover) {
-      const coverFile = zip.file(item.cover) || zip.file(decodeURIComponent(item.cover));
+      const coverFile = zip.file(item.cover) || zip.file(decodedName(item.cover));
       if (coverFile) {
         coverBytes = await coverFile.async('uint8array');
         coverArc = 'cover.jpg';
@@ -935,7 +946,7 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       chapters: chapters.map((c, i) => ({ idx: i + 1, title: c.title || `第${i + 1}章` })),
       assets: {},
       coverArc,
-      size: item.size || blob.size,
+      size: blob.size,
       srcMtime: 0,
       srcSize: item.size || 0,
       importedAt: Date.now(),
@@ -943,9 +954,7 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       serverName: '本地导入',
       origin: 'import',
     };
-    releaseZip(id);
-    await saveChunk(id, blob);
-    await putBook(book);
+    await storeBundle(book, blob);
     out.push(book);
   }
   // ---- 漫画:整包里是 comics/<标题>/pages/NNNN.jpg,拆成 comic bundle ----
@@ -954,8 +963,8 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
     const prefix = `${comic.dir.replace(/\/+$/, '')}/pages/`;
     const pages = Object.keys(zip.files)
       .filter((n) => n.startsWith(prefix) && !zip.files[n].dir)
-      .sort();
-    if (!pages.length) continue;
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+    if (!pages.length || (comic.pages && pages.length !== comic.pages)) continue;
 
     const id = `comic:${comic.title}`;
     const bundle = new JSZip();
@@ -992,7 +1001,11 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       title: comic.title,
       file: `${comic.title}/`,
       total: pages.length,
-      chapters: [],
+      chapters: (comic.chapters || []).map((ch, i) => ({
+        idx: i + 1,
+        title: ch.label,
+        path: `pages/${String(ch.from).padStart(4, '0')}.jpg`,
+      })),
       assets: {},
       coverArc: 'pages/0001.jpg',
       size: blob.size,
@@ -1003,9 +1016,7 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       serverName: '本地导入',
       origin: 'import',
     };
-    releaseZip(id);
-    await saveChunk(id, blob);
-    await putBook(book);
+    await storeBundle(book, blob);
     out.push(book);
   }
 
@@ -1023,20 +1034,19 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
     for (const [key, entryName] of grouped) {
       const entry = zip.file(entryName);
       if (!entry) continue;
-      const raw = await entry.async('string');
-      const text = /\.json$/i.test(entryName) ? raw : raw.slice(raw.lastIndexOf('=') + 1).replace(/;\s*$/, '');
       let chapters: { title?: string; text?: string; html?: string }[] = [];
       try {
-        chapters = ((JSON.parse(text) as { chapters?: typeof chapters }).chapters) || [];
+        chapters = snapshotChapters(entry.name, await entry.async('string'));
       } catch {
         continue;
       }
       if (!chapters.length) continue;
-      const fileName = decodeURIComponent(key.split('/').pop() || key);
+      const fileName = decodedName(key.split('/').pop() || key);
+      const format = /\.epub$/i.test(fileName) || chapters.some(c => c.html) ? 'epub' : 'txt';
       const id = `novel:${fileName}`;
       const bundle = new JSZip();
       bundle.file('manifest.json', JSON.stringify({
-        bundle_version: 1, kind: 'txt', id, title: fileName.replace(/\.[^.]+$/, ''),
+        bundle_version: 1, kind: format, id, title: fileName.replace(/\.[^.]+$/, ''),
         file: fileName,
         chapters: chapters.map((c, i) => ({ idx: i + 1, title: c.title || `第${i + 1}章` })),
         total: chapters.length, assets: {}, cover: '', src_size: 0, src_mtime: 0,
@@ -1047,15 +1057,13 @@ async function importSnapshotZip(zip: JSZip, manifest: BundleManifest): Promise<
       });
       const blob = await bundle.generateAsync({ type: 'blob' });
       const book: LocalBook = {
-        id, kind: 'novel', format: 'txt', title: fileName.replace(/\.[^.]+$/, ''),
+        id, kind: 'novel', format, title: fileName.replace(/\.[^.]+$/, ''),
         file: fileName, total: chapters.length,
         chapters: chapters.map((c, i) => ({ idx: i + 1, title: c.title || `第${i + 1}章` })),
         assets: {}, coverArc: '', size: blob.size, srcMtime: 0, srcSize: 0,
         importedAt: Date.now(), serverId: '', serverName: '本地导入', origin: 'import',
       };
-      releaseZip(id);
-      await saveChunk(id, blob);
-      await putBook(book);
+      await storeBundle(book, blob);
       out.push(book);
     }
   }

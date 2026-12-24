@@ -19,7 +19,6 @@ import {
   localComicPageUrl,
   readLocalChapter,
   readLocalProgress,
-  releaseBookAssets,
   writeLocalProgress,
   type LocalProgressInput,
 } from './offline/reading';
@@ -354,6 +353,5 @@ export function localReaderHref(book: LocalBook): string {
 
 /** 从本地书库删掉一本书(内容、目录、进度一起清)。 */
 export async function deleteLocalBook(book: LocalBook): Promise<void> {
-  releaseBookAssets(book.id);
   await removeBookData(book.id);
 }
