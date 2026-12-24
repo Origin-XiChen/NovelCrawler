@@ -1,6 +1,6 @@
 {
   "name": "novelcrawler",
-  "version": "1.7.32",
+  "version": "1.7.33",
   "private": true,
   "description": "NovelCrawler · Electron 桌面端",
   "license": "GPL-3.0",
@@ -10,6 +10,8 @@
     "web-mobile"
   ],
   "scripts": {
+    "test": "node scripts/test.mjs",
+    "test:ui": "npm run build:web && npm run build:mobile && node scripts/test.mjs --ui",
     "dev": "node scripts/dev.mjs",
     "dev:web": "npm run dev -w web",
     "dev:mobile": "npm run dev -w web-mobile",
