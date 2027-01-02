@@ -26,7 +26,7 @@
     "node": ">=20"
   },
   "overrides": {
-    "tar": "^8.1.2",
+    "tar": "^8.2.5",
     "cross-spawn": "^7.1.2",
     "@electron/universal": {
       "minimatch": "^11.0.33"
