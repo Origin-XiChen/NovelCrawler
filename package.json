@@ -29,14 +29,14 @@
     "tar": "^8.1.2",
     "cross-spawn": "^7.1.2",
     "@electron/universal": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.33"
     },
     "app-builder-lib": {
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.33"
     },
     "@capacitor/cli": {
       "glob": "^14.0.6",
-      "minimatch": "^11.0.8"
+      "minimatch": "^11.0.33"
     }
   }
 }
